@@ -2632,5 +2632,29 @@
    -2.4,
    -1.4
   ]
+ },
+ "vehicle-drive-1": {
+  "loop": true,
+  "makeupDb": 0.0
+ },
+ "vehicle-roll-1": {
+  "loop": true,
+  "makeupDb": 0.0
+ },
+ "vehicle-idle-1": {
+  "loop": true,
+  "makeupDb": 0.0
+ },
+ "vehicle-drive-2": {
+  "loop": true,
+  "makeupDb": 0.0
+ },
+ "vehicle-roll-2": {
+  "loop": true,
+  "makeupDb": 0.0
+ },
+ "vehicle-idle-2": {
+  "loop": true,
+  "makeupDb": 0.0
  }
 }
