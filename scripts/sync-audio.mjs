@@ -24,10 +24,14 @@ function fail(msg) {
   process.exit(1)
 }
 
-/** `from` 的檔案（符合 `keep`）複製到 `to`；`to` 裡符合 `keep` 而來源沒有的刪掉。回傳複製數。 */
+/**
+ * `from` 的檔案（符合 `keep`）複製到 `to`；`to` 裡符合 `keep` 而來源沒有的刪掉。回傳複製數。
+ * 來源是空的就在刪除之前中止，不然一個指錯的路徑會清空本機的檔案。
+ */
 function mirror(from, to, keep) {
   if (!fs.existsSync(from)) fail(`找不到 ${from}`)
   const names = fs.readdirSync(from).filter(keep)
+  if (names.length === 0) fail(`${from} 裡沒有符合的檔案`)
   fs.mkdirSync(to, { recursive: true })
   for (const name of fs.readdirSync(to).filter(keep)) {
     if (!names.includes(name)) fs.rmSync(path.join(to, name))
@@ -39,6 +43,4 @@ function mirror(from, to, keep) {
 const isMp3 = (name) => name.endsWith('.mp3')
 const audio = mirror(path.join(src, 'audio'), 'public/audio', isMp3)
 const music = mirror(path.join(src, 'music'), 'public/music', isMp3)
-if (audio === 0) fail(`${src}/audio 裡沒有 mp3`)
-if (music === 0) fail(`${src}/music 裡沒有 mp3`)
 console.log(`sync-audio: 音效 ${audio} 支、音樂 ${music} 首（來源 ${src}）`)
