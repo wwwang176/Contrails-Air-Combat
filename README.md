@@ -81,6 +81,8 @@ npm run dev
 
 需要 [Node.js](https://nodejs.org/)；啟動後開啟 `http://localhost:5173`。建議使用桌面瀏覽器與滑鼠。
 
+音效與音樂受授權限制，不在這個 repo 裡，本機執行時遊戲沒有聲音。
+
 ---
 
 Built with TypeScript, Three.js and Vite.

@@ -26,6 +26,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 音效與音樂在私有的音訊 repo（授權不允許放在公開的 repo），用唯讀的 deploy key
+      # 簽出、複製進 public/ 再建置。只在推 main 或手動觸發時跑 —— PR 拿不到 secret。
+      - name: 簽出音訊 repo（唯讀）
+        uses: actions/checkout@v4
+        with:
+          repository: wwwang176/Contrails-Air-Combat-audio
+          ssh-key: ${{ secrets.AUDIO_DEPLOY_KEY }}
+          path: .audio
+          persist-credentials: false
+
+      # 沒有任何 mp3 時 sync-audio 以非零結束，發佈中止
+      - name: 複製音效與音樂進 public/
+        run: |
+          node scripts/sync-audio.mjs .audio
+          rm -rf .audio
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22

@@ -81,6 +81,8 @@ npm run dev
 
 Requires [Node.js](https://nodejs.org/); open `http://localhost:5173` once it starts. A desktop browser and mouse are recommended.
 
+The sound effects and music are licensed and are not in this repository, so the game is silent when run locally.
+
 ---
 
 Built with TypeScript, Three.js and Vite.

@@ -26,3 +26,8 @@ __pycache__/
 
 # 由 scripts/compress-models.mjs 從 models-src/ 產出，npm run dev／build 前自動重做
 public/models/
+
+# 音效與音樂在私有的音訊 repo，npm run audio:sync 複製進來（scripts/sync-audio.mjs）；
+# 授權不允許放在公開的 repo
+public/audio/*.mp3
+public/music/

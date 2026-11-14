@@ -13,7 +13,8 @@
     "test:performance": "vitest run test/performance",
     "test:all": "vitest run",
     "test:watch": "vitest",
-    "bench": "vitest bench --run"
+    "bench": "vitest bench --run",
+    "audio:sync": "node scripts/sync-audio.mjs"
   },
   "dependencies": {
     "intl-messageformat": "^10.7.18",
