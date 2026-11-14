@@ -75,7 +75,7 @@ Yak-1B 當任務專用敵機；日 M2 換上美軍車輛、LST 與雷雨；**音
   `:315`），但在 `ALL_SPECS` 與機庫順序裡（`src/ui/dossier.ts:84`），遭遇戰可以開
 - **Yak-1B**（`src/specs/yak1b.ts:30`）是任務專用：遭遇戰與機庫都選不到
   （`src/ui/dossier.ts:69` 的 `MISSION_ONLY_SIDE`）
-- **Ju 87** 是德 M4 的玩家機（`src/battle/missions/germany.ts:168`，commit `29e3766a`）
+- **Ju 87** 是德 M4 的玩家機（`src/battle/missions/germany.ts:168`，commit `ccc97ea2`）
 
 **日本第三架是 Ki-84，不是 B6N**（2026-09-01 裁定，理由見末段「已裁定」）。
 
@@ -159,7 +159,7 @@ Yak-1B 當任務專用敵機；日 M2 換上美軍車輛、LST 與雷雨；**音
 - [ ] ⚑ 新機種飛起來對不對 —— Ju 87（含 AI 俯衝投彈，spec
       `2026-10-02-stuka-dive-bombing-design.md`）
 - [ ] ⚑ AI 回升（spec `2026-09-28-band-regain-design.md` 自己還寫著待試飛；
-      實作在 `src/ai/AiController.ts`，commit `87a97670`）
+      實作在 `src/ai/AiController.ts`，commit `a40d4348`）
 - [x] ~~⚑ AI 防墜與對地掃射在德 M3 的體感~~ —— 玩家試飛確認可定案
       （`docs/ai-ground-collision-recovery.md` §9.5）
 
@@ -290,10 +290,10 @@ Yak-1B 當任務專用敵機；日 M2 換上美軍車輛、LST 與雷雨；**音
 - [x] 炸彈：自由落體、爆炸範圍傷害（`src/world/bomb.ts`、`World.applyBombBlast`）
 - [x] 魚雷：入水、定深、直線航行、**航跡**、命中船
 - [x] 對地掃射 —— 子彈打得到地面目標，打地會噴土（spec `2026-10-07-dirt-impact-design.md`）
-- [x] Flak：艦上的 5 吋砲（任務指定時優先打轟炸機與魚雷機，commit `e19206c0`）
+- [x] Flak：艦上的 5 吋砲（任務指定時優先打轟炸機與魚雷機，commit `84583abc`）
       與陸上砲位
 - [x] 彈艙與連投、投彈瞄具（`src/camera/bombsight.ts`、`src/hud/widgets/bombsight.ts`）
-- [x] 掛彈戰鬥機投彈（玩家與 AI；日 M2 的 Ki-84，commit `52d5945f`）
+- [x] 掛彈戰鬥機投彈（玩家與 AI；日 M2 的 Ki-84，commit `becab53c`）
 - [x] 前機槍過熱（spec `2026-10-08-gun-overheat-design.md`，`src/control/gunHeat.ts`）
 - [ ] ~~掛載改變飛行性能~~ —— 只服務被砍的德 M3 奧博揚公路。現況：掛載不進
       飛行質量
@@ -373,7 +373,7 @@ e2e 全部走完（設計 `docs/superpowers/specs/2026-09-03-japanese-aircraft-s
 - [x] 每機一支引擎聲（`src/audio/flightAudio.ts`、`public/audio/engine-*.mp3`）
 - [x] 槍砲：各砲種開火聲、每座砲各自限頻（`src/audio/cannonAudio.ts`、
       `volleyGroups.ts`）；子彈擦身
-- [x] 地面車輛行進與怠速（`src/audio/groundVehicleAudio.ts`，commit `5321caa5`）
+- [x] 地面車輛行進與怠速（`src/audio/groundVehicleAudio.ts`，commit `59e0dc1b`）
 - [x] 雷聲（`src/audio/thunderVoice.ts`）、介面點擊（`src/audio/uiAudio.ts`）
 - [x] 選單音樂（`src/audio/music.ts`、`public/music/menu.mp3`）。**戰鬥中沒有音樂**
 - [x] Safari：從沒被手勢啟動的 context 不呼叫 `suspend()`
@@ -419,7 +419,7 @@ e2e 全部走完（設計 `docs/superpowers/specs/2026-09-03-japanese-aircraft-s
 - [x] 顯示內插（spec `2026-10-12-render-interpolation-design.md`）
 - [x] 繪製剔除（spec `2026-09-29-render-culling-design.md`）
 - [x] 雲場、近鏡頭煙霧交接、螺旋槳殘影
-- [ ] ~~光暈（bloom）~~ —— 做過又整個拔掉（commit `f3dc0ec5`，GPU 成本不划算）
+- [ ] ~~光暈（bloom）~~ —— 做過又整個拔掉（commit `d5dee514`，GPU 成本不划算）
 - [x] 飛機塗裝貼圖、船的塗裝與航跡（spec `2026-09-30-ship-livery-design.md`）
 - [x] 田色 clipmap、草原（spec `2026-09-17-field-clipmap-showcase-design.md`、
       `2026-10-01-steppe-fields-design.md`）、洛伊納的河（`2026-09-24-leuna-river-design.md`）
@@ -512,7 +512,7 @@ e2e 全部走完（設計 `docs/superpowers/specs/2026-09-03-japanese-aircraft-s
 - ~~日 M2 讀谷灘頭（A6M5 攔截 F6F 再掃射登陸艇）~~
 
 **被取代的一版**：德 M4 庫斯克 1943（spec `2026-10-01-germany-m4-kursk-design.md`）
-—— 整關換成勒熱夫冬季（commit `7c98cd8b`）；程式裡已沒有 `kursk`。
+—— 整關換成勒熱夫冬季（commit `7ad94243`）；程式裡已沒有 `kursk`。
 
 > ⚑ **各關的數字全部是起始值，待試飛。** 九關的清單在 spec
 > `2026-09-13-campaign-rework-design.md` §10，逐張卡的註解也都標著起始值。

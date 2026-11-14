@@ -4,16 +4,16 @@
 
 規則：**每一條都要有出處**（spec 章節或 `檔案:行號`），否則下一個人無從判斷它還成不成立。沒有出處的條目視為過期。
 
-最後更新：2026-10-14（第十一次）—— 全部條目逐條複查一遍（HEAD `fbd9707a`），每條開頭加
+最後更新：2026-10-14（第十一次）—— 全部條目逐條複查一遍（HEAD `961083d2`），每條開頭加
 「**10-14 複查**」一行寫現況與更正後的出處；解掉或前提不成立的把標題畫掉；09-24 之後
 新長出來的未解事項收在**第十三節**。
 
 複查時要知道的三件事：
 
-- `docs/`、`src/specs/*.ts`、`src/weapons/turret.ts` 等一大批檔案在 `352c8b8c`（2026-10-07
+- `docs/`、`src/specs/*.ts`、`src/weapons/turret.ts` 等一大批檔案在 `8d17db78`（2026-10-07
   「同步現行版本的檔案」）才第一次進版控。在那之前這些檔的改值是哪個 commit，`git log`
   查不到；舊的 `src/battle/missions.ts` 從未進過版控。
-- `abba57a7`（2026-09-26「刪掉遊戲性測試」）刪了 `ai-duel-matrix` 的深度耗能、
+- `e5598e8e`（2026-09-26「刪掉遊戲性測試」）刪了 `ai-duel-matrix` 的深度耗能、
   `normalModeShare`／`reversalShare`、`ai-visible-evasion`、`terrain-in-play` 的 20v20
   斷言等量尺 —— 引用它們的條目，問題可能還在，但**量尺已經沒了**。
 - 2026-10-06 的重構把設定搬了家：`steer.ts` 的參數 → `src/ai/steerConfig.ts`、
@@ -95,7 +95,7 @@ P-51。要處理得動編制或 `convoyCount`。）
 ### 1.4 反轉的三個參數還是起始值
 
 > **10-14 複查**：仍成立。值搬到 `src/ai/steerConfig.ts:757-759`（500 / 90° / 2），
-> 【最該由人工試飛定案】註解在 `:751`，掃描範圍在 `:381`／`:391`／`:401`（搬家 `9113a30f`）。
+> 【最該由人工試飛定案】註解在 `:751`，掃描範圍在 `:381`／`:391`／`:401`（搬家 `6dc4eeb7`）。
 
 原本在 `src/ai/steer.ts` 的 `reversalRange`（500）、`reversalAspect`（90°）、`reversalHold`（2）。
 註解自己寫著：
@@ -138,8 +138,8 @@ P-51。要處理得動編制或 `convoyCount`。）
 
 > **10-14 複查**：部分成立。意圖仍是六種（`src/ai/rules.ts:9`），開局雙方戰鬥機同在
 > `ESCORT_TIER = 4`（`src/battle/order.ts:333`、`:418-419`）。之後補上的：
-> - 有高度優勢時俯衝一擊後拉回原層 —— 一擊脫離的後半段（`87a97670`，09-28）
-> - extend 在角落速度八成五起准往上補高度（`extendClimbFrom: 0.85`，`src/ai/steerConfig.ts:692`，`7326ba58`）
+> - 有高度優勢時俯衝一擊後拉回原層 —— 一擊脫離的後半段（`a40d4348`，09-28）
+> - extend 在角落速度八成五起准往上補高度（`extendClimbFrom: 0.85`，`src/ai/steerConfig.ts:692`，`ad407a60`）
 > - 空層鎖的 `'zoom'` 走法，轉彎時往上抓 400 m（`src/ai/bandState.ts:252`）
 >
 > **還是沒有「主動搶到敵人上方」。**「`steer.ts` 該欄位的長註解」現在在 `steerConfig.ts:282-290`
@@ -222,7 +222,7 @@ P-51。要處理得動編制或 `convoyCount`。）
 
 **出處**：同上 §8.4
 
-> **10-14 複查**：問題還在，**量尺沒了** —— `ai-duel-matrix` 的深度耗能指標在 `abba57a7`
+> **10-14 複查**：問題還在，**量尺沒了** —— `ai-duel-matrix` 的深度耗能指標在 `e5598e8e`
 > 刪除（`grep -rn 深度耗能 test` → 零筆）。只剩試飛判斷。
 
 射擊讓位那一輪之後，對戰矩陣量到的深度耗能由 0.356 升到 0.754。**直接成因是分母被
@@ -278,7 +278,7 @@ P-51。要處理得動編制或 `convoyCount`。）
 
 > **10-14 複查**：無法判定。`geometryGate` 在 `src/ai/steer.ts:28`、`unload` 在 `:48`；現行的
 > `unload` 不改瞄準點，只經 `unloadPull` 收拉桿（`:747`），defend 的瞄準點照算（`:652-657`），
-> 「覆蓋」要重新解讀。量尺 `normalModeShare`／`reversalShare` 在 `abba57a7` 刪除，無法重量。
+> 「覆蓋」要重新解讀。量尺 `normalModeShare`／`reversalShare` 在 `e5598e8e` 刪除，無法重量。
 
 2026-08-16 實測 `reversal` 全是 0%、`normalMode` 是 44~100% —— 也就是 `geometryGate` 的 `unload`
 **常常覆蓋防禦分支**。那是不是問題由試飛判斷。
@@ -309,7 +309,7 @@ AI 在四個幾何閃的力道幾乎一樣（13% 差距），差的是**看得�
 **出處**：`test/tools/aim-ceiling.probe.ts` 檔頭
 
 > **10-14 複查**：仍成立。檔頭說明在 `aim-ceiling.probe.ts:39-56`；`ScriptedBreaker` 已隨
-> `test/integration/ai-visible-evasion.test.ts` 在 `abba57a7` 刪除，只剩註解與 `:379` 的 log 字串。
+> `test/integration/ai-visible-evasion.test.ts` 在 `e5598e8e` 刪除，只剩註解與 `:379` 的 log 字串。
 > 神諭控制器沒有做。
 
 原本想拿 `ScriptedBreaker` 的 `horizUp` 軸當物理天花板，**實測與靜態都證實那是錯的**
@@ -322,7 +322,7 @@ AI 在四個幾何閃的力道幾乎一樣（13% 差距），差的是**看得�
 
 > **10-14 複查**：沒有任何 `type: 'withdraw'` 的卡（`grep -rn "type: 'withdraw'" src/battle/missions`
 > → 零筆），`playable` 欄位也取消了（改用 `battle: null`，`src/battle/missions/types.ts:256`）。
-> 撤離改成日 M2 炸夠卡車之後的返航節拍（`src/battle/missions/japan.ts:288`，`c91bfc7e`）——
+> 撤離改成日 M2 炸夠卡車之後的返航節拍（`src/battle/missions/japan.ts:288`，`634c093a`）——
 > 撤離點在前方、不是被追著逃，所以下面的「追不到」不適用。
 > 不存在的：`src/battle/missions.ts`、`EVAC`、`EVAC_MARGIN`、`EVAC_STRAIGHT_*`（`entry.ts` 的引用已改掉，§13.5）。
 > `gap 400`／`climb 200` 還在 `entry.ts:124-128`（`PURSUIT`）。
@@ -369,7 +369,7 @@ DISABLED。」** 兩張撤離卡的 `playable` 已翻成 false。
 **出處**：spec `2026-08-16-mission-framework-design.md` §10 第 3 條、
 `src/ai/AiController.ts`
 
-> **10-14 複查**：部分成立。**僚機撤離已經做了**（`acdc2c15`，09-28）：`AiController.ts:388-395`
+> **10-14 複查**：部分成立。**僚機撤離已經做了**（`134a71f7`，09-28）：`AiController.ts:388-395`
 > 的 `evacuating` 由 `src/battle/commandLayer.ts:211-239` 寫入。紅隊「追兵會追」在 `src/ai`
 > 裡沒有。「撤離卡的解鎖條件」隨 §2.11 的卡片消失。
 
@@ -625,7 +625,7 @@ k > 1 掉得比臂力上限還快。
 **既有缺陷**，砲塔那一輪順手量到的，不是那一輪造成的。
 
 > **10-14 複查**：部分成立。`resetBattle` 搬到 `src/battle/battleRuntime.ts:116`。已做的：沿用的控制器
-> 呼叫 `resetAirTactics()`（`battleRuntime.ts:193-196`，`fde5c925`）；`wireBattleAi(…, true)` 呼叫
+> 呼叫 `resetAirTactics()`（`battleRuntime.ts:193-196`，`4bad9d57`）；`wireBattleAi(…, true)` 呼叫
 > `clearTerrainState()`（`src/app/wireBattleAi.ts`）；有波次的關卡整場重建（`03e2fa1d`）。
 > 還沒做的：`Controller` 介面仍只有 `update`（`src/control/Controller.ts:83-92`）、沒有 `reset?()`；
 > 規則閂鎖、`decisionTimer`、`target` 不歸零；`dropPendingCommands()` 只在 `src/battle/alert.ts:190` 呼叫；
@@ -857,7 +857,7 @@ createBattle(controller, cfg, seed)      // cfg 不是「新鮮的」，不檢�
 > **10-14 複查**：部分成立。機制仍在（`AiController.transit`，`src/ai/AiController.ts:385`；transit 連閃躲
 > 都不讓，`:954-960`）。`allies-escort` 已換成 `allies-m1`：`redCount: 10` 沒變，但被護送的是 **16 架
 > 箱型**、`need: 8`，另有兩波 +4 架 Bf 109 與重生 —— 下面「四架對十架、50 秒全滅」那張表已過時。
-> 「讓護航機真的去掩護」已實作（`escortStation`，`AiController.ts:254-273`，`44811feb`）。
+> 「讓護航機真的去掩護」已實作（`escortStation`，`AiController.ts:254-273`，`cd8137d8`）。
 > 護欄 `harmless` 還在（`test/integration/mission-convoy.test.ts:19`）。
 
 第一版讓被護送的那幾架沿用一般的集合令，於是 `defendLatch` 一上意圖就變成
@@ -913,8 +913,8 @@ createBattle(controller, cfg, seed)      // cfg 不是「新鮮的」，不檢�
 
 09-24 之後新增的起始值見**第十三節**。
 
-> **10-14 複查**：下面這張點放掃描表在 09-26 之前就過期了 —— `2639a5a0`（09-21）讓工作週期跟著瞄準
-> 品質走（`burstDuty`，80…20%），`fb3250d9`（09-23）讓每段長度隨機。現行的表與門檻在 `src/ai/fire.ts:66-71`
+> **10-14 複查**：下面這張點放掃描表在 09-26 之前就過期了 —— `35e4785b`（09-21）讓工作週期跟著瞄準
+> 品質走（`burstDuty`，80…20%），`68eda148`（09-23）讓每段長度隨機。現行的表與門檻在 `src/ai/fire.ts:66-71`
 > （1.20 s／36.5%／1.78%／18.3%，門檻 ≥1.1 s／≤38%／≥1.5%）。
 
 **AI 戰鬥機點放的掃描（2026-08-21，20v20、150 秒、種子 20260805）。**
@@ -947,7 +947,7 @@ createBattle(controller, cfg, seed)      // cfg 不是「新鮮的」，不檢�
 
 - **AI 低空纏鬥時飛進海裡** —— 安全層已有處置，但沒有回頭確認人工回報的那個情境是否消失
   - **10-14 複查**：無法判定，repo 裡沒有回頭確認的紀錄。之後加了 Worker 防墜（`133f9c5a`）與
-    `7326ba58`、`785fead2`，見 `docs/ai-ground-collision-recovery.md`
+    `ad407a60`、`9e6c5295`，見 `docs/ai-ground-collision-recovery.md`
 - **「再打一場」的問題** —— 專案負責人 2026-08-13 說「後續再觀察」，之後沒有再回報
   - **10-14 複查**：無法判定。已有修補 `3978eb86`（08-15）與 `177039c0`（09-09），之後沒有回報
 
@@ -996,7 +996,7 @@ heightmap 是唯一真相：CPU 的 `heightAt` 與畫面上的 mesh 讀同一份
 - ~~**遭遇戰選單選地形**~~ —— 2026-08-28 做掉了，連同「開場高度」一起
   （spec `2026-08-27-terrain-in-play-design.md`）。見下面 §7.1。
 - ~~**大島海岸線與內陸地形**~~ —— **已解決**：內陸農地 `d0dfa36f`（08-29）、雷伊泰海岸線
-  `bb3e62b2`（09-23）；`createTerrain` 依種類分支、不再無條件建海（`src/render/terrain.ts:132-150`、
+  `db1e6d70`（09-23）；`createTerrain` 依種類分支、不再無條件建海（`src/render/terrain.ts:132-150`、
   `src/world/terrainKind.ts:24`）。
 - **AI 的路徑層：集合點要繞開山** ★ —— **這是漏掉的中間層，優先於下面那項。**
 
@@ -1031,7 +1031,7 @@ heightmap 是唯一真相：CPU 的 `heightAt` 與畫面上的 mesh 讀同一份
   解鎖 vsync）。**對 1% low 沒有可辨識的影響**（−6.9 ms 落在雜訊裡），
   所以那 25% 是穩定的繪製成本，不是尖峰。
   靜態島預生成 2–3 級 LOD 很便宜，值得做，但不是這一輪。
-  **10-14 複查**：仍成立。`9c055a42`（10-13）做的是合批加逐塊視錐裁切（`src/render/terrainBatch.ts`），
+  **10-14 複查**：仍成立。`c3320d1c`（10-13）做的是合批加逐塊視錐裁切（`src/render/terrainBatch.ts`），
   不是 LOD。6.35 ms 是峰高減半、海面改 30 m 格之前量的，要重量。
 
 **兩個已知的行為特性，不是缺陷：**
@@ -1066,7 +1066,7 @@ spec `2026-08-27-terrain-in-play-design.md`。開工前量到一件事：**上�
 中空 4,000），地圖在交會區兩側各釘一座寫死的錨島（peak 900 與 850，
 中間留 1,608 m 的通道）。實測甲板 20v20 有 **7/40** 架被地形接管過。
 
-> **10-14 複查**：島的高度已減半（見 §7）；「7/40 被接管」的量測在 `abba57a7` 刪掉，
+> **10-14 複查**：島的高度已減半（見 §7）；「7/40 被接管」的量測在 `e5598e8e` 刪掉，
 > `terrain-in-play.test.ts` 現在只驗出生點。開場高度 600／1,500／4,000 仍正確（`src/battle/skirmish.ts:96-100`）。
 
 ### 7.1.1 ~~地形不擋子彈，也不擋 AI 的判斷~~ —— 2026-08-28 做掉了
@@ -1134,7 +1134,7 @@ spec `2026-08-28-terrain-occlusion-design.md`。做了三件：
 
 > **10-14 複查**：機制仍成立 —— 閘門在 `src/ai/commandPlanning.ts:129`（`MIN_TRIP_RATIO = 3` 在 `:20`），
 > `withdrawRange` 2000，`FLANK_ENABLED = false`（`command.ts:29`）。量出「0 張」的那段量測已隨
-> `abba57a7` 刪除，張數無法用現有測試重量。
+> `e5598e8e` 刪除，張數無法用現有測試重量。
 
 ### 7.1.4 兩個給下一個人的提醒
 
@@ -1168,7 +1168,7 @@ spec `2026-08-28-lowpoly-ocean-design.md`。開工前量到一件事：**海面�
 背對背實測（`test/e2e/ocean-ab.e2e.ts`）：海面成本 **18.25 → 8.90 ms**，
 整幀 40.0 → 30.8 ms。扣掉海的基準線兩邊相同，所以差的就是海。
 
-> **10-14 複查**：上表數字過期 —— 格子在 `c003ef63`（09-28）由 60 m 改成 30 m（`src/render/oceanGeometry.ts:14`），
+> **10-14 複查**：上表數字過期 —— 格子在 `060dec0a`（09-28）由 60 m 改成 30 m（`src/render/oceanGeometry.ts:14`），
 > Nyquist 下限 60 m、吸附 240 m（`OCEAN_SNAP`，`:105`）、近海 425,984 三角形（`:33`）。三道浪 380／250／165
 > 沒變（`src/core/oceanWaves.ts:49-53`）。
 
@@ -1256,7 +1256,7 @@ spec `2026-08-28-lowpoly-ocean-design.md`。開工前量到一件事：**海面�
 
 ### 9.3 三條護欄互相拉扯 —— 而且解不在任何一個固定值上
 
-> **10-14 複查**：部分成立。三條護欄裡「繞島 > 0」與 20v20 撞山斷言已在 `abba57a7` 刪掉，只剩
+> **10-14 複查**：部分成立。三條護欄裡「繞島 > 0」與 20v20 撞山斷言已在 `e5598e8e` 刪掉，只剩
 > `terrain-avoidance` 的不撞與 `worstClear > 50`。下表都是 900 m 島的數字。`LOBE_OFFSET` 在
 > `src/world/archipelago.ts:278`。
 
@@ -1334,7 +1334,7 @@ spec `2026-08-28-lowpoly-ocean-design.md`。開工前量到一件事：**海面�
 
 ## 十、戰場邊界與 AI 的絕對牽引（2026-08-28）
 
-### 10.1 ~~邊界的定值（專案負責人裁定）~~ —— 已做（`0435715c`，08-29；任務也套用 `fb90f441`，10-05）
+### 10.1 ~~邊界的定值（專案負責人裁定）~~ —— 已做（`0435715c`，08-29；任務也套用 `9fa05afb`，10-05）
 
 > **10-14 複查**：下文「還沒做」是錯的。`SKIRMISH_ARENA` 半徑 12000（`src/world/arena.ts:27`）、
 > `ARENA_COUNTDOWN = 15`（`:36`）、`arenaKills` 只殺玩家（`:81`）。之後加的規則：`ARENA_CEILING 10000`（`:33`）、
@@ -1645,7 +1645,7 @@ clamp((min(d + w, halfW) - max(d - w, 0.0)) / (2.0 * w), 0.0, 1.0)
 > **10-14 複查**：口徑論述仍成立（`test/e2e/frame-time.e2e.ts:154` 仍關 vsync）；`flora-cost.ts`、`flora-cost-vsync.ts`
 > 不在 repo 裡。最後的「只傳變的那一段」**仍成立（已緩解）**：池仍是打包的（`vegetation.ts:220`），希爾伯特排序只讓
 > 相對順序固定（`vegetationRebuild.ts:133-142`），每次重建仍上傳 `[0, used)` 整段（`:272-285`）；緩解是雙緩衝、
-> 分幀重建（`REBUILD_BUDGET 10000`）與逐格剔除、逐段繪製（`0fc102a3`）。
+> 分幀重建（`REBUILD_BUDGET 10000`）與逐格剔除、逐段繪製（`808f8c68`）。
 
 `flora-cost.ts` 與 `test/e2e/frame-time.e2e.ts` 都關掉 vsync（`--disable-gpu-vsync`），
 理由是「量的是餘裕不是畫面幀率」。**但那個口徑會把停頓放大到假的程度。**
@@ -1804,9 +1804,9 @@ b17g 由 40 降到 22 —— 也就是 20v20 的 1,220 個 draw call 降到約 3
   依關卡指定塗裝寫「試作看過再說」（spec `2026-09-30-ship-livery-design.md`「不做」）。
 - **日 M3 的擊沉條件**：spec `2026-10-08-rennell-alert-design.md` §6 寫「8 艘裡 4 艘不改，等試飛」
   （`src/battle/missions/japan.ts:364`）。
-- **即時陰影擱置在 `feat/shadows`**（唯一沒合併的分支，`99dd8f04`、`a18bb21f`、`a2fbf4a8`）：洛伊納 +4.4 ms
+- **即時陰影擱置在 `feat/shadows`**（唯一沒合併的分支，`9dba3313`、`74f70953`、`6086ce12`）：洛伊納 +4.4 ms
   （基準 21.0 ms）、內陸低空 +1.95 ms，做不做是負責人的決定。
-- ~~**光暈（bloom）**~~ —— **已裁定拔掉，不再問**（`f3dc0ec5`，09-29）：Iris Xe 機庫上 GPU 成本低檔約 1.7 ms、
+- ~~**光暈（bloom）**~~ —— **已裁定拔掉，不再問**（`d5dee514`，09-29）：Iris Xe 機庫上 GPU 成本低檔約 1.7 ms、
   高檔約 4.3 ms，不划算。記在這裡免得有人再做一次。
 
 ### 13.2 起始值待回填（這段期間新長出來的）
@@ -1832,7 +1832,7 @@ b17g 由 40 降到 22 —— 也就是 20v20 的 1,220 個 draw call 降到約 3
   （spec `2026-10-12-mission-intro-design.md`「不做」）。
 - **近鏡頭煙霧分層交接上了線但沒有淨收益。** `createCameraSmokeMask` 無條件建立（`src/render/cameraSmoke.ts:11`）；
   量測是濃煙核心 GPU 省 4–5%、其他場景沒有穩定改善、CPU 提交成本上升
-  （`docs/benchmarks/2026-10-14-camera-smoke-handoff.json`；`3ad86714`）。留不留沒有結論。
+  （`docs/benchmarks/2026-10-14-camera-smoke-handoff.json`；`b0f2d577`）。留不留沒有結論。
 - **地面目標規格刻意沒做的兩件**：AI 不會依「主要目標」挑目標，仍照價值挑；德 M2 停放的 B-17 是一個盒子命中盒，
   沒有飛機的傷害模型（spec `2026-09-29-ground-objectives-design.md` §4；`src/specs/ground.ts:184-188`）。
 
@@ -1873,6 +1873,6 @@ b17g 由 40 降到 22 —— 也就是 20v20 的 1,220 個 draw call 降到約 3
 
 ## 已解決（畫掉，留紀錄）
 
-- ~~**`ai-duel-matrix` 深度耗能護欄**~~ —— 2026-08-16 專案負責人裁定放寬到 0.95。理由：那條指標的分母是仗的長度，AI 打得中之後仗提早結束，**護欄變紅的時機正好是它贏的時候**。詳見 spec `2026-08-16-sweet-spot-shot-yield-design.md` §8.4。（10-14 複查：放寬是 `db982340`；這條護欄後來在 `abba57a7` 隨遊戲性測試一起刪除）
+- ~~**`ai-duel-matrix` 深度耗能護欄**~~ —— 2026-08-16 專案負責人裁定放寬到 0.95。理由：那條指標的分母是仗的長度，AI 打得中之後仗提早結束，**護欄變紅的時機正好是它贏的時候**。詳見 spec `2026-08-16-sweet-spot-shot-yield-design.md` §8.4。（10-14 複查：放寬是 `db982340`；這條護欄後來在 `e5598e8e` 隨遊戲性測試一起刪除）
 - ~~**甜蜜區偏置擋住扳機**~~ —— 2026-08-16 由射擊讓位解決（0% → 100% 開火佔時），專案負責人試飛驗收通過（實作在 `src/ai/shotYield.ts`）
 - ~~**「B-17G 撞了四條護欄」**~~ —— 2026-08-20 實跑證實那四支（`hitbox`、`propulsion`、`low-speed-authority`、`envelope`）加 `historical` 共 98 條全綠，是 B-17G spec 剛落地時的過期筆記

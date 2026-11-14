@@ -15,7 +15,7 @@ const pairOnly = process.argv.includes('--pair-only')
 // 正式版驗收只載入工作目錄的 shader，不注入候選優化。
 const productionCheck = process.argv.includes('--production-check')
 const baselineCheck = process.argv.includes('--baseline-check')
-const shaderBaselineRef = '4d04bb1a'
+const shaderBaselineRef = '91b3c19d'
 const cases = [
   { id: 'fire-near', age: .12, distance: 8 },
   { id: 'handoff-near', age: .42, distance: 8 },
