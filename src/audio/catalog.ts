@@ -192,6 +192,11 @@ export const POOLS = {
   rattle: range('rattle', 15),
   radio: range('radio', 4),
   /**
+   * 自機投彈的機械釋放聲：一次按下（一整輪連投）播一支（`flightAudio`）。四支是同一段機械聲
+   * 切出的四下，每支最響的 0.1 s（加上補償）與彈艙補滿的 `reload-2` 一樣大
+   */
+  release: range('release', 4),
+  /**
    * 子彈打進水面的那一下，打到水面的第一層（`WATER_HIT`）。四支各 0.5 s、最後 0.25 s 淡出；
    * 每支的響度（最響 0.4 s，加上補償）與泥土庫的平均一樣大
    */

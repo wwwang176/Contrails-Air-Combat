@@ -205,6 +205,76 @@ describe('自機與附近彈藥的音效生命週期', () => {
     expect(audio.playFile).toHaveBeenCalledTimes(3)
   })
 
+  /**
+   * 【一次按 B 只響一聲】一按就排一整艙連投（`stepBombBay`），每投一枚都響的話十枚會變成
+   * 一串咔咔聲。開始一輪的那一幀是「艙裡少了、上一幀沒有在排隊」
+   */
+  describe('投彈的釋放聲', () => {
+    const releases = (audio: { playPool: ReturnType<typeof vi.fn> }) =>
+      audio.playPool.mock.calls.filter((c) => c[0] === 'release')
+
+    /** 一輪連投：每一幀投一枚，直到艙空 */
+    function salvo(me: { bombBay: { load: number; queue: number } }, update: (t: number) => void, t0: number) {
+      let t = t0
+      while (me.bombBay.load > 0) {
+        me.bombBay.load--
+        me.bombBay.queue = me.bombBay.load
+        update(t += 0.1)
+      }
+      return t
+    }
+
+    it('一整艙連投只響一聲，補滿後下一輪再響一聲；機械聲、不定位', () => {
+      const { me, audio, update } = setup()
+      me.bombBay.capacity = me.bombBay.load = 10
+      update(1)
+      const t = salvo(me, update, 1)
+      expect(releases(audio)).toEqual([['release', 'reload', 0, 0, 0, false]])
+      me.bombBay.load = 10
+      update(t + 1)
+      salvo(me, update, t + 1)
+      expect(releases(audio)).toHaveLength(2)
+    })
+
+    it('只掛一枚的也響', () => {
+      const { me, audio, update } = setup()
+      me.bombBay.capacity = me.bombBay.load = 1
+      update(1)
+      me.bombBay.load = 0
+      update(2)
+      expect(releases(audio)).toHaveLength(1)
+    })
+
+    it('連投暫停後接著投不再響', () => {
+      const { me, audio, update } = setup()
+      me.bombBay.capacity = me.bombBay.load = 4
+      update(1)
+      me.bombBay.load = 3; me.bombBay.queue = 3
+      update(2)
+      update(3)
+      me.bombBay.load = 2; me.bombBay.queue = 2
+      update(4)
+      expect(releases(audio)).toHaveLength(1)
+    })
+
+    it('上帝視角不響；回到座艙、補滿、重設都不誤播', () => {
+      const { me, input, audio, flight, update } = setup()
+      me.bombBay.capacity = me.bombBay.load = 2
+      update(1)
+      input.godView = true
+      me.bombBay.load = 1
+      update(2)
+      input.godView = false
+      update(3)
+      me.bombBay.load = 2
+      update(4)
+      flight.reset()
+      me.bombBay.load = 1
+      update(5)
+      expect(releases(audio)).toHaveLength(0)
+    })
+  })
+
   it('附近下降的炸彈每槽只呼嘯一次，槽重用與換場可再播放', () => {
     const { world, me, audio, flight, update } = setup()
     const b = world.bombs

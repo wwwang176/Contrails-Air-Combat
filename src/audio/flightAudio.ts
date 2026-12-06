@@ -49,6 +49,10 @@ export function createFlightAudio(
 
   let prevReloading = false
 
+  /** 上一幀彈艙裡幾枚、排了幾枚要投；−1 = 沒有上一幀（剛重設、剛回到座艙） */
+  let prevBayLoad = -1
+  let prevBayQueue = 0
+
   let prevViewMode: typeof input.viewMode = 'third'
 
   let rattleTimer = 0
@@ -143,6 +147,7 @@ export function createFlightAudio(
 
     if (!flying) {
       prevPlayerHp = -1
+      prevBayLoad = -1
       return
     }
     const pos = me.aircraft.state.position
@@ -173,6 +178,14 @@ export function createFlightAudio(
     } else {
       rattleTimer = 0
     }
+    // 投彈釋放：一次按下就排一整艙連投（`stepBombBay`），只在一輪開始時響一聲。
+    // 開始的那一幀是「艙裡少了、上一幀沒有在排隊」；連投途中 queue > 0，補滿是 load 變多
+    const bay = me.bombBay
+    if (prevBayLoad >= 0 && bay.load < prevBayLoad && prevBayQueue === 0) {
+      audio.playPool('release', 'reload', 0, 0, 0, false)
+    }
+    prevBayLoad = bay.load
+    prevBayQueue = bay.queue
     // 彈艙補滿
     const reloading = me.bombBay.reloading
     if (prevReloading && !reloading) audio.playFile(SINGLE_FILES.reloadDone, 'reload', 0, 0, 0, false)
@@ -191,6 +204,8 @@ export function createFlightAudio(
     prevBombAge.fill(0)
     prevPlayerHp = -1
     prevReloading = false
+    prevBayLoad = -1
+    prevBayQueue = 0
     rattleTimer = 0
     lastFlyby = -Infinity
     jamTimers.fill(0)
