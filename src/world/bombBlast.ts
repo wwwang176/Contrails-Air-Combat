@@ -30,11 +30,12 @@ const INV = /* @__PURE__ */ new Quaternion()
  *
  * 【砲位也各自算】它們是獨立的盒子，離爆心近的那幾座先報銷。
  *
- * 【不分敵我】炸彈沒有敵我識別 —— 投彈的自己與僚機也炸得到。AI 戰鬥機對地
- * 投彈因此另有一條高度下限（`AiController` 的 `AI_BOMB_MIN_HEIGHT`）。
+ * 【不分敵我，只放過投放者】炸彈沒有敵我識別 —— 僚機也炸得到。投彈的那一架
+ * 自己不受傷：低空投彈時被自己的炸彈炸下來只會讓人困惑。AI 戰鬥機對地投彈另有
+ * 一條高度下限（`ai/surfaceAttack.ts` 的 `AI_BOMB_MIN_HEIGHT`），護的是僚機。
  *
- * @param owner 投放者的 combatant 索引；−1 = 沒有主人。**只影響戰果歸屬，
- *              不影響傷害** —— 炸到誰是幾何決定的
+ * @param owner 投放者的 combatant 索引；−1 = 沒有主人（每一架都炸得到）。
+ *              決定戰果歸屬，以及哪一架不受傷
  */
 export function applyBombBlast(
   world: BombBlastWorld,
@@ -42,7 +43,7 @@ export function applyBombBlast(
 ): void {
   const radius = blastRadiusOf(damage)
   for (const c of world.combatants) {
-    if (!c.alive) continue
+    if (!c.alive || c.index === owner) continue
     const p = c.aircraft.state.position
     const dmg = bombBlastDamage(Math.hypot(p.x - x, p.y - y, p.z - z), damage)
     // 【飛機用質心】一架 12 m 的飛機在 30 m 的半徑下，質心與機翼尖的

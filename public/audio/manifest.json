@@ -2047,6 +2047,37 @@
    -39.0
   ]
  },
+ "release-1": {
+  "loop": false,
+  "makeupDb": 11.5,
+  "envelopeDb": [
+   0.0,
+   -13.3
+  ]
+ },
+ "release-2": {
+  "loop": false,
+  "makeupDb": 11.5,
+  "envelopeDb": [
+   0.0,
+   -10.7
+  ]
+ },
+ "release-3": {
+  "loop": false,
+  "makeupDb": 11.4,
+  "envelopeDb": [
+   0.0
+  ]
+ },
+ "release-4": {
+  "loop": false,
+  "makeupDb": 11.5,
+  "envelopeDb": [
+   0.0,
+   -24.1
+  ]
+ },
  "reload-1": {
   "loop": false,
   "makeupDb": 5.5,

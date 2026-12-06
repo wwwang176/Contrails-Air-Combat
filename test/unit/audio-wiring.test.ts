@@ -519,10 +519,11 @@ describe('音效的戰鬥事件接線', () => {
     expect(fn).toContain("audio.playPool('hit', 'hitDealt', 0, 0, 0, false, HIT_FB.gainDb, false, rate, HIT_FB.cutoffHz)")
   })
 
-  /** 【投彈時飛機本身不出聲】每一顆炸彈自己的呼嘯就是回饋，包括自己投的 */
-  it('投彈投雷不另外出聲，自己投的炸彈也會呼嘯', () => {
-    expect(ALL + FLIGHT.join('\n')).not.toContain("audio.playPool('release'")
+  /** 【投彈只在自機響】釋放聲是自己飛機的機械聲，一輪一聲（`flight-audio.test.ts`）；自己投的炸彈照樣呼嘯 */
+  it('自機投彈有釋放聲，自己投的炸彈也會呼嘯', () => {
     const fn = body('function update(', FLIGHT)
+    expect(fn).toContain("audio.playPool('release', 'reload', 0, 0, 0, false)")
+    expect(ALL).not.toContain("audio.playPool('release'")
     expect(fn).toContain('audio.playFile(SINGLE_FILES.whistle')
     expect(fn).not.toContain('bombs.owner[i] === me.index')
   })

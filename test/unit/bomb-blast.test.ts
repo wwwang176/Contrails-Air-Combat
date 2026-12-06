@@ -9,7 +9,7 @@ import { createShip, SHIP_CLASSES } from '../../src/world/ships'
 import { createShipGuns } from '../../src/world/shipGuns'
 import { KILL_STRIDE } from '../../src/world/kills'
 
-it('爆風會炸到投放者和友機，但只有敵機記入投放者的戰果', () => {
+it('爆風炸得到友機與敵機，炸不到投放者自己；只有敵機記入投放者的戰果', () => {
   const world = new World()
   const position = new Vector3(10, 100, 20)
   for (const team of ['blue', 'blue', 'red'] as const) {
@@ -19,13 +19,24 @@ it('爆風會炸到投放者和友機，但只有敵機記入投放者的戰果'
     c.hp = 1
   }
   applyBombBlast(world, position.x, position.y, position.z, 10000, 0)
-  expect(world.combatants.every(c => !c.alive)).toBe(true)
+  expect(world.combatants.map(c => c.alive)).toEqual([true, false, false])
+  expect(world.combatants[0]!.hp).toBe(1)
   expect(world.combatants[0]!.hitsDealt).toBe(1)
-  expect(world.killEvents.count).toBe(3)
-  expect(Array.from({ length: 3 }, (_, i) => world.killEvents.data[i * KILL_STRIDE + 7]))
-    .toEqual([-1, -1, 0])
+  expect(world.killEvents.count).toBe(2)
+  expect(Array.from({ length: 2 }, (_, i) => world.killEvents.data[i * KILL_STRIDE + 7]))
+    .toEqual([-1, 0])
   applyBombBlast(world, position.x, position.y, position.z, 10000, 0)
-  expect(world.killEvents.count).toBe(3)
+  expect(world.killEvents.count).toBe(2)
+})
+
+it('沒有主人的爆炸照樣炸到每一架', () => {
+  const world = new World()
+  const position = new Vector3(10, 100, 20)
+  const c = world.add(new Aircraft(P51D), { update() {} }, 'blue', position)
+  c.aircraft.state.position.copy(position)
+  c.hp = 1
+  applyBombBlast(world, position.x, position.y, position.z, 10000, -1)
+  expect(c.alive).toBe(false)
 })
 
 it('地面與船艦退場寫入各自的事件緩衝，重複爆風不會重複退場', () => {
