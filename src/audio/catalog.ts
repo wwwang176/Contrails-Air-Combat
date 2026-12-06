@@ -193,7 +193,7 @@ export const POOLS = {
   radio: range('radio', 4),
   /**
    * 自機投彈的機械釋放聲：一次按下（一整輪連投）播一支（`flightAudio`）。四支是同一段機械聲
-   * 切出的四下，每支最響的 0.1 s（加上補償）與彈艙補滿的 `reload-2` 一樣大
+   * 切出的四下，每支最響的 0.1 s（加上補償）比彈艙補滿的 `reload-2` 大 4 dB
    */
   release: range('release', 4),
   /**
