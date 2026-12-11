@@ -237,7 +237,7 @@ export function safetyTakesOver(self: Aircraft, height: number): boolean {
  * 【為什麼不是一進窗就放】落點是從窗緣往目標推進的，一進窗就放等於每一顆都落在窗緣：
  * 對地固定短 60 多公尺、從艦艏艦艉進場整串落在船外。**起始值，由試飛裁定。**
  */
-export const BOMB_EARLY_ODDS = 0.25
+export const BOMB_EARLY_ODDS = 0.5
 
 /** 對艦的內窗：窗縮成這個倍數時整個落在艦體盒裡（橫向的倍率是 2） */
 export const SHIP_INNER_SCALE = 1 / RELEASE_ACROSS_HULLS
