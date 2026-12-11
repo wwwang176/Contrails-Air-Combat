@@ -6,7 +6,7 @@ import { hash1 } from '../core/hash'
  * 子彈打到表面時有機會彈開，而不是停在撞擊點。擦過角（速度與表面的夾角）越小越容易彈：
  *
  * ```
- *   彈開機率 = max(1 − 擦過角 ÷ maxGrazeDeg,  tail × (1 − 擦過角 ÷ 90°))
+ *   彈開機率 = max(1 − 擦過角 ÷ maxGrazeDeg,  tail × (1 − 擦過角 ÷ 90°)) × RICOCHET_CHANCE_SCALE
  * ```
  *
  * 前一項是擦過去的那一段，到 `maxGrazeDeg` 降到 0；後一項是陡角度偶爾也會彈的尾巴，到正面
@@ -54,6 +54,9 @@ export const RICOCHET_MIN_EXIT = 1 * (Math.PI / 180)
 
 /** 彈開時剩下的壽命乘這個倍率（`Projectiles.bounce`） */
 export const RICOCHET_LIFE_SCALE = 0.75
+
+/** 彈開機率整體再乘這個倍率 */
+export const RICOCHET_CHANCE_SCALE = 0.5
 
 /** 出射速度在反射之後再乘這個倍率 */
 export const RICOCHET_SPEED_SCALE = 0.5
@@ -107,7 +110,7 @@ export function ricochet(
   if (into <= 0) return false
   const graze = Math.asin(Math.min(1, into)) / DEG
 
-  const chance = Math.max(1 - graze / surface.maxGrazeDeg, surface.tail * (1 - graze / 90))
+  const chance = Math.max(1 - graze / surface.maxGrazeDeg, surface.tail * (1 - graze / 90)) * RICOCHET_CHANCE_SCALE
   let h = hash1(seed | 0)
   if (h * U >= chance) return false
 

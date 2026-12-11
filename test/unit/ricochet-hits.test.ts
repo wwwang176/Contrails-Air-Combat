@@ -6,7 +6,7 @@ import type { LandField } from '../../src/world/occlusion'
 import { clearImpacts } from '../../src/world/events'
 import { createShip, SHIP_CLASSES } from '../../src/world/ships'
 import { createGroundTarget } from '../../src/world/groundTargets'
-import { RICOCHET_LIFE_SCALE, RICOCHET_SPEED_SCALE } from '../../src/weapons/ricochet'
+import { RICOCHET_CHANCE_SCALE, RICOCHET_LIFE_SCALE, RICOCHET_SPEED_SCALE } from '../../src/weapons/ricochet'
 import { NO_PENETRATION_DAMAGE } from '../../src/weapons/armour'
 import { Aircraft } from '../../src/aircraft/Aircraft'
 import { P51D } from '../../src/specs/p51d'
@@ -15,6 +15,7 @@ import { Vector3 } from 'three'
 /**
  * 跳彈接進命中判定。每一條都發一排平行的子彈（同一個角度、不同的落點）：會不會彈由每一發
  * 自己的種子決定，所以問的是「一排裡有多少彈開」與「彈開的那些長什麼樣」，不是某一發。
+ * 下限跟著 `RICOCHET_CHANCE_SCALE` 走：這裡驗的是接線，機率本身在 ricochet.test.ts。
  */
 
 const DT = 1 / 240
@@ -64,7 +65,7 @@ function run(w: World, steps: number): void {
 }
 
 describe('跳彈接進命中判定', () => {
-  it('擦過地面：大多彈開、在地面上方往上飛、變慢、曳光從零長', () => {
+  it('擦過地面：有一批彈開、在地面上方往上飛、變慢、曳光從零長', () => {
     const w = new World()
     w.land = plateau(GROUND)
     // 1° 往下、離地 3 m：約 170 m 後落地，0.22 秒
@@ -81,7 +82,7 @@ describe('跳彈接進命中判定', () => {
     expect(terrain).toBe(40)
     const p = w.projectiles
     const alive = slots.filter(i => p.owner[i] !== -1)
-    expect(alive.length).toBeGreaterThan(30)
+    expect(alive.length).toBeGreaterThan(40 * 0.75 * RICOCHET_CHANCE_SCALE)
     for (const i of alive) {
       expect(p.bounced[i]).toBe(1)
       expect(p.y[i]).toBeGreaterThan(GROUND)
@@ -193,7 +194,7 @@ describe('跳彈接進命中判定', () => {
     expect(p.y[i]).toBeGreaterThan(f.sample(p.x[i]!, p.z[i]!))
   })
 
-  it('擦過海面：水柱照舊、大多彈到水面上方', () => {
+  it('擦過海面：水柱照舊、有一批彈到水面上方', () => {
     const w = new World()
     w.land = openSea()
     const slots = salvo(w, 40, -100, 2, 1, -40, 0.5, 12.7)
@@ -207,7 +208,7 @@ describe('跳彈接進命中判定', () => {
     // 沒彈的照舊在水下慢慢沉到回收深度，所以「活著」不等於「彈開」，分開看
     const p = w.projectiles
     const bounced = slots.filter(i => p.owner[i] !== -1 && p.bounced[i] === 1)
-    expect(bounced.length).toBeGreaterThan(30)
+    expect(bounced.length).toBeGreaterThan(40 * 0.75 * RICOCHET_CHANCE_SCALE)
     for (const i of bounced) {
       expect(p.y[i]).toBeGreaterThan(0)
       expect(p.vy[i]).toBeGreaterThan(0)
@@ -242,7 +243,7 @@ describe('跳彈接進命中判定', () => {
     }
     // Fletcher 的裝甲 13 mm：12.7 打不穿
     const mg = deck(12.7)
-    expect(mg.alive).toBeGreaterThan(5)
+    expect(mg.alive).toBeGreaterThan(10 * 0.4 * RICOCHET_CHANCE_SCALE)
     expect(mg.bounced).toBe(mg.alive)
     expect(mg.lost).toBeCloseTo(10 * NO_PENETRATION_DAMAGE, 5)
     // 20 mm 打得穿：全部停在船裡，傷害照原值
@@ -271,7 +272,7 @@ describe('跳彈接進命中判定', () => {
     run(w, 30)
     const p = w.projectiles
     const alive = slots.filter(i => p.owner[i] !== -1)
-    expect(alive.length).toBeGreaterThan(5)
+    expect(alive.length).toBeGreaterThan(10 * 0.4 * RICOCHET_CHANCE_SCALE)
     for (const i of alive) {
       expect(p.bounced[i]).toBe(1)
       expect(p.vy[i]).toBeGreaterThan(0)

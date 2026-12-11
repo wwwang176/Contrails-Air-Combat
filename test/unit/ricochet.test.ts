@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  RICOCHET_ARMOUR, RICOCHET_GROUND, RICOCHET_MIN_EXIT, RICOCHET_SPEED_SCALE, RICOCHET_WATER, ricochet,
+  RICOCHET_ARMOUR, RICOCHET_CHANCE_SCALE, RICOCHET_GROUND, RICOCHET_MIN_EXIT, RICOCHET_SPEED_SCALE,
+  RICOCHET_WATER, ricochet,
   type RicochetSurface,
 } from '../../src/weapons/ricochet'
 
@@ -40,7 +41,8 @@ describe('跳彈', () => {
 
   it('超過上限仍有機會彈，機率照尾巴往 90° 降到 0', () => {
     const rate = (graze: number, surface: RicochetSurface): number => bounces(graze, surface, 8000) / 8000
-    const tail = (graze: number, surface: RicochetSurface): number => surface.tail * (1 - graze / 90)
+    const tail = (graze: number, surface: RicochetSurface): number =>
+      surface.tail * (1 - graze / 90) * RICOCHET_CHANCE_SCALE
     for (const [graze, surface] of [[30, RICOCHET_GROUND], [45, RICOCHET_GROUND], [60, RICOCHET_ARMOUR]] as const) {
       expect(rate(graze, surface)).toBeGreaterThan(tail(graze, surface) - 0.02)
       expect(rate(graze, surface)).toBeLessThan(tail(graze, surface) + 0.02)
@@ -51,12 +53,13 @@ describe('跳彈', () => {
     expect(bounces(30, RICOCHET_WATER, 2000)).toBe(0)
   })
 
-  it('越貼著表面越容易彈：上限的一半約一半會彈', () => {
+  it('越貼著表面越容易彈：上限的一半約是貼著打的一半', () => {
     const half = bounces(RICOCHET_GROUND.maxGrazeDeg / 2, RICOCHET_GROUND, 4000) / 4000
-    expect(half).toBeGreaterThan(0.45)
-    expect(half).toBeLessThan(0.55)
+    expect(half).toBeGreaterThan(0.5 * RICOCHET_CHANCE_SCALE - 0.03)
+    expect(half).toBeLessThan(0.5 * RICOCHET_CHANCE_SCALE + 0.03)
     const shallow = bounces(RICOCHET_GROUND.maxGrazeDeg / 10, RICOCHET_GROUND, 4000) / 4000
-    expect(shallow).toBeGreaterThan(0.85)
+    expect(shallow).toBeGreaterThan(0.85 * RICOCHET_CHANCE_SCALE)
+    expect(shallow).toBeLessThan(0.95 * RICOCHET_CHANCE_SCALE)
   })
 
   it('沒有往表面裡打（平行或離開）就不彈', () => {
