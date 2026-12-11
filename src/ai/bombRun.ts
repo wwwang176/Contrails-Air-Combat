@@ -548,20 +548,14 @@ export const BOMB_AIM_RANGE = 1000
  */
 export const GROUND_BOMB_AIM_RANGE = 2000
 
-/** 投彈瞄準帶外預留 5% 的改平距離，其餘進場不限制翻轉。 */
-const BOMB_UPRIGHT_RANGE_SCALE = 1.05
-
-/** 與投彈瞄準使用同一個目標點及斜距；只判斷距離，掛載與離場由呼叫端處理。 */
-export function withinBombUprightRange(
-  self: Aircraft, target: StrikeTarget, range = BOMB_AIM_RANGE,
-  aimPoint: Vector3 | null = null,
-): boolean {
-  const at = aimPoint === null
-    ? AIM_OFFSET.copy(target.position)
-    : AIM_OFFSET.copy(aimPoint).applyQuaternion(target.orientation).add(target.position)
-  const limit = range * BOMB_UPRIGHT_RANGE_SCALE
-  return self.state.position.distanceToSquared(at) <= limit * limit
-}
+/**
+ * 落點離目標在「真空速 × 這麼多秒」之內就保持正飛（`Command.upright`），s。
+ *
+ * 看的是落點不是距離：放彈點隨高度、速度、俯衝角從幾百公尺跑到兩公里多，固定
+ * 距離不是太早綁住（回頭的轉彎被限在 80° 坡度、只能推頭）就是太晚放平。機頭
+ * 沒對準時落點離目標很遠，所以轉向不受限。**起始值，由試飛裁定。**
+ */
+export const BOMB_UPRIGHT_LEAD = 3
 
 /**
  * 落彈點瞄準的狀態。**由 `AiController` 持有**，與 `StrikeState` 同一個性質。
@@ -589,12 +583,15 @@ export interface BombAimState {
    */
   prevTarget: StrikeTarget | null
   prevAimPoint: Vector3 | null
+  /** 要不要保持正飛（`BOMB_UPRIGHT_LEAD`）。呼叫端寫進 `Command.upright` */
+  upright: boolean
 }
 
 export function createBombAim(): BombAimState {
   return {
     aim: new Vector3(), release: false, active: false, inWindow: false,
     armed: false, scale: 0, hasPrev: false, prevEx: 0, prevEz: 0, prevTarget: null, prevAimPoint: null,
+    upright: false,
   }
 }
 
@@ -607,6 +604,7 @@ export function resetBombAim(s: BombAimState): void {
   s.hasPrev = false
   s.prevTarget = null
   s.prevAimPoint = null
+  s.upright = false
 }
 
 /** 修正量的角度上限，rad。 */
@@ -650,6 +648,7 @@ export function stepBombAim(
   state.active = false
   state.release = false
   state.inWindow = false
+  state.upright = false
   // 【這一趟的記憶只活過同一個目標、連續解得出來的拍】任何一個早退都等於這一趟斷了
   const same = state.prevTarget === ship && state.prevAimPoint === aimPoint
   const hadPrev = state.hasPrev && same
@@ -670,11 +669,13 @@ export function stepBombAim(
   const dy = ship.position.y + off.y - p.y
   const dz = ship.position.z + off.z - p.z
   const slant = Math.hypot(dx, dy, dz)
-  // 【上限與下限】太遠不接手；進到拉起距離就交還 —— 脫離要背離船並爬升，
-  // 這一層若還在寫瞄準點，飛機會被拉回船上撞上去
-  if (slant > range || slant < SHIP_BREAK_RANGE || slant < MIN_ERROR) return
-
   const v = self.state.velocity
+  const lead = Math.hypot(v.x, v.y, v.z) * BOMB_UPRIGHT_LEAD
+  // 【上限與下限】進到拉起距離就交還 —— 脫離要背離船並爬升，這一層若還在寫
+  // 瞄準點，飛機會被拉回船上撞上去。上限多解 `lead` 那一段：放彈只在 `range`
+  // 之內，而機翼要在放彈前 `BOMB_UPRIGHT_LEAD` 秒就放平
+  if (slant > range + lead || slant < SHIP_BREAK_RANGE || slant < MIN_ERROR) return
+
   START.x = p.x; START.y = p.y; START.z = p.z
   START.vx = v.x; START.vy = v.y; START.vz = v.z
   deckY = aimPoint === null ? ship.impactY : ship.position.y + off.y
@@ -685,6 +686,7 @@ export function stepBombAim(
   at.z += off.z
   const ex = at.x - HIT.x
   const ez = at.z - HIT.z
+  state.upright = Math.hypot(ex, ez) <= lead
   // 【落點的移動速度用前後兩拍量】俯衝時前拋一路縮短，落點每秒只前進三、四十公尺，
   // 遠慢於飛機。第一拍沒有前一拍，退回「落點跟著飛機走」（與 `shouldRelease` 同一個假設）
   let wx = -v.x
@@ -696,6 +698,8 @@ export function stepBombAim(
   state.hasPrev = true
   state.prevEx = ex
   state.prevEz = ez
+  // 瞄準帶外只綁坡度：不接手瞄準點、不放。前一拍的落點照記，進帶第一拍就有落點速度
+  if (slant > range) return
   state.armed = wasArmed
 
   // 掃過這一拍：取樣點與 `sweptInsideWindow` 相同
