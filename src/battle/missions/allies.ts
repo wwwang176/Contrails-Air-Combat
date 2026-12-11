@@ -201,6 +201,9 @@ export const ALLIES: readonly MissionCard[] = [
       loadouts: { a6m5: A6M5_BOMB_LOADOUT },
       // 敵方攻擊隊的任務是攻擊航母；選船優先權與艦級血量分開。
       shipPriority: { theirs: 'essex' },
+      // 【右舷那一路第一隊打近側的巡洋艦】`TF58_GROUP` 第 2 艘（x = +500）。右舷那一路
+      // 從 +x 側進場，不必橫越艦隊。重生之後仍打它，沉了才回去打航母
+      squadShips: [{ side: 'theirs', squad: 2, ship: 2 }],
       /**
        * 【開場十六架分兩路，被殲滅的小隊整隊重生】掛彈的零戰走的是掃射航路
        * （`ai/bombRun.ts` 的落彈點瞄準）：機首指著艦隊一路壓下去、投彈、
@@ -277,6 +280,8 @@ export const ALLIES: readonly MissionCard[] = [
         warnKey: 'mission.allies-m3.recycle',
         warnLead: 5,
         starboard: 45 * DEG,
+        // 第一個重生、還沒有指定船的小隊打另一艘巡洋艦（`TF58_GROUP` 第 1 艘，x = −500）
+        ships: [1],
       },
       /**
        * 【陸攻跟著第四批重生進場】它與零戰的節奏綁在一起：玩家打得越快，

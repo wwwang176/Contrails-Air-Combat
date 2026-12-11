@@ -205,6 +205,11 @@ export interface MissionRecycle {
   readonly warnLead: number
   /** 重生的進場方位，同 `MissionWave.starboard` */
   readonly starboard?: number
+  /**
+   * 依序交給重生、而且還沒有指定船的小隊（`fleet.ships` 的序號）。已經有指定的小隊
+   * 重生時照舊打那一艘。省略 = 不指定
+   */
+  readonly ships?: readonly number[]
 }
 
 /**
@@ -432,6 +437,11 @@ export interface MissionBattle {
   readonly priorityGroundUnit?: GroundUnitId
   /** 我方／敵方攻艦時優先選的艦級；小隊可再覆寫。 */
   readonly shipPriority?: Readonly<Partial<Record<'mine' | 'theirs', ShipClassId>>>
+  /**
+   * 開場第幾支小隊（那一邊開場小隊的序號，從 0 起）優先打艦隊的第幾艘（`fleet.ships`
+   * 的序號），蓋過 `shipPriority`。那一艘沉了就回到艦級。這支小隊重生之後仍打同一艘
+   */
+  readonly squadShips?: readonly { readonly side: MissionSide; readonly squad: number; readonly ship: number }[]
   /**
    * 開場導覽的鏡位，依序播。**省略 = 這一關不播導覽。** 見 `app/missionIntro.ts`
    */

@@ -7,6 +7,7 @@ import { createTargetBoard } from '../../src/ai/target'
 import { BOMB_PROFILE } from '../../src/ai/bombRun'
 import { B17G } from '../../src/specs/b17g'
 import { createGroundTarget } from '../../src/world/groundTargets'
+import { createShip, SHIP_CLASSES } from '../../src/world/ships'
 
 /**
  * # 一趟攻擊只打一個目標
@@ -107,5 +108,32 @@ describe('打擊目標的黏性', () => {
     run(0.5)
     expect(ai.strikeRef.index).toBe(1)
     expect(ai.strike.repick).toBe(false)
+  })
+})
+
+describe('轟炸機選打擊目標：指定的那一艘', () => {
+  /** 【不是指定艦級也算優先】指定的船比較遠、艦級也不是陣營指定的那一級，仍蓋過較近的地面目標 */
+  it('指定的那一艘蓋過較近的地面目標', () => {
+    const w = new World()
+    w.crashPolicy = () => false
+    w.groundTargets.push(createGroundTarget(0, 'oilTank', 'red', 0, -3000, 0))
+    w.ships.push(createShip(0, SHIP_CLASSES.essex, 'red', 2000, -6000, 0, 0))
+    w.ships.push(createShip(1, SHIP_CLASSES.wichita, 'red', -2000, -6000, 0, 0))
+    const ai = new AiController()
+    const pos = new Vector3(0, ALT, 0)
+    const c = w.add(new Aircraft(B17G, ALT, 95), ai, 'blue', pos, ALT, 95)
+    c.respawnOnDestroy = false
+    ai.board = createTargetBoard([c])
+    ai.selfIndex = 0
+    ai.groundTargets = w.groundTargets
+    ai.ships = w.ships
+    ai.bombBay = c.bombBay
+    ai.bombDrag = w.bombDrag
+    ai.strikeProfile = BOMB_PROFILE
+    ai.priorityShipClass = 'essex'
+    ai.priorityShip = 1
+    for (let i = 0; i < 120; i++) w.step(DT)
+    expect(ai.strikeRef.kind).toBe('ship')
+    expect(ai.strikeRef.index).toBe(1)
   })
 })

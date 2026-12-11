@@ -238,6 +238,7 @@ export function createBattle(
     ai.profile = cfg.aiProfile
     ai.priorityGroundUnit = c.team === 'blue' ? cfg.tuning.priorityGroundUnit ?? null : null
     ai.priorityShipClass = shipPriorityFor(cfg.tuning, c)
+    ai.priorityShip = c.priorityShip ?? -1
     ai.airOnly = c.team === 'blue' && cfg.tuning.airOnly === true
     // 【相位依索引攤平】40 架的包絡查詢因此不會擠在同一個物理步
     ai.setDecisionPhase(c.index / world.combatants.length)
@@ -308,6 +309,7 @@ export function createBattle(
     mission: createMissionState(cfg.rules),
     reviveAt: new Float64Array(flights.flights.length).fill(-1),
     batches: 0,
+    reviveShips: 0,
     killsSeen: world.killEvents.total,
     groundKillsSeen: world.groundKillEvents.total,
     report: createBattleReport(),

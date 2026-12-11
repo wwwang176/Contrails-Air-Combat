@@ -21,6 +21,8 @@ export interface FlightPlan {
   readonly team: Team
   /** 覆寫陣營的優先艦級；null 表示這支小隊依距離選船。 */
   readonly priorityShipClass?: ShipClassId | null
+  /** 這支小隊優先攻擊的那一艘船（`World.ships` 的序號），蓋過艦級。省略 = 沒有指定 */
+  readonly priorityShip?: number
   /**
    * 這一小隊的每一架，`[0]` 是長機。**1 … `SCHWARM_SIZE` 架。**
    *

@@ -230,3 +230,36 @@ describe('整隊重生', () => {
     for (const c of seats(b, 1)) expect(b.roster.pilots[c.index]!.deaths).toBe(0)
   })
 })
+
+describe('重生的小隊指定攻擊哪一艘船', () => {
+  const beat: RecycleBeat = { ...RECYCLE, ships: [5] }
+
+  it('沒指定船的小隊重生時拿到下一艘；已指定的不換；發完就不再發', () => {
+    const b = battle({ beats: [beat] })
+    for (const c of seats(b, 2)) c.priorityShip = 7
+    killFlight(b, 2)
+    reviveFlight(b, 2, beat)
+    for (const c of seats(b, 2)) expect(c.priorityShip).toBe(7)
+    killFlight(b, 1)
+    reviveFlight(b, 1, beat)
+    for (const c of seats(b, 1)) expect(c.priorityShip).toBe(5)
+    // 發完了：另一支沒指定船的再重生也不拿
+    for (const c of seats(b, 2)) c.priorityShip = undefined
+    killFlight(b, 2)
+    reviveFlight(b, 2, beat)
+    for (const c of seats(b, 2)) expect(c.priorityShip).toBeUndefined()
+  })
+
+  it('再打一場：發出去的船收回，回到開場的指定', () => {
+    const units = lineAbreast(HEAD_ON, P51D, 4, BF109K4, 8)
+      .map((u, i) => i === 2 ? { ...u, priorityShip: 3 } : u)
+    const b = battle({ units, beats: [beat] })
+    killFlight(b, 1)
+    reviveFlight(b, 1, beat)
+    for (const c of seats(b, 2)) c.priorityShip = 6
+    resetBattle(b, 1)
+    expect(b.reviveShips).toBe(0)
+    for (const c of seats(b, 1)) expect(c.priorityShip).toBeUndefined()
+    for (const c of seats(b, 2)) expect(c.priorityShip).toBe(3)
+  })
+})

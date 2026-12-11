@@ -6,7 +6,7 @@ import { VETERAN } from '../../ai/profile'
 import { ENTRY_PLANS, type EntryPlan, type SideEntry } from '../entry'
 import {
   WAVE_LANE, convoyLine, lineAbreast, otherBlueFlights, pincer, rotateEntry, soloBombers, spreadBlue,
-  stackedEntry, waveColumn,
+  stackedEntry, waveColumn, type FlightPlan,
 } from '../order'
 import { SCHWARM_SIZE } from '../flights'
 import type { Beat, BeatCondition, RecycleBeat, ReinforceBeat, WithdrawBeat } from '../beats'
@@ -14,7 +14,7 @@ import type { MissionRules } from '../mission'
 import type { AircraftSpec } from '../../specs/types'
 import type { Team } from '../../world/team'
 import type {
-  GroundEntry, MissionBattle, MissionRecycle, MissionSide,
+  GroundEntry, MissionBattle, MissionFleet, MissionRecycle, MissionSide,
   MissionTrigger, MissionWave, MissionWithdraw, ReadyMissionCard,
 } from './types'
 import { convoyGround, columnGround } from './groundColumns'
@@ -232,12 +232,13 @@ export function missionConfigFrom(card: ReadyMissionCard): BattleConfig {
   })
   const convoyTeam = rules.kind === 'convoy' ? rules.owner : b.convoyDuty === 'stream' ? 'red' : 'blue'
   const spawnAltitude = b.convoySpawnAltitude
-  const units = spawnAltitude === undefined ? playerPlaced : playerPlaced.map(unit => {
+  const lifted = spawnAltitude === undefined ? playerPlaced : playerPlaced.map(unit => {
     if (unit.team !== convoyTeam || unit.members[0] !== b.convoySpec) return unit
     // 由共用出生幾何反算高度差，避免重複維護 tier、climb、rise 的計算規則。
     const height = unitFrame({ ...DEFAULT_BATTLE, altitude }, unit).leadY
     return { ...unit, rise: (unit.rise ?? 0) + spawnAltitude - height }
   })
+  const units = squadShipsOf(lifted, b.squadShips, b.fleet)
   // 【縱隊排在最後】`depart` 節拍用索引範圍指認它們，而地面目標的索引就是在這張
   // 清單裡的位置
   const ground: GroundEntry[] = [
@@ -333,7 +334,7 @@ function cardBeats(
   const out: Beat[] = []
   // 【重生排在波次前面】掛在 `batch` 條件上的波次讀的是同一步剛加上的批數，
   // 排在後面會晚一個物理步預警，而兩則預警本該同一刻
-  if (b.recycle !== undefined) out.push(recycleBeat(b.recycle, plan))
+  if (b.recycle !== undefined) out.push(recycleBeat(b.recycle, plan, b.fleet))
   // 【轟炸機的波次拆成幾個同時生效的節拍】一個增援節拍帶一個小隊，而轟炸機
   // 一架一隊（`soloBombers`）。同一個條件、同一則預警，同一步一起進場
   b.waves?.forEach((w, i) => {
@@ -441,10 +442,42 @@ function turnedEntry(plan: EntryPlan, side: MissionSide, starboard?: number): Si
   )
 }
 
+/** 艦隊序號要落在艦隊裡；寫錯的話那一隊靜靜地照艦級打，不報錯 */
+function inFleet(ship: number, fleet: MissionFleet | undefined): boolean {
+  return Number.isInteger(ship) && ship >= 0 && ship < (fleet?.ships.length ?? 0)
+}
+
+/**
+ * 卡片的 `squadShips` → 對應小隊的 `FlightPlan.priorityShip`。小隊序號數的是那一邊的
+ * 開場小隊，依 `units` 的順序。艦隊序號就是 `World.ships` 的序號（`placeFleet` 依序放）
+ */
+function squadShipsOf(
+  units: readonly FlightPlan[], squadShips: MissionBattle['squadShips'], fleet: MissionFleet | undefined,
+): readonly FlightPlan[] {
+  if (squadShips === undefined) return units
+  const out = units.slice()
+  for (const s of squadShips) {
+    const team = s.side === 'mine' ? 'blue' : 'red'
+    if (!inFleet(s.ship, fleet)) {
+      throw new Error(`${s.side} 第 ${s.squad} 支小隊的艦隊序號 ${s.ship} 不在艦隊裡（共 ${fleet?.ships.length ?? 0} 艘）`)
+    }
+    let k = 0
+    const at = out.findIndex(u => u.team === team && k++ === s.squad)
+    if (at < 0) throw new Error(`${s.side} 沒有第 ${s.squad} 支開場小隊`)
+    out[at] = { ...out[at]!, priorityShip: s.ship }
+  }
+  return out
+}
+
 /** 卡片的重生 → 重生節拍 */
-function recycleBeat(r: MissionRecycle, plan: EntryPlan): RecycleBeat {
+function recycleBeat(r: MissionRecycle, plan: EntryPlan, fleet: MissionFleet | undefined): RecycleBeat {
   if (!Number.isInteger(r.batches) || r.batches < 1) {
     throw new Error(`重生的批數要是正整數，收到 ${r.batches}`)
+  }
+  for (const ship of r.ships ?? []) {
+    if (!inFleet(ship, fleet)) {
+      throw new Error(`重生的艦隊序號 ${ship} 不在艦隊裡（共 ${fleet?.ships.length ?? 0} 艘）`)
+    }
   }
   return {
     kind: 'recycle',
@@ -454,6 +487,7 @@ function recycleBeat(r: MissionRecycle, plan: EntryPlan): RecycleBeat {
     warnKey: r.warnKey,
     warnLead: r.warnLead,
     entry: turnedEntry(plan, r.side, r.starboard),
+    ...(r.ships === undefined ? {} : { ships: r.ships }),
   }
 }
 

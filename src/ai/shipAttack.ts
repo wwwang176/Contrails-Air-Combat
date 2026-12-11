@@ -164,8 +164,11 @@ const P0 = /* @__PURE__ */ new Vector3()
 /**
  * 挑一個對艦目標：敵隊、還浮著、在接戰半徑內。
  *
- * 先看任務指定的艦級，同順位保留有效的既有目標，尚未鎖定才挑最近的。
+ * 先看任務指定的那一艘（`priorityShip`），再看指定的艦級，同順位保留有效的既有目標，
+ * 尚未鎖定才挑最近的。那一艘沉了或不在接戰半徑內就不在候選裡，自然落回艦級。
  * 選中之後取最近砲位；砲位打光改瞄船體。血量只決定耐打程度，不參與選船。
+ *
+ * @param priorityShip `ships` 的序號；−1 = 沒有指定
  *
  * 熱路徑（決策拍，10 Hz）：不配置。
  */
@@ -173,6 +176,7 @@ export function pickShipTarget(
   selfPos: Vector3, selfTeam: Team, ships: readonly Ship[], out: ShipAim,
   selfVel: Vector3 | null = null,
   priorityClass: ShipClassId | null = null,
+  priorityShip = -1,
 ): boolean {
   const heldShip = out.ship
   const heldPoint = out.point
@@ -185,7 +189,7 @@ export function pickShipTarget(
   for (let i = 0; i < ships.length; i++) {
     const s = ships[i]!
     if (!s.alive || s.team === selfTeam) continue
-    const priority = s.cls.id === priorityClass ? 1 : 0
+    const priority = i === priorityShip ? 2 : s.cls.id === priorityClass ? 1 : 0
     if (priority < bestPriority) continue
     // 粗篩：船心離得比「接戰半徑 ＋ 一個艦體半長」還遠就一定不在範圍內
     const coarse = SHIP_ATTACK_RANGE + HULL_SLACK

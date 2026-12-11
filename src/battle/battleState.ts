@@ -220,6 +220,8 @@ export interface Battle {
   readonly reviveAt: Float64Array
   /** 重生節拍已經預警的批數。`batch` 條件讀它 */
   batches: number
+  /** 重生節拍的 `ships` 已經發出去幾艘 */
+  reviveShips: number
   /**
    * `drainKills` 記到哪一個擊墜流水號（`KillEvents.total`）。
    *

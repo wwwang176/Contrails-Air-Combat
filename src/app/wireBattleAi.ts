@@ -28,7 +28,7 @@ function blastRadiusFor(loadout: Loadout | null): number {
 export function wireBattleAi(
   world: Pick<World, 'combatants' | 'ships' | 'groundTargets' | 'bombDrag'>,
   tuning: Pick<MissionTuning, 'priorityGroundUnit' | 'airOnly' | 'shipPriority'>,
-  player: Pick<Combatant, 'bombBay' | 'loadout' | 'team' | 'priorityShipClass'>,
+  player: Pick<Combatant, 'bombBay' | 'loadout' | 'team' | 'priorityShipClass' | 'priorityShip'>,
   playerAi: AiController,
   aiTerrain: TerrainSource,
   force = false,
@@ -46,6 +46,8 @@ export function wireBattleAi(
       : null
     ctl.airOnly = c.team === 'blue' && tuning.airOnly === true
     ctl.priorityShipClass = shipPriorityFor(tuning, c)
+    // 【指定的那一艘記在席位上】重生時才由節拍發下來，所以每次都抄
+    ctl.priorityShip = c.priorityShip ?? -1
     // 【投彈那兩格跟著一起接】理由與船完全相同，而且它們也是每一場、每一次
     // 重生都要重接：`bombBay` 隨機種變（換裝、接手僚機），`bombDrag` 必須
     // 與 `World` 是同一個值，否則 AI 算的落點與飛出去的那一顆分家。
@@ -62,6 +64,9 @@ export function wireBattleAi(
   }
   playerAi.ships = world.ships
   playerAi.priorityShipClass = shipPriorityFor(tuning, player)
+  // 【迴圈之後再寫一次】接手僚機後，死掉的舊席位仍掛著同一個 `playerAi`，迴圈會用
+  // 舊席位的值蓋掉現在這一席的
+  playerAi.priorityShip = player.priorityShip ?? -1
   playerAi.groundTargets = world.groundTargets
   // 【代飛與友軍 AI 投彈的方式相同】接的是玩家那一架的彈艙（`playerBay` 就是
   // 它），發動走 `World.releaseBombs` 讀 `command.bombing` —— 與友軍 AI 同一條
