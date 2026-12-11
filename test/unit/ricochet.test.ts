@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  RICOCHET_ARMOUR, RICOCHET_GROUND, RICOCHET_MIN_EXIT, RICOCHET_WATER, ricochet,
+  RICOCHET_ARMOUR, RICOCHET_GROUND, RICOCHET_MIN_EXIT, RICOCHET_SPEED_SCALE, RICOCHET_WATER, ricochet,
   type RicochetSurface,
 } from '../../src/weapons/ricochet'
 
@@ -77,8 +77,9 @@ describe('跳彈', () => {
           if (!ricochet(vx, vy, vz, n[0], n[1], n[2], surface, s, OUT)) continue
           seen++
           const speed = Math.hypot(OUT.x, OUT.y, OUT.z)
-          expect(speed).toBeLessThan(800)
-          expect(speed).toBeGreaterThan(100)
+          // 沿表面最多保留 0.8，再乘速度倍率
+          expect(speed).toBeLessThanOrEqual(800 * 0.8 * RICOCHET_SPEED_SCALE + 1e-6)
+          expect(speed).toBeGreaterThan(100 * RICOCHET_SPEED_SCALE)
           const up = (OUT.x * n[0] + OUT.y * n[1] + OUT.z * n[2]) / speed
           expect(up).toBeGreaterThanOrEqual(minSin)
         }

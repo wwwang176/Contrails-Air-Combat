@@ -6,7 +6,7 @@ import type { LandField } from '../../src/world/occlusion'
 import { clearImpacts } from '../../src/world/events'
 import { createShip, SHIP_CLASSES } from '../../src/world/ships'
 import { createGroundTarget } from '../../src/world/groundTargets'
-import { RICOCHET_LIFE_SCALE } from '../../src/weapons/ricochet'
+import { RICOCHET_LIFE_SCALE, RICOCHET_SPEED_SCALE } from '../../src/weapons/ricochet'
 import { NO_PENETRATION_DAMAGE } from '../../src/weapons/armour'
 import { Aircraft } from '../../src/aircraft/Aircraft'
 import { P51D } from '../../src/specs/p51d'
@@ -87,7 +87,7 @@ describe('跳彈接進命中判定', () => {
       expect(p.y[i]).toBeGreaterThan(GROUND)
       expect(p.vy[i]).toBeGreaterThan(0)
       // 沿表面最多留 80%
-      expect(Math.hypot(p.vx[i]!, p.vy[i]!, p.vz[i]!)).toBeLessThan(SPEED * 0.8 + 1)
+      expect(Math.hypot(p.vx[i]!, p.vy[i]!, p.vz[i]!)).toBeLessThan(SPEED * 0.8 * RICOCHET_SPEED_SCALE + 1)
       // 曳光從撞擊點重新長：飛行時間比整段飛行短
       expect(p.age[i]).toBeLessThan(60 * DT - 0.2)
       // 剩下的壽命打折：撞擊時刻 = 現在 − 彈開後飛的時間

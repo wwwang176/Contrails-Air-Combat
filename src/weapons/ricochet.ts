@@ -55,6 +55,9 @@ export const RICOCHET_MIN_EXIT = 1 * (Math.PI / 180)
 /** 彈開時剩下的壽命乘這個倍率（`Projectiles.bounce`） */
 export const RICOCHET_LIFE_SCALE = 0.75
 
+/** 出射速度在反射之後再乘這個倍率 */
+export const RICOCHET_SPEED_SCALE = 0.5
+
 /** 彈開時往表面外推的距離，m。從表面上開始的下一步不會在 t = 0 又撞回同一面 */
 export const RICOCHET_LIFT = 0.05
 
@@ -168,8 +171,9 @@ export function ricochet(
     dz = tz * c + nz * minUp
   }
 
-  out.x = dx * outSpeed
-  out.y = dy * outSpeed
-  out.z = dz * outSpeed
+  const exit = outSpeed * RICOCHET_SPEED_SCALE
+  out.x = dx * exit
+  out.y = dy * exit
+  out.z = dz * exit
   return true
 }
