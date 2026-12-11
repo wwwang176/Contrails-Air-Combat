@@ -181,6 +181,8 @@ export class AiController implements Controller {
   priorityGroundUnit: GroundUnitId | null = null
   /** 任務／小隊指定的優先艦級；null 表示依距離選船。 */
   priorityShipClass: ShipClassId | null = null
+  /** 小隊指定的那一艘船（`ships` 的序號），蓋過艦級；−1 = 沒有指定。由接線抄自席位 */
+  priorityShip = -1
   /** 與掛載同步；空艙補彈期間仍保留武器種類。 */
   ordnanceKind: OrdnanceKind = 'bomb'
 
@@ -729,6 +731,7 @@ export class AiController implements Controller {
         const canInterrupt = this.priorityGroundUnit !== null
           || (threatIndex >= 0 && me !== undefined && pickShipTarget(
             self.state.position, me.team, this.ships, this.shipAim, self.state.velocity, this.priorityShipClass,
+            this.priorityShip,
           ))
         if (preferred !== undefined && preferred.alive && canInterrupt) {
           this.target = preferred.aircraft

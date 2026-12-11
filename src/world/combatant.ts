@@ -70,6 +70,11 @@ export interface Combatant {
   /** 出生小隊的任務設定，讓重生／接手後新建的控制器仍可讀取。 */
   priorityShipClass?: ShipClassId | null
   /**
+   * 這個席位優先攻擊的那一艘船（`World.ships` 的序號）。記在席位上：重生就地復活同一個
+   * 席位，所以重生後仍打同一艘。省略 = 沒有指定。
+   */
+  priorityShip?: number | undefined
+  /**
    * 還在戰場上。false = 已退場（被打爆或撞地）。
    *
    * 【為什麼是旗標而不是從 combatants 移除】`index` 是彈丸記錄射手用的。

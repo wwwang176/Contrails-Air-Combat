@@ -11,7 +11,7 @@ import { MESSAGE_SECONDS, type BeatState, type RecycleBeat } from './beats'
 /** 只暴露這個生命週期實際讀寫的戰局狀態；不建立執行期包裝物件。 */
 type RecoveryBattle = Pick<Battle,
   'batches' | 'beatsLeft' | 'board' | 'cfg' | 'convoy' | 'cruises' | 'flights' | 'message'
-  | 'messageUntil' | 'reviveAt' | 'roster' | 'spawnOrientations' | 'world'>
+  | 'messageUntil' | 'reviveAt' | 'reviveShips' | 'roster' | 'spawnOrientations' | 'world'>
 
 /** 整隊重生的站位暫存；每架共用，不逐次配置。 */
 const SPAWN = new Vector3()
@@ -133,6 +133,14 @@ export function reviveFlight(b: RecoveryBattle, f: number, beat: RecycleBeat): v
     lane: WAVE_LANE + waves + slot, tier: b.batches,
   }
   const frame = unitFrame(b.cfg, plan)
+  // 【沒有指定船的小隊才拿】已經有的（開場指定、或上一次重生拿到的）照舊打那一艘
+  const ships = beat.ships
+  const lead = b.world.combatants[flight.roster[0]!]
+  if (ships !== undefined && b.reviveShips < ships.length
+    && lead !== undefined && lead.priorityShip === undefined) {
+    const ship = ships[b.reviveShips++]!
+    for (const i of flight.roster) b.world.combatants[i]!.priorityShip = ship
+  }
   REVIVED.length = 0
   for (let k = 0; k < flight.roster.length; k++) {
     const c = b.world.combatants[flight.roster[k]!]!

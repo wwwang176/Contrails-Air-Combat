@@ -35,6 +35,8 @@ export interface SurfaceAttackContext {
   readonly groundTargets: readonly GroundTarget[]
   readonly airOnly: boolean
   readonly priorityShipClass: ShipClassId | null
+  /** 小隊指定的那一艘船（`ships` 的序號）；−1 = 沒有指定 */
+  readonly priorityShip: number
   readonly terrain: TerrainSource | null
   readonly stationReference: Aircraft | null
   readonly bombBay: BombBay | null
@@ -321,7 +323,10 @@ export function attackShip(
   }
   const heldShip = ctx.shipAim.ship >= 0 ? ctx.ships[ctx.shipAim.ship] : undefined
   if (decide || (heldShip !== undefined && !heldShip.alive)) {
-    pickShipTarget(self.state.position, me.team, ctx.ships, ctx.shipAim, self.state.velocity, ctx.priorityShipClass)
+    pickShipTarget(
+      self.state.position, me.team, ctx.ships, ctx.shipAim, self.state.velocity, ctx.priorityShipClass,
+      ctx.priorityShip,
+    )
   }
   const bay = ctx.bombBay
   const loaded = bay !== null && (bay.load > 0 || bay.queue > 0)
@@ -390,8 +395,14 @@ export function attackShip(
   return true
 }
 
+/** 第 `index` 艘船的任務順位，與 `pickShipTarget` 同一套：指定的那一艘 2、指定艦級 1、其他 0 */
+function shipPriorityRank(ctx: SurfaceAttackContext, index: number): number {
+  if (index >= 0 && index === ctx.priorityShip) return 2
+  return ctx.ships[index]?.cls.id === ctx.priorityShipClass ? 1 : 0
+}
+
 /**
- * 轟炸機先攻擊任務指定艦級；沒有指定目標時，船與地面候選以距離比較。
+ * 轟炸機先攻擊任務指定的那一艘、再來是指定艦級；沒有指定目標時，船與地面候選以距離比較。
  * 地面候選仍沿用既有選擇規則；船艦血量不再參與跨類型比較。
  *
  * 【每一步都要複查】上一個決策拍之後它可能已經沉了或炸毀了。死了就放掉，
@@ -407,7 +418,8 @@ function pickStrike(
     const g = pickGroundTarget(self.state.position, team, ctx.groundTargets, SHIP_ATTACK_RANGE)
     const ship = ctx.shipAim.ship >= 0 ? ctx.ships[ctx.shipAim.ship] : undefined
     const ground = g >= 0 ? ctx.groundTargets[g] : undefined
-    const preferredShip = ship !== undefined && ship.cls.id === ctx.priorityShipClass
+    const shipRank = ship === undefined ? 0 : shipPriorityRank(ctx, ctx.shipAim.ship)
+    const preferredShip = shipRank > 0
     // 跨類型只比較位置；任務指定的船優先。
     const p = self.state.position
     const takeGround = ground !== undefined && !preferredShip && (ship === undefined
@@ -420,7 +432,7 @@ function pickStrike(
       : ref.kind === 'ship' ? ctx.ships[ref.index] : ctx.groundTargets[ref.index]
     const heldInRange = held !== undefined
       && p.distanceToSquared(held.position) <= SHIP_ATTACK_RANGE * SHIP_ATTACK_RANGE
-    const upgrade = preferredShip && (ref.kind !== 'ship' || ctx.ships[ref.index]?.cls.id !== ctx.priorityShipClass)
+    const upgrade = preferredShip && (ref.kind !== 'ship' || shipPriorityRank(ctx, ref.index) < shipRank)
       || (takeGround && ref.kind === 'ground' && held !== undefined && ground!.value > held.value)
     if (held === undefined || !held.alive || !heldInRange || ctx.strike.repick
       || (ctx.strike.phase === 'approach' && upgrade)) {

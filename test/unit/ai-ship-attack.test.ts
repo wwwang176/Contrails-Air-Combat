@@ -242,6 +242,31 @@ describe('pickShipTarget：任務優先，未指定時按距離選船', () => {
     expect(pick(new Vector3(0, 150, -2500), ships, 'essex').ship).toBe(1)
   })
 
+  /** 【指定到某一艘】同級的兩艘也分得開；那一艘蓋過指定艦級 */
+  it('指定某一艘時優先於指定艦級，也優先於同級較近的那艘', () => {
+    const ships = [
+      shipOf(0, 'essex', 0, 0),
+      shipOf(1, 'wichita', 0, -1000),   // 近
+      shipOf(2, 'wichita', 300, 0),     // 遠
+    ]
+    const aim = createShipAim()
+    expect(pickShipTarget(new Vector3(0, 150, -2500), 'blue', ships, aim, null, 'essex', 2)).toBe(true)
+    expect(aim.ship).toBe(2)
+  })
+
+  /** 【那一艘沉了就回到艦級】 */
+  it('指定的那艘沉了就回到指定艦級', () => {
+    const ships = [
+      shipOf(0, 'essex', 0, 0),
+      shipOf(1, 'wichita', 0, -1000),
+      shipOf(2, 'fletcher', 0, -1500),   // 最近：回到艦級不是回到最近的
+    ]
+    ships[1]!.alive = false
+    const aim = createShipAim()
+    expect(pickShipTarget(new Vector3(0, 150, -2500), 'blue', ships, aim, null, 'essex', 1)).toBe(true)
+    expect(aim.ship).toBe(0)
+  })
+
   it('未指定時選較近的驅逐艦，不因巡洋艦血量較高改選', () => {
     const ships = [
       shipOf(0, 'fletcher', 0, -1000),

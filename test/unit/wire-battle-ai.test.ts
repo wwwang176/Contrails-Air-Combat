@@ -43,6 +43,19 @@ describe('戰場 AI 接線', () => {
     wireBattleAi(s.world, {}, s.player, s.playerAi, s.terrain)
     expect(s.red.priorityShipClass).toBeNull()
   })
+  /**
+   * 【接手僚機後代飛】死掉的舊席位仍掛著同一個 `playerAi`，迴圈會用舊席位的值蓋掉；
+   * 代飛要拿的是現在這一席的指定船
+   */
+  it('代飛取得目前席位的指定船，不被掛著同一個控制器的舊席位蓋掉', () => {
+    const s = setup()
+    s.player.controller = s.playerAi
+    s.player.priorityShip = undefined
+    s.wingman.priorityShip = 3
+    wireBattleAi(s.world, {}, s.wingman, s.playerAi, s.terrain)
+    expect(s.playerAi.priorityShip).toBe(3)
+  })
+
   it('任務限制只套友軍，玩家手動控制器不變，離席代飛仍取得玩家掛載', () => {
     const s = setup()
     s.wire()

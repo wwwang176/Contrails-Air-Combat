@@ -131,6 +131,11 @@ export interface RecycleBeat {
   readonly warnLead: number
   /** 重生的進場座標框，同 `ReinforceBeat.flight.entry` */
   readonly entry: SideEntry
+  /**
+   * 依序交給重生、而且還沒有指定船的小隊（`World.ships` 的序號）。已經有指定的小隊
+   * 重生時不換、也不佔用這一份。省略 = 不發
+   */
+  readonly ships?: readonly number[]
 }
 
 /** 一枚照明彈：世界座標、點燃高度、比節拍晚幾秒點燃 */

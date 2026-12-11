@@ -159,6 +159,13 @@ export function resetBattle(
   // 而那一支此刻活得好好的
   b.reviveAt.fill(-1)
   b.batches = 0
+  // 【重生時發出去的船收回】席位回到開場那支小隊的指定
+  b.reviveShips = 0
+  const units = b.cfg.units
+  const flights = b.flights.flights
+  for (let f = 0; f < units.length && f < flights.length; f++) {
+    for (const i of flights[f]!.roster) combatants[i]!.priorityShip = units[f]!.priorityShip
+  }
   // 【上一場還沒排空的擊墜不記進新場】游標跳到現在的流水號
   b.killsSeen = b.world.killEvents.total
   b.groundKillsSeen = b.world.groundKillEvents.total
