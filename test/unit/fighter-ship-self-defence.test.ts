@@ -12,6 +12,7 @@ import { createShip, SHIP_CLASSES } from '../../src/world/ships'
 import { createBombBay } from '../../src/weapons/bomb'
 import { A6M5_BOMB_LOADOUT, LOADOUT_BY_AIRCRAFT } from '../../src/weapons/stores'
 import { TORPEDO_PROFILE } from '../../src/ai/torpedoRun'
+import { solveImpact, type BombState, type Impact } from '../../src/world/bomb'
 
 function setup(spec = A6M5) {
   const world = new World()
@@ -43,6 +44,13 @@ function setup(spec = A6M5) {
 describe('掛炸彈戰鬥機攻艦自衛', () => {
   it('附近有敵機但沒有直接射擊威脅時，仍持續攻艦', () => {
     const { ai, self, c, attacker, update } = setup()
+    // 挪到落點正好在船上的位置（沿 −Z 平飛），這時才要求保持正飛
+    const ship = ai.ships[0]!
+    const v = self.state.velocity
+    const hit: Impact = { x: 0, y: 0, z: 0, seconds: 0, speed: 0 }
+    const start: BombState = { x: 0, y: self.state.position.y, z: 0, vx: v.x, vy: v.y, vz: v.z }
+    expect(solveImpact(start, ai.bombDrag, () => ship.impactY, 1 / 240, hit)).toBe(true)
+    self.state.position.z = ship.position.z - hit.z
     expect(threatFactor(attacker, self)).toBe(0)
     update()
     expect(ai.shipAim.ship).toBe(0)

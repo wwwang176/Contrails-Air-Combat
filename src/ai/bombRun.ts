@@ -555,7 +555,7 @@ export const GROUND_BOMB_AIM_RANGE = 2000
  * 距離不是太早綁住（回頭的轉彎被限在 80° 坡度、只能推頭）就是太晚放平。機頭
  * 沒對準時落點離目標很遠，所以轉向不受限。**起始值，由試飛裁定。**
  */
-export const BOMB_UPRIGHT_LEAD = 3
+export const BOMB_UPRIGHT_LEAD = 1
 
 /**
  * 落彈點瞄準的狀態。**由 `AiController` 持有**，與 `StrikeState` 同一個性質。

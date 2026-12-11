@@ -831,8 +831,9 @@ describe('戰鬥機的落彈點瞄準', () => {
     const sh = still()
     const hit: Impact = { x: 0, y: 0, z: 0, seconds: 0, speed: 0 }
     let on = 0, off = 0, onOutsideBand = 0
-    for (let z = 1200; z >= -350; z -= 25) {
-      const a = zero(700, z, -10)
+    for (let i = 0; i < 4 * 156; i++) {
+      const a = zero(400 + 100 * Math.floor(i / 156), 1200 - 10 * (i % 156), -10)
+      const z = a.state.position.z
       const st = createBombAim()
       stepBombAim(st, a, sh, true, true)
       const p = a.state.position, v = a.state.velocity
