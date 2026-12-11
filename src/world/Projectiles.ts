@@ -91,6 +91,13 @@ export class Projectiles {
    * 與 HUD 預瞄環的射程判準，那條「看得到預瞄環＝打得到」的等式不能動。
    */
   readonly life: Float32Array
+  /**
+   * 這一發彈開過沒有：0 = 還沒、1 = 彈過（`weapons/ricochet.ts`）。**每發只彈一次**，
+   * 第二次撞到東西就停住 —— 否則低角度掃射的子彈會在地上一路連跳。
+   *
+   * 【`spawn` 一定要歸零】池是環狀重用的，留著上一發的 1，新的子彈就靜靜地永遠不會彈。
+   */
+  readonly bounced: Uint8Array
 
   /** 環狀寫入指標。池滿時它自然會走到最舊的那一發身上。 */
   private cursor = 0
@@ -134,6 +141,7 @@ export class Projectiles {
     this.life = f()
     this.owner = new Int32Array(capacity).fill(-1)
     this.team = new Int8Array(capacity)
+    this.bounced = new Uint8Array(capacity)
   }
 
   get live(): number {
@@ -165,8 +173,31 @@ export class Projectiles {
     this.owner[i] = owner
     this.team[i] = team
     this.life[i] = life
+    this.bounced[i] = 0
     if (this.liveCount > this.peakLive) this.peakLive = this.liveCount
     return i
+  }
+
+  /**
+   * 彈開：從 (px, py, pz) 以新的速度繼續飛，傷害乘上 `damageScale`，標記為彈過。
+   *
+   * 【起點與現在位置都放在撞擊點】下一步的線段從表面外開始，不會在 t = 0 又撞回同一面。
+   *
+   * 【壽命扣掉已飛的、飛行時間歸零】曳光彈的尾巴長度是 min(14 m, 速度 × 飛行時間)，歸零之後
+   * 尾巴從撞擊點重新長出來 —— 不歸零的話，彈開那一刻有一條 14 m 的尾巴往回插進地面或船殼。
+   * 總壽命不變。
+   */
+  bounce(
+    i: number, px: number, py: number, pz: number,
+    vx: number, vy: number, vz: number, damageScale: number,
+  ): void {
+    this.sx[i] = px; this.sy[i] = py; this.sz[i] = pz
+    this.x[i] = px; this.y[i] = py; this.z[i] = pz
+    this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz
+    this.life[i] = this.life[i]! - this.age[i]!
+    this.age[i] = 0
+    this.damage[i] = this.damage[i]! * damageScale
+    this.bounced[i] = 1
   }
 
   /** 立刻釋放槽位（命中之後彈丸不該繼續飛）。 */

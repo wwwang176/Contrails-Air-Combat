@@ -1,9 +1,13 @@
 import { Quaternion, Vector3 } from 'three'
 import { makeScratch } from '../core/pool'
-import { AIRCRAFT_ARMOUR, SHIP_GUN_ARMOUR, penetrationDamage } from '../weapons/armour'
+import { AIRCRAFT_ARMOUR, SHIP_GUN_ARMOUR, penetrates, penetrationDamage } from '../weapons/armour'
+import {
+  RICOCHET_ARMOUR, RICOCHET_DAMAGE_SCALE, RICOCHET_GROUND, RICOCHET_LIFT, RICOCHET_WATER, ricochet,
+  type RicochetSurface,
+} from '../weapons/ricochet'
 import {
   createHitResult, hitAircraft, segmentBox, segmentPointDistanceSq,
-  NO_HIT, PART_INDEX, partDamage, type HitPart,
+  NO_HIT, PART_INDEX, partDamage, type FaceNormal, type HitPart,
 } from './hit'
 import { ownerShipIndex, type Projectiles } from './Projectiles'
 import { pushImpact, type ImpactEvents } from './events'
@@ -46,6 +50,47 @@ const SHIP_INV = /* @__PURE__ */ new Quaternion()
 const AF_POS = /* @__PURE__ */ new Vector3()
 const AF_QUAT = /* @__PURE__ */ new Quaternion()
 const BALLOON_C = /* @__PURE__ */ new Vector3()
+/** 盒子判定的入射面；命中被採用時就抄走，不留到迴圈外讀 */
+const FACE: FaceNormal = { axis: -1, sign: 0 }
+/** 盒子入射面的法線，先在盒子座標、再轉成世界座標 */
+const BOX_N = /* @__PURE__ */ new Vector3()
+/** 跳彈的出射速度 */
+const BOUNCE_V = { x: 0, y: 0, z: 0 }
+
+/**
+ * 跳彈的種子：槽位加上撞擊點。**不用飛行時間** —— 彈開時它會歸零（`Projectiles.bounce`）。
+ * 同一個槽位重用時撞擊點不同，所以不會每一輪都抽到同一個結果。
+ */
+function ricochetSeed(i: number, x: number, z: number): number {
+  return Math.imul(i, 0x9e3779b1) ^ Math.imul(Math.floor(x * 16), 73856093)
+    ^ Math.imul(Math.floor(z * 16), 19349663)
+}
+
+/**
+ * 試著讓第 i 發在 (hx, hy, hz) 彈開；法線是真正的表面法線（世界座標、朝外）。
+ *
+ * @returns true = 彈開了（子彈已移到表面外、繼續飛）；false = 呼叫端照舊回收
+ */
+function tryBounce(
+  p: Projectiles, i: number, hx: number, hy: number, hz: number,
+  nx: number, ny: number, nz: number, surface: RicochetSurface,
+): boolean {
+  if (p.bounced[i] !== 0) return false
+  if (!ricochet(p.vx[i]!, p.vy[i]!, p.vz[i]!, nx, ny, nz, surface, ricochetSeed(i, hx, hz), BOUNCE_V)) {
+    return false
+  }
+  p.bounce(
+    i, hx + nx * RICOCHET_LIFT, hy + ny * RICOCHET_LIFT, hz + nz * RICOCHET_LIFT,
+    BOUNCE_V.x, BOUNCE_V.y, BOUNCE_V.z, RICOCHET_DAMAGE_SCALE,
+  )
+  return true
+}
+
+/** 盒子座標的入射面 → 世界座標的法線，寫進 `BOX_N` */
+function boxNormal(axis: number, sign: number, orientation: Quaternion): Vector3 {
+  BOX_N.set(axis === 0 ? sign : 0, axis === 1 ? sign : 0, axis === 2 ? sign : 0)
+  return BOX_N.applyQuaternion(orientation)
+}
 
 /**
  * 水面高度，m。**只用來決定「水柱畫在哪裡」**，不是回收深度。
@@ -199,6 +244,9 @@ export class ProjectileHits {
       //   同隊的船：spec §12 明令不做船對船，而姊妹艦就在 800 m 外。
       let shipHit: Ship | null = null
       let shipGun = -1
+      // 【入射面與 bestT 一起抄】FACE 每次盒子判定命中都被覆寫
+      let shipFaceAxis = -1
+      let shipFaceSign = 0
       if (ships.length > 0) {
         const fromShip = ownerShipIndex(owner)
         for (let k = 0; k < ships.length; k++) {
@@ -234,12 +282,14 @@ export class ProjectileHits {
           if (shipGun >= 0) continue
 
           for (const box of sh.cls.hull) {
-            const t = segmentBox(a.x, a.y, a.z, b.x, b.y, b.z, box)
+            const t = segmentBox(a.x, a.y, a.z, b.x, b.y, b.z, box, FACE)
             if (t === NO_HIT || t >= bestT) continue
             bestT = t
             victim = null
             shipHit = sh
             shipGun = -1
+            shipFaceAxis = FACE.axis
+            shipFaceSign = FACE.sign
           }
         }
       }
@@ -269,6 +319,11 @@ export class ProjectileHits {
         sinkIfDead(
           shipHit, owner >= 0 && owner < combatants.length ? owner : -1, world.shipKillEvents,
         )
+        // 【跳彈只在打不穿的艦體上】砲位是露天的，打中就停；入射面 −1 = 起點在盒內，沒有面可彈
+        if (shipGun < 0 && shipFaceAxis >= 0 && !penetrates(cal, shipHit.cls.armour)) {
+          const n = boxNormal(shipFaceAxis, shipFaceSign, shipHit.orientation)
+          if (tryBounce(p, i, hx, hy, hz, n.x, n.y, n.z, RICOCHET_ARMOUR)) continue
+        }
         p.kill(i)
         continue
       }
@@ -285,6 +340,8 @@ export class ProjectileHits {
       if (targets.length > 0) {
         let hitTarget: GroundTarget | null = null
         let hitPart: HitPart | null = null
+        let targetFaceAxis = -1
+        let targetFaceSign = 0
         for (let k = 0; k < targets.length; k++) {
           const t = targets[k]!
           if (!t.alive) continue
@@ -308,12 +365,14 @@ export class ProjectileHits {
           const a = S.v[0]!.set(ax, ay, az).sub(t.position).applyQuaternion(SHIP_INV)
           const b = S.v[1]!.set(bx, by, bz).sub(t.position).applyQuaternion(SHIP_INV)
           for (const box of t.unit.hull) {
-            const tt = segmentBox(a.x, a.y, a.z, b.x, b.y, b.z, box)
+            const tt = segmentBox(a.x, a.y, a.z, b.x, b.y, b.z, box, FACE)
             if (tt === NO_HIT || tt >= bestT) continue
             bestT = tt
             victim = null
             hitTarget = t
             hitPart = null
+            targetFaceAxis = FACE.axis
+            targetFaceSign = FACE.sign
           }
         }
         if (hitTarget !== null) {
@@ -333,6 +392,11 @@ export class ProjectileHits {
             hitTarget, owner >= 0 && owner < combatants.length ? owner : -1, false,
             world.groundKillEvents,
           )
+          // 【與船同一條】地上的飛機走部位、沒有裝甲，不彈
+          if (hitPart === null && targetFaceAxis >= 0 && !penetrates(p.caliber[i]!, hitTarget.armour)) {
+            const n = boxNormal(targetFaceAxis, targetFaceSign, hitTarget.orientation)
+            if (tryBounce(p, i, hx, hy, hz, n.x, n.y, n.z, RICOCHET_ARMOUR)) continue
+          }
           p.kill(i)
           continue
         }
@@ -394,6 +458,7 @@ export class ProjectileHits {
           pushImpact(world.terrainHitEvents, hx, hy, hz, LAND_N.nx, LAND_N.ny, LAND_N.nz, shooterIndex)
           // 位置與土柱一致
           pushImpact(world.materialHits, hx, hy, hz, MATERIAL.ground, 0, 0, shooterIndex)
+          if (tryBounce(p, i, hx, hy, hz, LAND_N.nx, LAND_N.ny, LAND_N.nz, RICOCHET_GROUND)) continue
           p.kill(i)
           continue
         }
@@ -404,11 +469,10 @@ export class ProjectileHits {
         // 水面下的每一步都會再推一筆，一發變成一串。
         if (ay > SEA_SURFACE_Y && by <= SEA_SURFACE_Y) {
           const s = (ay - SEA_SURFACE_Y) / (ay - by)
-          pushImpact(
-            world.splashEvents,
-            ax + (bx - ax) * s, SEA_SURFACE_Y, az + (bz - az) * s,
-            0, 1, 0, shooterIndex,
-          )
+          const sx = ax + (bx - ax) * s, sz = az + (bz - az) * s
+          pushImpact(world.splashEvents, sx, SEA_SURFACE_Y, sz, 0, 1, 0, shooterIndex)
+          // 【水柱照噴，再彈出水面】低角度打水會跳
+          if (tryBounce(p, i, sx, SEA_SURFACE_Y, sz, 0, 1, 0, RICOCHET_WATER)) continue
         }
         // 【回收在更深的地方】見 SEA_KILL_Y 的推導
         if (by <= SEA_KILL_Y) p.kill(i)

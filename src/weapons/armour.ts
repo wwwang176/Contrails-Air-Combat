@@ -39,6 +39,16 @@ export const AIRCRAFT_ARMOUR = 0
 export const SHIP_GUN_ARMOUR = 0
 
 /**
+ * 這一發打不打得穿。**傷害與跳彈問的是同一條**：打不穿的才有機會彈開（`weapons/ricochet.ts`）。
+ *
+ * @param caliber 這一發的口徑，mm
+ * @param armour  目標這一個部位的裝甲，mm。**0 = 沒有裝甲**
+ */
+export function penetrates(caliber: number, armour: number): boolean {
+  return caliber >= armour
+}
+
+/**
  * 這一發實際扣多少。
  *
  * @param damage  這一發的原始傷害
@@ -46,7 +56,7 @@ export const SHIP_GUN_ARMOUR = 0
  * @param armour  目標這一個部位的裝甲，mm。**0 = 沒有裝甲**
  */
 export function penetrationDamage(damage: number, caliber: number, armour: number): number {
-  if (caliber >= armour) return damage
+  if (penetrates(caliber, armour)) return damage
   // 【取小的】穿不了的那一發不該比穿得過的還痛
   return Math.min(damage, NO_PENETRATION_DAMAGE)
 }
