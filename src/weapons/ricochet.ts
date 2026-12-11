@@ -41,10 +41,10 @@ export interface RicochetSurface {
 }
 
 /** 海面：低角度打水會跳，浪讓它有一點起伏。**沒有尾巴** —— 陡角度打水會鑽進去 */
-export const RICOCHET_WATER: RicochetSurface = { maxGrazeDeg: 8, tail: 0, roughDeg: 12, scatterDeg: 10 }
+export const RICOCHET_WATER: RicochetSurface = { maxGrazeDeg: 8, tail: 0, roughDeg: 18, scatterDeg: 15 }
 
 /** 地面：土塊、石頭、坑洞，最粗糙。陡角度打到石頭、硬土也會彈 */
-export const RICOCHET_GROUND: RicochetSurface = { maxGrazeDeg: 15, tail: 0.25, roughDeg: 30, scatterDeg: 20 }
+export const RICOCHET_GROUND: RicochetSurface = { maxGrazeDeg: 15, tail: 0.25, roughDeg: 45, scatterDeg: 30 }
 
 /** 打不穿的裝甲（船殼、戰車）。**只在打不穿時才問這一份** —— 打得穿的照樣停在裡面 */
 export const RICOCHET_ARMOUR: RicochetSurface = { maxGrazeDeg: 45, tail: 0.3, roughDeg: 8, scatterDeg: 8 }
@@ -53,7 +53,7 @@ export const RICOCHET_ARMOUR: RicochetSurface = { maxGrazeDeg: 45, tail: 0.3, ro
 export const RICOCHET_MIN_EXIT = 1 * (Math.PI / 180)
 
 /** 彈開時剩下的壽命乘這個倍率（`Projectiles.bounce`） */
-export const RICOCHET_LIFE_SCALE = 0.5
+export const RICOCHET_LIFE_SCALE = 0.75
 
 /** 彈開時往表面外推的距離，m。從表面上開始的下一步不會在 t = 0 又撞回同一面 */
 export const RICOCHET_LIFT = 0.05
