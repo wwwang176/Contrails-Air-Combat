@@ -13,7 +13,6 @@ import { A6M5_BOMB_LOADOUT, KI84_BOMB_LOADOUT } from '../../src/weapons/stores'
 import { createShip, SHIP_CLASSES } from '../../src/world/ships'
 import { createShipGuns } from '../../src/world/shipGuns'
 import { createGroundTarget } from '../../src/world/groundTargets'
-import { withinBombUprightRange, BOMB_AIM_RANGE, GROUND_BOMB_AIM_RANGE } from '../../src/ai/bombRun'
 
 function setup(ground = false) {
   const world = new World()
@@ -77,22 +76,6 @@ describe('掛炸彈戰鬥機離場', () => {
       expect(c.command.upright).toBe(false)
     })
   }
-
-  it('以目標斜距的 1.05 倍為界，艦體瞄點跟著船的方向轉換', () => {
-    const { aircraft } = setup()
-    const target = createShip(0, SHIP_CLASSES.essex, 'red', 0, 0, 0, 0)
-    for (const [range, limit] of [[BOMB_AIM_RANGE, 1050], [GROUND_BOMB_AIM_RANGE, 2100]]) {
-      aircraft.state.position.set(0, limit!, 0)
-      expect(withinBombUprightRange(aircraft, target, range)).toBe(true)
-      aircraft.state.position.y += 0.01
-      expect(withinBombUprightRange(aircraft, target, range)).toBe(false)
-    }
-    target.orientation.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2)
-    const point = new Vector3(0, 0, 100)
-    aircraft.state.position.set(1100, 0, 0)
-    expect(withinBombUprightRange(aircraft, target)).toBe(false)
-    expect(withinBombUprightRange(aircraft, target, BOMB_AIM_RANGE, point)).toBe(true)
-  })
 
   it('半距離仍不得小於迴轉直徑；純機槍保持原距離', () => {
     const { aircraft } = setup()

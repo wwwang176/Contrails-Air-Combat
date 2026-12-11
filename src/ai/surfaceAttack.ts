@@ -16,7 +16,7 @@ import {
   fighterShipAttackCommand, FIGHTER_BOMB_EGRESS_SCALE,
 } from './shipAttack'
 import type { createShipAim } from './shipAttack'
-import { BOMB_AIM_RANGE, GROUND_BOMB_AIM_RANGE, resetBombAim, setBombBallistics, stepBombAim, withinBombUprightRange } from './bombRun'
+import { GROUND_BOMB_AIM_RANGE, resetBombAim, setBombBallistics, stepBombAim } from './bombRun'
 import type { createBombAim } from './bombRun'
 import { resetStrike, stepStrike, type StrikeProfile } from './strikeRun'
 import type { createStrikeState } from './strikeRun'
@@ -243,11 +243,10 @@ function bombGround(
     return
   }
   setBombBallistics(ctx.bombDrag, DT_SOLVE)
-  // 接近投彈瞄準帶才要求正飛，遠處轉向保留翻轉後拉的能力。
-  out.upright = withinBombUprightRange(self, t, GROUND_BOMB_AIM_RANGE)
   // 【落點在殺傷半徑兩倍之內就放】車身的窗太窄，見 `stepBombAim` 的 nearEnough。
   // 兩倍比殺傷半徑寬：會有落空的，但不會整趟一枚都不放
   stepBombAim(ctx.bombAim, self, t, true, decide, null, GROUND_BOMB_AIM_RANGE, BOMB_BLAST_RADIUS * 2)
+  out.upright = ctx.bombAim.upright
   if (ctx.bombAim.active) {
     out.aimWorld.copy(ctx.bombAim.aim)
     // 瞄準換成落彈解，已經不是掃射那一個要跟住的轉彎
@@ -347,9 +346,7 @@ export function attackShip(
   }
   // 【掃射也吃點放】理由見 `strafeGround`
   out.firing = out.firing && burstOpen
-  // 與落彈瞄準量到同一個艦體瞄點；只有接近瞄準帶時才限制坡度。
   const bombPoint = ship.cls.aimPoints[ctx.shipAim.point] ?? null
-  out.upright = loaded && withinBombUprightRange(self, ship, BOMB_AIM_RANGE, bombPoint)
   // 【掛彈的戰鬥機：近了就把瞄準點換成落彈解】投完（或還沒進到那個距離）
   // 就什麼都不做，瞄準點留給機槍。**排在掃射之後** —— 它要覆寫的正是
   // 掃射寫好的那一格
@@ -359,6 +356,7 @@ export function attackShip(
     )
     if (ctx.bombAim.active) out.aimWorld.copy(ctx.bombAim.aim)
     out.bombing = ctx.bombAim.release
+    out.upright = ctx.bombAim.upright
   } else {
     resetBombAim(ctx.bombAim)
   }

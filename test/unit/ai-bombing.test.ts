@@ -16,7 +16,7 @@ import { bombDragK, BOMB_TERMINAL_SPEED, solveImpact } from '../../src/world/bom
 import type { BombState, Impact } from '../../src/world/bomb'
 import { A6M5 } from '../../src/specs/a6m5'
 import {
-  BOMB_PROFILE, RELEASE_ACROSS_HULLS, RELEASE_HULLS, RUN_SETTLE, createBombAim, deckHeightOf,
+  BOMB_AIM_RANGE, BOMB_PROFILE, BOMB_UPRIGHT_LEAD, RELEASE_ACROSS_HULLS, RELEASE_HULLS, RUN_SETTLE, createBombAim, deckHeightOf,
   insideWindow,
   RELEASE_SWEEP_SECONDS,
   releaseWindowOf, setBombBallistics, shipAt, shouldRelease, solveGateOf, stepBombAim,
@@ -793,6 +793,7 @@ describe('戰鬥機的落彈點瞄準', () => {
     stepBombAim(st, zero(700, 0, -10), sh, true, true)
     expect(st.active).toBe(false)
     expect(st.release).toBe(false)
+    expect(st.upright).toBe(false)
   })
 
   /**
@@ -806,6 +807,7 @@ describe('戰鬥機的落彈點瞄準', () => {
     // 斜距 hypot(60, 60) ≈ 85 m，在 SHIP_BREAK_RANGE 之內
     stepBombAim(st, zero(60, -240, -30), sh, true, true)
     expect(st.active).toBe(false)
+    expect(st.upright).toBe(false)
   })
 
   /** 【空艙就不接手】沒有東西可投時瞄準點留給機槍 */
@@ -815,6 +817,54 @@ describe('戰鬥機的落彈點瞄準', () => {
     stepBombAim(st, zero(700, 0, -20), still(), false, true)
     expect(st.active).toBe(false)
     expect(st.release).toBe(false)
+    expect(st.upright).toBe(false)
+  })
+
+  /**
+   * 【保持正飛跟著落點走，不看離目標多遠】落點離目標在「真空速 × 提前秒數」之內
+   * 才保持正飛。對準了但還早（落點遠在目標前面）不綁；瞄準帶外、但再幾秒就要
+   * 進帶放彈的也要綁 —— 否則進帶那一刻機翼還沒放平。
+   */
+  it('落點離目標在真空速 × 提前秒數之內才保持正飛，瞄準帶外也算', () => {
+    setBombBallistics(K2, DT)
+    const sh = still()
+    const hit: Impact = { x: 0, y: 0, z: 0, seconds: 0, speed: 0 }
+    let on = 0, off = 0, onOutsideBand = 0
+    for (let z = 1200; z >= -350; z -= 25) {
+      const a = zero(700, z, -10)
+      const st = createBombAim()
+      stepBombAim(st, a, sh, true, true)
+      const p = a.state.position, v = a.state.velocity
+      const start: BombState = { x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z }
+      expect(solveImpact(start, K2, () => sh.impactY, DT, hit)).toBe(true)
+      const miss = Math.hypot(sh.position.x - hit.x, sh.position.z - hit.z)
+      const lead = v.length() * BOMB_UPRIGHT_LEAD
+      const slant = Math.hypot(p.x - sh.position.x, p.y - sh.position.y, p.z - sh.position.z)
+      // 只解到「瞄準帶 + lead」：再遠的話放平之後也還進不了帶
+      const want = miss <= lead && slant <= BOMB_AIM_RANGE + lead
+      expect(st.upright, `z = ${z}，斜距 ${slant.toFixed(0)} m，落點離船 ${miss.toFixed(0)} m`).toBe(want)
+      if (want) on++
+      else off++
+      if (want && slant > BOMB_AIM_RANGE) {
+        onOutsideBand++
+        // 帶外只綁坡度，不接手瞄準、不放
+        expect(st.active).toBe(false)
+        expect(st.release).toBe(false)
+      }
+    }
+    expect(on).toBeGreaterThan(0)
+    expect(off).toBeGreaterThan(0)
+    expect(onOutsideBand).toBeGreaterThan(0)
+  })
+
+  /** 【回頭轉彎不綁】機頭背對目標時落點在自己背後的反方向，離目標很遠 */
+  it('背對目標時不保持正飛', () => {
+    setBombBallistics(K2, DT)
+    const a = zero(400, 0, 0)
+    a.state.velocity.multiplyScalar(-1)
+    const st = createBombAim()
+    stepBombAim(st, a, still(), true, true)
+    expect(st.upright).toBe(false)
   })
 
   /**
