@@ -179,8 +179,8 @@ export class Projectiles {
   }
 
   /**
-   * 彈開：從 (px, py, pz) 以新的速度繼續飛，傷害乘上 `damageScale`、剩下的壽命乘上
-   * `lifeScale`，標記為彈過。
+   * 彈開：從 (px, py, pz) 以新的速度繼續飛，剩下的壽命乘上 `lifeScale`，標記為彈過。
+   * 彈過的子彈只是畫面，不打任何東西（`projectileHits.ts`）。
    *
    * 【起點與現在位置都放在撞擊點】下一步的線段從表面外開始，不會在 t = 0 又撞回同一面。
    *
@@ -189,14 +189,13 @@ export class Projectiles {
    */
   bounce(
     i: number, px: number, py: number, pz: number,
-    vx: number, vy: number, vz: number, damageScale: number, lifeScale: number,
+    vx: number, vy: number, vz: number, lifeScale: number,
   ): void {
     this.sx[i] = px; this.sy[i] = py; this.sz[i] = pz
     this.x[i] = px; this.y[i] = py; this.z[i] = pz
     this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz
     this.life[i] = (this.life[i]! - this.age[i]!) * lifeScale
     this.age[i] = 0
-    this.damage[i] = this.damage[i]! * damageScale
     this.bounced[i] = 1
   }
 

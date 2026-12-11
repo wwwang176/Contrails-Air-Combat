@@ -10,7 +10,9 @@ import { hash1 } from '../core/hash'
  * ```
  *
  * 前一項是擦過去的那一段，到 `maxGrazeDeg` 降到 0；後一項是陡角度偶爾也會彈的尾巴，到正面
- * 90° 降到 0 —— **正面一律不彈**，否則彈出來是一顆幾乎停在表面、還會扣血的子彈。
+ * 90° 降到 0 —— **正面一律不彈**，否則彈出來是一顆幾乎停在表面、慢慢飄走的曳光。
+ *
+ * 【彈開之後只是畫面】彈過的子彈不打任何東西，只有落地、入水會結束它（`projectileHits.ts`）。
  *
  * 【法線只是基準】遊戲是低多邊形：船殼與車輛是盒子（6 個方向）、海面的判定是平面、地形一格
  * 一個斜面。照幾何法線反射的話，一排子彈彈出來是一排平行線。所以每一發先把法線往隨機方向偏
@@ -49,9 +51,6 @@ export const RICOCHET_ARMOUR: RicochetSurface = { maxGrazeDeg: 45, tail: 0.3, ro
 
 /** 出射方向與真正表面的最小夾角，rad */
 export const RICOCHET_MIN_EXIT = 1 * (Math.PI / 180)
-
-/** 彈開之後的傷害倍率：變形、翻滾的彈頭 */
-export const RICOCHET_DAMAGE_SCALE = 0.3
 
 /** 彈開時剩下的壽命乘這個倍率（`Projectiles.bounce`） */
 export const RICOCHET_LIFE_SCALE = 0.5

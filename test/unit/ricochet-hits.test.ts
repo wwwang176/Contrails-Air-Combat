@@ -6,10 +6,11 @@ import type { LandField } from '../../src/world/occlusion'
 import { clearImpacts } from '../../src/world/events'
 import { createShip, SHIP_CLASSES } from '../../src/world/ships'
 import { createGroundTarget } from '../../src/world/groundTargets'
-import {
-  RICOCHET_DAMAGE_SCALE, RICOCHET_LIFE_SCALE,
-} from '../../src/weapons/ricochet'
+import { RICOCHET_LIFE_SCALE } from '../../src/weapons/ricochet'
 import { NO_PENETRATION_DAMAGE } from '../../src/weapons/armour'
+import { Aircraft } from '../../src/aircraft/Aircraft'
+import { P51D } from '../../src/specs/p51d'
+import { Vector3 } from 'three'
 
 /**
  * 跳彈接進命中判定。每一條都發一排平行的子彈（同一個角度、不同的落點）：會不會彈由每一發
@@ -63,7 +64,7 @@ function run(w: World, steps: number): void {
 }
 
 describe('跳彈接進命中判定', () => {
-  it('擦過地面：大多彈開、在地面上方往上飛、變慢、傷害打折、曳光從零長', () => {
+  it('擦過地面：大多彈開、在地面上方往上飛、變慢、曳光從零長', () => {
     const w = new World()
     w.land = plateau(GROUND)
     // 1° 往下、離地 3 m：約 170 m 後落地，0.22 秒
@@ -87,7 +88,6 @@ describe('跳彈接進命中判定', () => {
       expect(p.vy[i]).toBeGreaterThan(0)
       // 沿表面最多留 80%
       expect(Math.hypot(p.vx[i]!, p.vy[i]!, p.vz[i]!)).toBeLessThan(SPEED * 0.8 + 1)
-      expect(p.damage[i]).toBeCloseTo(DAMAGE * RICOCHET_DAMAGE_SCALE, 5)
       // 曳光從撞擊點重新長：飛行時間比整段飛行短
       expect(p.age[i]).toBeLessThan(60 * DT - 0.2)
       // 剩下的壽命打折：撞擊時刻 = 現在 − 彈開後飛的時間
@@ -99,11 +99,57 @@ describe('跳彈接進命中判定', () => {
   it('槽位重用時新的子彈還沒彈過', () => {
     const p = new Projectiles(1)
     p.spawn(0, 0, 0, 1, 0, 0, DAMAGE, 0, 0, 3, 12.7)
-    p.bounce(0, 0, 0, 0, 1, 1, 0, 0.5, 0.5)
+    p.bounce(0, 0, 0, 0, 1, 1, 0, 0.5)
     expect(p.bounced[0]).toBe(1)
     p.spawn(0, 0, 0, 1, 0, 0, DAMAGE, 0, 0, 3, 12.7)
     expect(p.bounced[0]).toBe(0)
-    expect(p.damage[0]).toBe(DAMAGE)
+  })
+
+  it('彈過的子彈只是畫面：穿過飛機與船，不扣血、不算命中、不推受擊事件', () => {
+    const w = new World()
+    const ship = createShip(0, SHIP_CLASSES.fletcher!, 'red', 0, 0, 0, 0)
+    w.ships.push(ship)
+    const at = new Vector3(0, 60, -200)
+    const plane = w.add(new Aircraft(P51D), { update() {} }, 'red', at)
+    plane.aircraft.state.position.copy(at)
+    const shipHp = ship.hp
+    const planeHp = plane.hp
+    // 一發橫穿船身、一發正對飛機飛過去，都已經彈過。射手是藍隊一艘不在場的船（owner 在船的負數區）
+    const a = w.projectiles.spawn(-30, 1, 0, SPEED, 0, 0, DAMAGE, -1000 - 9, 0, 3, 12.7)
+    const b = w.projectiles.spawn(at.x - 30, at.y, at.z, SPEED, 0, 0, DAMAGE, -1000 - 9, 0, 3, 12.7)
+    w.projectiles.bounced[a] = 1
+    w.projectiles.bounced[b] = 1
+    let hits = 0, damage = 0, material = 0
+    for (let k = 0; k < 30; k++) {
+      w.step(DT)
+      hits += w.hitEvents.count
+      damage += w.damageEvents.count
+      material += w.materialHits.count
+      clearImpacts(w.hitEvents)
+      clearImpacts(w.materialHits)
+      w.damageEvents.count = 0
+    }
+    expect(ship.hp).toBe(shipHp)
+    expect(plane.hp).toBe(planeHp)
+    expect(hits).toBe(0)
+    expect(damage).toBe(0)
+    expect(material).toBe(0)
+  })
+
+  it('同樣的子彈沒彈過就照常命中（上一條的對照組）', () => {
+    const w = new World()
+    const ship = createShip(0, SHIP_CLASSES.fletcher!, 'red', 0, 0, 0, 0)
+    w.ships.push(ship)
+    const at = new Vector3(0, 60, -200)
+    const plane = w.add(new Aircraft(P51D), { update() {} }, 'red', at)
+    plane.aircraft.state.position.copy(at)
+    const shipHp = ship.hp
+    const planeHp = plane.hp
+    w.projectiles.spawn(-30, 1, 0, SPEED, 0, 0, DAMAGE, -1000 - 9, 0, 3, 12.7)
+    w.projectiles.spawn(at.x - 30, at.y, at.z, SPEED, 0, 0, DAMAGE, -1000 - 9, 0, 3, 12.7)
+    run(w, 30)
+    expect(ship.hp).toBeLessThan(shipHp)
+    expect(plane.hp).toBeLessThan(planeHp)
   })
 
   it('垂直打進地面不彈', () => {

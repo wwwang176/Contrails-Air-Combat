@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three'
 import { makeScratch } from '../core/pool'
 import { AIRCRAFT_ARMOUR, SHIP_GUN_ARMOUR, penetrates, penetrationDamage } from '../weapons/armour'
 import {
-  RICOCHET_ARMOUR, RICOCHET_DAMAGE_SCALE, RICOCHET_GROUND, RICOCHET_LIFE_SCALE, RICOCHET_LIFT,
+  RICOCHET_ARMOUR, RICOCHET_GROUND, RICOCHET_LIFE_SCALE, RICOCHET_LIFT,
   RICOCHET_WATER, ricochet,
   type RicochetSurface,
 } from '../weapons/ricochet'
@@ -86,7 +86,7 @@ function tryBounce(
   const lx = liftUp ? 0 : nx, ly = liftUp ? 1 : ny, lz = liftUp ? 0 : nz
   p.bounce(
     i, hx + lx * RICOCHET_LIFT, hy + ly * RICOCHET_LIFT, hz + lz * RICOCHET_LIFT,
-    BOUNCE_V.x, BOUNCE_V.y, BOUNCE_V.z, RICOCHET_DAMAGE_SCALE, RICOCHET_LIFE_SCALE,
+    BOUNCE_V.x, BOUNCE_V.y, BOUNCE_V.z, RICOCHET_LIFE_SCALE,
   )
   return true
 }
@@ -197,6 +197,9 @@ export class ProjectileHits {
       /** 事件裡記的射手：飛機打的是它的座位，船砲是 −1 */
       const shooterIndex = shooter === undefined ? -1 : owner
       const ownerTeam = p.team[i]!
+      // 【彈過的只是畫面】跳彈不打任何東西：飛機、船、地面目標、氣球一律穿過，只有落地、
+      // 入水會結束它（土柱、水柱照噴）。打中東西要扣血、記命中、推受擊方向 —— 那些都不屬於它
+      const ghost = p.bounced[i] !== 0
 
       const lo = (ax < bx ? ax : bx) - rMax
       const hi = (ax > bx ? ax : bx) + rMax
@@ -209,7 +212,7 @@ export class ProjectileHits {
       let bestNx = 0
       let bestNy = 0
       let bestNz = 0
-      const count = cull.count
+      const count = ghost ? 0 : cull.count
       for (let j = cull.lowerBound(lo); j < count; j++) {
         const cx = cull.x[j]!
         if (cx > hi) break
@@ -252,7 +255,7 @@ export class ProjectileHits {
       // 【入射面與 bestT 一起抄】FACE 每次盒子判定命中都被覆寫
       let shipFaceAxis = -1
       let shipFaceSign = 0
-      if (ships.length > 0) {
+      if (!ghost && ships.length > 0) {
         const fromShip = ownerShipIndex(owner)
         for (let k = 0; k < ships.length; k++) {
           const sh = ships[k]!
@@ -342,7 +345,7 @@ export class ProjectileHits {
       // 【地上的飛機例外】`airframe` 不是 null 的照飛機算：部位盒、部位倍率、
       // 防護力（`groundAirframe.ts`、`partDamage`），與天上那一架同一條式子。
       // 包圍球半徑照停放的盒 —— 它包得住 P-51 的部位盒（8.279 < 8.284 m）
-      if (targets.length > 0) {
+      if (!ghost && targets.length > 0) {
         let hitTarget: GroundTarget | null = null
         let hitPart: HitPart | null = null
         let targetFaceAxis = -1
@@ -411,7 +414,7 @@ export class ProjectileHits {
       //
       // 【與地面目標同一個做法】一顆一個氣囊盒，打中就扣；鋼索太細，子彈不判。
       // 同隊過濾相同 —— 美軍自己的防空砲打不破自己的氣球。
-      if (balloons.length > 0) {
+      if (!ghost && balloons.length > 0) {
         let hitBalloon: Balloon | null = null
         for (let k = 0; k < balloons.length; k++) {
           const bl = balloons[k]!
