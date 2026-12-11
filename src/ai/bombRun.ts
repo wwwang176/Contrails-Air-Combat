@@ -585,13 +585,17 @@ export interface BombAimState {
   prevAimPoint: Vector3 | null
   /** 要不要保持正飛（`BOMB_UPRIGHT_LEAD`）。呼叫端寫進 `Command.upright` */
   upright: boolean
+  /** 這一趟放過了（記憶規則與 `armed` 相同） */
+  released: boolean
+  /** 這一拍落點越過了目標，而這一趟一顆都沒放：錯過了。呼叫端據此離場 */
+  missed: boolean
 }
 
 export function createBombAim(): BombAimState {
   return {
     aim: new Vector3(), release: false, active: false, inWindow: false,
     armed: false, scale: 0, hasPrev: false, prevEx: 0, prevEz: 0, prevTarget: null, prevAimPoint: null,
-    upright: false,
+    upright: false, released: false, missed: false,
   }
 }
 
@@ -605,10 +609,15 @@ export function resetBombAim(s: BombAimState): void {
   s.prevTarget = null
   s.prevAimPoint = null
   s.upright = false
+  s.released = false
+  s.missed = false
 }
 
 /** 修正量的角度上限，rad。 */
 const AIM_CLAMP = 30 * DEG
+
+/** 低於 `holdHeight` 時瞄準的最小仰角，rad：掉到 0 m 時的值，往上線性減到 0 */
+const HOLD_CLIMB = 6 * DEG
 
 /**
  * 推進一步：算出「把落點推到船上」要往哪飛，以及現在放不放得中。
@@ -635,6 +644,8 @@ const AIM_CLAMP = 30 * DEG
  * @param minHeight 第一顆放手時離目標至少要這麼高，m。快要低於它時算最後機會
  * @param salvoSeconds 這一串從第一顆到最後一顆要幾秒
  * @param salvoFloor 最後一顆放手時離目標至少要這麼高，m（`AI_RELEASE_FLOOR`）
+ * @param holdHeight 落點還沒到目標時不低於這個高度，m；0 = 不守。**對地用** —— 瞄準律
+ *   沿視線滑向目標，落點要貼到地面附近才碰得到車，那時已經低於 `minHeight`、整趟放不出來
  *
  * 熱路徑：不配置。不修改 `self`，也不修改 `ship`。
  */
@@ -642,19 +653,22 @@ export function stepBombAim(
   state: BombAimState, self: Aircraft, ship: StrikeTarget,
   loaded: boolean, decide: boolean, aimPoint: Vector3 | null = null,
   range = BOMB_AIM_RANGE, nearEnough = 0, innerScale = SHIP_INNER_SCALE, minHeight = 0,
-  salvoSeconds = 0, salvoFloor = 0,
+  salvoSeconds = 0, salvoFloor = 0, holdHeight = 0,
 ): void {
   if (!decide) return
   state.active = false
   state.release = false
   state.inWindow = false
   state.upright = false
+  state.missed = false
   // 【這一趟的記憶只活過同一個目標、連續解得出來的拍】任何一個早退都等於這一趟斷了
   const same = state.prevTarget === ship && state.prevAimPoint === aimPoint
   const hadPrev = state.hasPrev && same
   const wasArmed = state.armed && same
+  const wasReleased = state.released && same
   state.hasPrev = false
   state.armed = false
+  state.released = false
   state.prevTarget = ship
   state.prevAimPoint = aimPoint
   if (!loaded) return
@@ -687,6 +701,12 @@ export function stepBombAim(
   const ex = at.x - HIT.x
   const ez = at.z - HIT.z
   state.upright = Math.hypot(ex, ez) <= lead
+  // 【沿航向的「目標 − 落點」】正 = 落點還沒到目標。前一拍用此刻的航向量，只看正負號
+  const hv = Math.hypot(v.x, v.z)
+  const hx = hv > MIN_ERROR ? v.x / hv : 0
+  const hz = hv > MIN_ERROR ? v.z / hv : 0
+  const along = ex * hx + ez * hz
+  const crossed = hadPrev && state.prevEx * hx + state.prevEz * hz > 0 && along <= 0
   // 【落點的移動速度用前後兩拍量】俯衝時前拋一路縮短，落點每秒只前進三、四十公尺，
   // 遠慢於飛機。第一拍沒有前一拍，退回「落點跟著飛機走」（與 `shouldRelease` 同一個假設）
   let wx = -v.x
@@ -728,6 +748,8 @@ export function stepBombAim(
   const seed = Math.imul(Math.round(p.x) ^ Math.imul(Math.round(p.z), 0x9e3779b1), 0x85ebca6b)
   state.release = decideRelease(state, depthSwept, depthNow, depthNext, mustGo, innerScale, seed)
     && height >= minHeight && lastHeight >= salvoFloor
+  state.released = wasReleased || state.release
+  state.missed = crossed && !state.released
   const throwRange = Math.hypot(HIT.x - p.x, HIT.z - p.z)
   const aim = state.aim.set(dx / slant, dy / slant, dz / slant)
   if (throwRange > MIN_ERROR) {
@@ -737,6 +759,17 @@ export function stepBombAim(
     aim.x += (ex / throwRange) * scale
     aim.z += (ez / throwRange) * scale
     aim.normalize()
+  }
+  // 【守高度】落點還沒到目標就照視線往下滑的話，碰到目標時已經太低。低於 `holdHeight`
+  // 時瞄準至少平飛，越低越往上拉；落點到了目標才交回瞄準律往下壓
+  if (height < holdHeight && along > 0) {
+    const minPitch = HOLD_CLIMB * Math.min(1, (holdHeight - height) / holdHeight)
+    const sinMin = Math.sin(minPitch)
+    const level = Math.hypot(aim.x, aim.z)
+    if (aim.y < sinMin && level > MIN_ERROR) {
+      const k = Math.cos(minPitch) / level
+      aim.set(aim.x * k, sinMin, aim.z * k)
+    }
   }
   state.active = true
 }

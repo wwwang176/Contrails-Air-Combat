@@ -428,6 +428,14 @@ function enterGroundEgress(state: GroundStrafeState, self: Aircraft, reattackSca
   state.reattackRange = groundStrafeReattackRange(self, reattackScale)
 }
 
+/** 這一趟現在就結束、轉入離場，並寫好這一步的離場指令 */
+export function breakGroundStrafe(
+  state: GroundStrafeState, self: Aircraft, out: Command, reattackScale: number,
+): void {
+  enterGroundEgress(state, self, reattackScale)
+  commandGroundEgress(state, out)
+}
+
 function commandGroundEgress(state: GroundStrafeState, out: Command): void {
   const h = state.egressHeading
   const c = Math.cos(GROUND_STRAFE_EGRESS_CLIMB)

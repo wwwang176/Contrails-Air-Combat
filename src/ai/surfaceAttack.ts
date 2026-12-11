@@ -13,7 +13,7 @@ import type { FireAim } from './fire'
 import {
   createGroundStrafeState, groundAttackCommand, pickGroundTarget, pickShipTarget,
   resetGroundStrafe, shipAttackCommand, SHIP_ATTACK_RANGE,
-  fighterShipAttackCommand, FIGHTER_BOMB_EGRESS_SCALE,
+  fighterShipAttackCommand, FIGHTER_BOMB_EGRESS_SCALE, breakGroundStrafe,
 } from './shipAttack'
 import type { createShipAim } from './shipAttack'
 import {
@@ -112,6 +112,12 @@ const DT_SOLVE = 1 / 240
  * 就卡在艙裡，拉起之後才拋出去。**起始值，由試飛裁定。**
  */
 const AI_BOMB_MIN_HEIGHT = 80
+
+/**
+ * 對地帶彈進場守住的高度，m（`stepBombAim` 的 `holdHeight`）。落點碰到目標時要比
+ * `AI_BOMB_MIN_HEIGHT` 高一截，留給瞄準律壓機首、等內窗的那幾拍。**起始值，由試飛裁定。**
+ */
+const GROUND_BOMB_HOLD_HEIGHT = 150
 
 /**
  * 對地內窗半徑的下限，m。決策拍之間落點移動三、四公尺；內窗比這個窄的話抽到內窗的
@@ -271,8 +277,18 @@ function bombGround(
   const inner = Math.min(1, Math.max(ctx.bombBlastRadius / 2, BOMB_INNER_MIN) / near)
   stepBombAim(
     ctx.bombAim, self, t, true, decide, null, GROUND_BOMB_AIM_RANGE, near, inner, AI_BOMB_MIN_HEIGHT,
-    salvoSecondsOf(bay), AI_RELEASE_FLOOR,
+    salvoSecondsOf(bay), AI_RELEASE_FLOOR, GROUND_BOMB_HOLD_HEIGHT,
   )
+  // 【帶著彈錯過就離場】落點已經越過目標，再追下去只會貼著地面飛到目標頭上。
+  // 放過的那一趟不走這裡：照掃射航次飛完、用機槍補
+  if (ctx.bombAim.missed) {
+    breakGroundStrafe(s.groundStrafe, self, out,
+      usesFighterBombRun(ctx, self) ? FIGHTER_BOMB_EGRESS_SCALE : 1)
+    resetBombAim(ctx.bombAim)
+    out.upright = false
+    out.bombing = false
+    return
+  }
   out.upright = ctx.bombAim.upright
   if (ctx.bombAim.active) {
     out.aimWorld.copy(ctx.bombAim.aim)

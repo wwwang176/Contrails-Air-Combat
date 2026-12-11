@@ -104,6 +104,31 @@ describe('掛炸彈戰鬥機離場', () => {
     }
   })
 
+  /** 【錯過才提早離場】落點越過目標、這一趟一顆都沒放；放過的那一趟照掃射航次飛完 */
+  for (const releasedFirst of [false, true]) {
+    it(`對地落點越過目標：${releasedFirst ? '放過的這一趟不提早離場' : '沒放就離場'}`, () => {
+      const { ai, c, aircraft, update, overTarget } = setup(true)
+      // 60 m 低於第一顆的高度下限，整趟放不出來；200 m 放得出來
+      aircraft.state.position.y = releasedFirst ? 200 : 60
+      overTarget()
+      aircraft.state.position.z += 5
+      update()
+      expect(c.command.bombing).toBe(releasedFirst)
+      aircraft.state.position.z -= 60
+      update()
+      expect(ai.groundStrafePhase).toBe(releasedFirst ? 'approach' : 'egress')
+      if (!releasedFirst) expect(c.command.bombing).toBe(false)
+    })
+  }
+
+  it('對地帶彈、落點還沒到目標：低於守住的高度時瞄準不往下', () => {
+    const { ai, c, aircraft, update } = setup(true)
+    aircraft.state.position.set(0, 100, 1500)
+    update()
+    expect(ai.bombAim.active).toBe(true)
+    expect(c.command.aimWorld.y).toBeGreaterThan(0)
+  })
+
   it('魚雷掛載與無掛載的戰鬥機不進入新攻艦離場流程', () => {
     for (const torpedo of [false, true]) {
       const { ai, c, aircraft, update } = setup()
