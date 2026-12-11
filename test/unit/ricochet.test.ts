@@ -32,11 +32,23 @@ function bounces(graze: number, surface: RicochetSurface, seeds: number, n: [num
 }
 
 describe('跳彈', () => {
-  it('擦過角達到上限就一律不彈', () => {
+  it('正面（90°）一律不彈', () => {
     for (const surface of [RICOCHET_WATER, RICOCHET_GROUND, RICOCHET_ARMOUR]) {
-      expect(bounces(surface.maxGrazeDeg, surface, 2000)).toBe(0)
-      expect(bounces(surface.maxGrazeDeg + 10, surface, 2000)).toBe(0)
+      expect(bounces(90, surface, 2000)).toBe(0)
     }
+  })
+
+  it('超過上限仍有機會彈，機率照尾巴往 90° 降到 0', () => {
+    const rate = (graze: number, surface: RicochetSurface): number => bounces(graze, surface, 8000) / 8000
+    const tail = (graze: number, surface: RicochetSurface): number => surface.tail * (1 - graze / 90)
+    for (const [graze, surface] of [[30, RICOCHET_GROUND], [45, RICOCHET_GROUND], [60, RICOCHET_ARMOUR]] as const) {
+      expect(rate(graze, surface)).toBeGreaterThan(tail(graze, surface) - 0.02)
+      expect(rate(graze, surface)).toBeLessThan(tail(graze, surface) + 0.02)
+    }
+    // 陡角度打水會鑽進去：海面沒有尾巴
+    expect(RICOCHET_WATER.tail).toBe(0)
+    expect(bounces(RICOCHET_WATER.maxGrazeDeg, RICOCHET_WATER, 2000)).toBe(0)
+    expect(bounces(30, RICOCHET_WATER, 2000)).toBe(0)
   })
 
   it('越貼著表面越容易彈：上限的一半約一半會彈', () => {

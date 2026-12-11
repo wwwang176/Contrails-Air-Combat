@@ -3,8 +3,14 @@ import { hash1 } from '../core/hash'
 /**
  * # 跳彈
  *
- * 子彈擦過表面時彈開，而不是停在撞擊點。**只有擦過去的才彈**：擦過角（速度與表面的夾角）
- * 越小越容易彈，到 `maxGrazeDeg` 就一律打進去。
+ * 子彈打到表面時有機會彈開，而不是停在撞擊點。擦過角（速度與表面的夾角）越小越容易彈：
+ *
+ * ```
+ *   彈開機率 = max(1 − 擦過角 ÷ maxGrazeDeg,  tail × (1 − 擦過角 ÷ 90°))
+ * ```
+ *
+ * 前一項是擦過去的那一段，到 `maxGrazeDeg` 降到 0；後一項是陡角度偶爾也會彈的尾巴，到正面
+ * 90° 降到 0 —— **正面一律不彈**，否則彈出來是一顆幾乎停在表面、還會扣血的子彈。
  *
  * 【法線只是基準】遊戲是低多邊形：船殼與車輛是盒子（6 個方向）、海面的判定是平面、地形一格
  * 一個斜面。照幾何法線反射的話，一排子彈彈出來是一排平行線。所以每一發先把法線往隨機方向偏
@@ -22,27 +28,24 @@ import { hash1 } from '../core/hash'
 
 /** 一種表面的跳彈參數 */
 export interface RicochetSurface {
-  /** 擦過角上限，度。小於它才有機會彈；彈的機率 = 1 − 擦過角 ÷ 上限 */
+  /** 擦過的那一段在幾度降到 0，度 */
   readonly maxGrazeDeg: number
+  /** 陡角度的尾巴：擦過角 0° 時的高度（0–1），往 90° 線性降到 0。0 = 超過上限就一律打進去 */
+  readonly tail: number
   /** 法線的隨機偏轉上限，度。表面有多粗糙 */
   readonly roughDeg: number
   /** 出射方向的隨機散佈上限，度 */
   readonly scatterDeg: number
 }
 
-/** 海面：低角度打水會跳，浪讓它有一點起伏 */
-export const RICOCHET_WATER: RicochetSurface = { maxGrazeDeg: 8, roughDeg: 6, scatterDeg: 4 }
+/** 海面：低角度打水會跳，浪讓它有一點起伏。**沒有尾巴** —— 陡角度打水會鑽進去 */
+export const RICOCHET_WATER: RicochetSurface = { maxGrazeDeg: 8, tail: 0, roughDeg: 6, scatterDeg: 4 }
 
-/** 地面：土塊、石頭、坑洞，最粗糙 */
-export const RICOCHET_GROUND: RicochetSurface = { maxGrazeDeg: 15, roughDeg: 20, scatterDeg: 10 }
+/** 地面：土塊、石頭、坑洞，最粗糙。陡角度打到石頭、硬土也會彈 */
+export const RICOCHET_GROUND: RicochetSurface = { maxGrazeDeg: 15, tail: 0.25, roughDeg: 20, scatterDeg: 10 }
 
-/**
- * 打不穿的裝甲（船殼、戰車）。**只在打不穿時才問這一份** —— 打得穿的照樣停在裡面。
- *
- * 【也有角度上限】正面打在打不穿的鋼板上，垂直於表面的速度幾乎全被吃掉，彈出來是一顆
- * 貼著船殼慢慢飄、還會扣血的子彈。那一發該碎在鋼板上。
- */
-export const RICOCHET_ARMOUR: RicochetSurface = { maxGrazeDeg: 45, roughDeg: 8, scatterDeg: 8 }
+/** 打不穿的裝甲（船殼、戰車）。**只在打不穿時才問這一份** —— 打得穿的照樣停在裡面 */
+export const RICOCHET_ARMOUR: RicochetSurface = { maxGrazeDeg: 45, tail: 0.3, roughDeg: 8, scatterDeg: 8 }
 
 /** 出射方向與真正表面的最小夾角，rad */
 export const RICOCHET_MIN_EXIT = 1 * (Math.PI / 180)
@@ -108,8 +111,9 @@ export function ricochet(
   if (into <= 0) return false
   const graze = Math.asin(Math.min(1, into)) / DEG
 
+  const chance = Math.max(1 - graze / surface.maxGrazeDeg, surface.tail * (1 - graze / 90))
   let h = hash1(seed | 0)
-  if (graze >= surface.maxGrazeDeg * (h * U)) return false
+  if (h * U >= chance) return false
 
   // ── 偏過的法線 ──
   h = hash1(h)
