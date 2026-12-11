@@ -6,6 +6,13 @@ import type { MissionTuning } from '../battle/mission'
 import type { Combatant } from '../world/combatant'
 import type { World } from '../world/World'
 import { shipPriorityFor } from '../battle/shipPriority'
+import { BOMB_BLAST_RADIUS, blastRadiusOf } from '../weapons/bomb'
+import type { Loadout } from '../weapons/stores'
+
+/** 掛載那一顆炸彈的殺傷半徑；沒掛東西時用基準彈 */
+function blastRadiusFor(loadout: Loadout | null): number {
+  return loadout === null ? BOMB_BLAST_RADIUS : blastRadiusOf(loadout.damage)
+}
 
 /**
  * 把地形接給每一架 AI，並清掉上一場的鎖存。
@@ -45,6 +52,7 @@ export function wireBattleAi(
     ctl.bombBay = c.bombBay
     ctl.ordnanceKind = c.loadout?.kind ?? 'bomb'
     ctl.bombDrag = world.bombDrag
+    ctl.bombBlastRadius = blastRadiusFor(c.loadout)
     // 【剖面跟著掛載走，不跟著機種】任務卡可以把 G4M 的魚雷複寫成炸彈
     // （`MissionBattle.blueLoadout`），查機種的話那一關會飛雷擊航路去投彈
     ctl.strikeProfile = c.loadout?.kind === 'torpedo' ? TORPEDO_PROFILE : BOMB_PROFILE
@@ -63,6 +71,7 @@ export function wireBattleAi(
   playerAi.ordnanceKind = player.loadout?.kind ?? 'bomb'
   playerAi.strikeProfile = player.loadout?.kind === 'torpedo' ? TORPEDO_PROFILE : BOMB_PROFILE
   playerAi.bombDrag = world.bombDrag
+  playerAi.bombBlastRadius = blastRadiusFor(player.loadout)
   if (force || playerAi.terrain !== aiTerrain) {
     playerAi.terrain = aiTerrain
     playerAi.clearTerrainState()

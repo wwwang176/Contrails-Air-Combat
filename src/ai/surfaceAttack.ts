@@ -5,7 +5,7 @@ import type { GroundTarget } from '../world/groundTargets'
 import type { StrikeTarget } from '../world/strikeTarget'
 import type { Team } from '../world/team'
 import type { GroundUnitId } from '../specs/ground'
-import { BOMB_BLAST_RADIUS, type BombBay } from '../weapons/bomb'
+import { BOMB_BLAST_RADIUS, BOMB_SALVO_INTERVAL, type BombBay } from '../weapons/bomb'
 import type { OrdnanceKind } from '../weapons/stores'
 import type { TargetBoard } from './target'
 import type { TerrainSource } from './terrainSense'
@@ -16,7 +16,10 @@ import {
   fighterShipAttackCommand, FIGHTER_BOMB_EGRESS_SCALE,
 } from './shipAttack'
 import type { createShipAim } from './shipAttack'
-import { BOMB_AIM_RANGE, GROUND_BOMB_AIM_RANGE, resetBombAim, setBombBallistics, stepBombAim, withinBombUprightRange } from './bombRun'
+import {
+  AI_RELEASE_FLOOR, BOMB_AIM_RANGE, GROUND_BOMB_AIM_RANGE, SHIP_INNER_SCALE, resetBombAim,
+  setBombBallistics, stepBombAim, withinBombUprightRange,
+} from './bombRun'
 import type { createBombAim } from './bombRun'
 import { resetStrike, stepStrike, type StrikeProfile } from './strikeRun'
 import type { createStrikeState } from './strikeRun'
@@ -37,6 +40,8 @@ export interface SurfaceAttackContext {
   readonly bombBay: BombBay | null
   readonly ordnanceKind: OrdnanceKind
   readonly bombDrag: number
+  /** 掛的那一顆炸彈的殺傷半徑，m（`blastRadiusOf`）。掛彈戰鬥機的內窗用 */
+  readonly bombBlastRadius: number
   readonly strikeProfile: StrikeProfile
   readonly strikeRef: StrikeRef
   readonly strike: ReturnType<typeof createStrikeState>
@@ -94,13 +99,28 @@ export function resetSurfaceAttack(
 const DT_SOLVE = 1 / 240
 
 /**
- * 戰鬥機對地投彈時，離目標至少要這麼高才放，m。
+ * 戰鬥機投彈時（對地、對艦），第一顆離目標至少要這麼高才放，m。整串最後一顆另看
+ * `AI_RELEASE_FLOOR`（`stepBombAim` 的 `salvoFloor`）。
  *
  * 【為什麼】爆風炸得到僚機（`world/bombBlast.ts`，只放過投彈的那一架）。低空
  * 俯衝放手之後飛機差不多是從落點正上方掠過，跟在後面的僚機也是；炸彈落地那一刻
- * 離爆心大約就是這個高度 —— 要大過殺傷半徑（基準彈 30 m）一截。**起始值，由試飛裁定。**
+ * 離爆心大約就是這個高度 —— 要大過殺傷半徑（基準彈 30 m）一截。
+ *
+ * 【要高過 `AI_RELEASE_FLOOR`】那是 `World` 暫停連投的高度；放手低於它的話第一顆
+ * 就卡在艙裡，拉起之後才拋出去。**起始值，由試飛裁定。**
  */
 const AI_BOMB_MIN_HEIGHT = 80
+
+/**
+ * 對地內窗半徑的下限，m。決策拍之間落點移動三、四公尺；內窗比這個窄的話抽到內窗的
+ * 那幾趟永遠是「最接近的一刻」才放，等於沒有內窗。
+ */
+const BOMB_INNER_MIN = 5
+
+/** 艙裡剩下的彈一串投完要幾秒（`stepBombBay` 的節拍） */
+function salvoSecondsOf(bay: BombBay): number {
+  return BOMB_SALVO_INTERVAL * Math.max(0, bay.load - 1)
+}
 
 /**
  * 轟炸機鎖定的打擊目標：在哪一份清單、第幾個。`index` 為 −1 = 沒有。
@@ -245,15 +265,20 @@ function bombGround(
   setBombBallistics(ctx.bombDrag, DT_SOLVE)
   // 接近投彈瞄準帶才要求正飛，遠處轉向保留翻轉後拉的能力。
   out.upright = withinBombUprightRange(self, t, GROUND_BOMB_AIM_RANGE)
-  // 【落點在殺傷半徑兩倍之內就放】車身的窗太窄，見 `stepBombAim` 的 nearEnough。
-  // 兩倍比殺傷半徑寬：會有落空的，但不會整趟一枚都不放
-  stepBombAim(ctx.bombAim, self, t, true, decide, null, GROUND_BOMB_AIM_RANGE, BOMB_BLAST_RADIUS * 2)
+  // 【窗：落點在基準殺傷半徑兩倍之內】車身的窗太窄，見 `stepBombAim` 的 nearEnough。
+  // 【內窗：這一顆自己殺傷半徑的一半】零戰的 60 kg 只有 3 m 多，與 250 kg 不能共用
+  const near = BOMB_BLAST_RADIUS * 2
+  const inner = Math.min(1, Math.max(ctx.bombBlastRadius / 2, BOMB_INNER_MIN) / near)
+  stepBombAim(
+    ctx.bombAim, self, t, true, decide, null, GROUND_BOMB_AIM_RANGE, near, inner, AI_BOMB_MIN_HEIGHT,
+    salvoSecondsOf(bay), AI_RELEASE_FLOOR,
+  )
   if (ctx.bombAim.active) {
     out.aimWorld.copy(ctx.bombAim.aim)
     // 瞄準換成落彈解，已經不是掃射那一個要跟住的轉彎
     out.trackTurn = false
   }
-  out.bombing = ctx.bombAim.release && self.state.position.y - t.position.y >= AI_BOMB_MIN_HEIGHT
+  out.bombing = ctx.bombAim.release
 }
 
 /**
@@ -356,6 +381,8 @@ export function attackShip(
   if (loaded) {
     stepBombAim(
       ctx.bombAim, self, ship, loaded, decide, bombPoint,
+      BOMB_AIM_RANGE, 0, SHIP_INNER_SCALE, AI_BOMB_MIN_HEIGHT, bay === null ? 0 : salvoSecondsOf(bay),
+      AI_RELEASE_FLOOR,
     )
     if (ctx.bombAim.active) out.aimWorld.copy(ctx.bombAim.aim)
     out.bombing = ctx.bombAim.release
