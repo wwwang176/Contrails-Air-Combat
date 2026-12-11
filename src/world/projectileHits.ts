@@ -2,7 +2,8 @@ import { Quaternion, Vector3 } from 'three'
 import { makeScratch } from '../core/pool'
 import { AIRCRAFT_ARMOUR, SHIP_GUN_ARMOUR, penetrates, penetrationDamage } from '../weapons/armour'
 import {
-  RICOCHET_ARMOUR, RICOCHET_DAMAGE_SCALE, RICOCHET_GROUND, RICOCHET_LIFT, RICOCHET_WATER, ricochet,
+  RICOCHET_ARMOUR, RICOCHET_DAMAGE_SCALE, RICOCHET_GROUND, RICOCHET_LIFE_SCALE, RICOCHET_LIFT,
+  RICOCHET_WATER, ricochet,
   type RicochetSurface,
 } from '../weapons/ricochet'
 import {
@@ -85,7 +86,7 @@ function tryBounce(
   const lx = liftUp ? 0 : nx, ly = liftUp ? 1 : ny, lz = liftUp ? 0 : nz
   p.bounce(
     i, hx + lx * RICOCHET_LIFT, hy + ly * RICOCHET_LIFT, hz + lz * RICOCHET_LIFT,
-    BOUNCE_V.x, BOUNCE_V.y, BOUNCE_V.z, RICOCHET_DAMAGE_SCALE,
+    BOUNCE_V.x, BOUNCE_V.y, BOUNCE_V.z, RICOCHET_DAMAGE_SCALE, RICOCHET_LIFE_SCALE,
   )
   return true
 }

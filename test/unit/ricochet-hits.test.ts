@@ -6,7 +6,9 @@ import type { LandField } from '../../src/world/occlusion'
 import { clearImpacts } from '../../src/world/events'
 import { createShip, SHIP_CLASSES } from '../../src/world/ships'
 import { createGroundTarget } from '../../src/world/groundTargets'
-import { RICOCHET_DAMAGE_SCALE } from '../../src/weapons/ricochet'
+import {
+  RICOCHET_DAMAGE_SCALE, RICOCHET_LIFE_SCALE, RICOCHET_SPEED_SCALE,
+} from '../../src/weapons/ricochet'
 import { NO_PENETRATION_DAMAGE } from '../../src/weapons/armour'
 
 /**
@@ -83,17 +85,21 @@ describe('跳彈接進命中判定', () => {
       expect(p.bounced[i]).toBe(1)
       expect(p.y[i]).toBeGreaterThan(GROUND)
       expect(p.vy[i]).toBeGreaterThan(0)
-      expect(Math.hypot(p.vx[i]!, p.vy[i]!, p.vz[i]!)).toBeLessThan(SPEED)
+      // 沿表面最多留 80%，再乘上彈開的減速
+      expect(Math.hypot(p.vx[i]!, p.vy[i]!, p.vz[i]!)).toBeLessThan(SPEED * 0.8 * RICOCHET_SPEED_SCALE + 1)
       expect(p.damage[i]).toBeCloseTo(DAMAGE * RICOCHET_DAMAGE_SCALE, 5)
       // 曳光從撞擊點重新長：飛行時間比整段飛行短
       expect(p.age[i]).toBeLessThan(60 * DT - 0.2)
+      // 剩下的壽命打折：撞擊時刻 = 現在 − 彈開後飛的時間
+      const hitAt = 60 * DT - p.age[i]!
+      expect(p.life[i]).toBeCloseTo((3 - hitAt) * RICOCHET_LIFE_SCALE, 4)
     }
   })
 
   it('槽位重用時新的子彈還沒彈過', () => {
     const p = new Projectiles(1)
     p.spawn(0, 0, 0, 1, 0, 0, DAMAGE, 0, 0, 3, 12.7)
-    p.bounce(0, 0, 0, 0, 1, 1, 0, 0.5)
+    p.bounce(0, 0, 0, 0, 1, 1, 0, 0.5, 0.5)
     expect(p.bounced[0]).toBe(1)
     p.spawn(0, 0, 0, 1, 0, 0, DAMAGE, 0, 0, 3, 12.7)
     expect(p.bounced[0]).toBe(0)

@@ -179,22 +179,22 @@ export class Projectiles {
   }
 
   /**
-   * 彈開：從 (px, py, pz) 以新的速度繼續飛，傷害乘上 `damageScale`，標記為彈過。
+   * 彈開：從 (px, py, pz) 以新的速度繼續飛，傷害乘上 `damageScale`、剩下的壽命乘上
+   * `lifeScale`，標記為彈過。
    *
    * 【起點與現在位置都放在撞擊點】下一步的線段從表面外開始，不會在 t = 0 又撞回同一面。
    *
-   * 【壽命扣掉已飛的、飛行時間歸零】曳光彈的尾巴長度是 min(14 m, 速度 × 飛行時間)，歸零之後
-   * 尾巴從撞擊點重新長出來 —— 不歸零的話，彈開那一刻有一條 14 m 的尾巴往回插進地面或船殼。
-   * 總壽命不變。
+   * 【壽命換成「剩下的」、飛行時間歸零】曳光彈的尾巴長度是 min(14 m, 速度 × 飛行時間)，歸零
+   * 之後尾巴從撞擊點重新長出來 —— 不歸零的話，彈開那一刻有一條 14 m 的尾巴往回插進地面或船殼。
    */
   bounce(
     i: number, px: number, py: number, pz: number,
-    vx: number, vy: number, vz: number, damageScale: number,
+    vx: number, vy: number, vz: number, damageScale: number, lifeScale: number,
   ): void {
     this.sx[i] = px; this.sy[i] = py; this.sz[i] = pz
     this.x[i] = px; this.y[i] = py; this.z[i] = pz
     this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz
-    this.life[i] = this.life[i]! - this.age[i]!
+    this.life[i] = (this.life[i]! - this.age[i]!) * lifeScale
     this.age[i] = 0
     this.damage[i] = this.damage[i]! * damageScale
     this.bounced[i] = 1
