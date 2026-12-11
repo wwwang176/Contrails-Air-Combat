@@ -443,11 +443,8 @@ function turnedEntry(plan: EntryPlan, side: MissionSide, starboard?: number): Si
 }
 
 /** 艦隊序號要落在艦隊裡；寫錯的話那一隊靜靜地照艦級打，不報錯 */
-function checkFleetShip(ship: number, fleet: MissionFleet | undefined, what: string): void {
-  const n = fleet?.ships.length ?? 0
-  if (!Number.isInteger(ship) || ship < 0 || ship >= n) {
-    throw new Error(`${what}的艦隊序號 ${ship} 不在艦隊裡（共 ${n} 艘）`)
-  }
+function inFleet(ship: number, fleet: MissionFleet | undefined): boolean {
+  return Number.isInteger(ship) && ship >= 0 && ship < (fleet?.ships.length ?? 0)
 }
 
 /**
@@ -461,7 +458,9 @@ function squadShipsOf(
   const out = units.slice()
   for (const s of squadShips) {
     const team = s.side === 'mine' ? 'blue' : 'red'
-    checkFleetShip(s.ship, fleet, `${s.side} 第 ${s.squad} 支小隊`)
+    if (!inFleet(s.ship, fleet)) {
+      throw new Error(`${s.side} 第 ${s.squad} 支小隊的艦隊序號 ${s.ship} 不在艦隊裡（共 ${fleet?.ships.length ?? 0} 艘）`)
+    }
     let k = 0
     const at = out.findIndex(u => u.team === team && k++ === s.squad)
     if (at < 0) throw new Error(`${s.side} 沒有第 ${s.squad} 支開場小隊`)
@@ -475,7 +474,11 @@ function recycleBeat(r: MissionRecycle, plan: EntryPlan, fleet: MissionFleet | u
   if (!Number.isInteger(r.batches) || r.batches < 1) {
     throw new Error(`重生的批數要是正整數，收到 ${r.batches}`)
   }
-  for (const ship of r.ships ?? []) checkFleetShip(ship, fleet, '重生')
+  for (const ship of r.ships ?? []) {
+    if (!inFleet(ship, fleet)) {
+      throw new Error(`重生的艦隊序號 ${ship} 不在艦隊裡（共 ${fleet?.ships.length ?? 0} 艘）`)
+    }
+  }
   return {
     kind: 'recycle',
     team: r.side === 'mine' ? 'blue' : 'red',
