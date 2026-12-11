@@ -16,10 +16,11 @@ import { bombDragK, BOMB_TERMINAL_SPEED, solveImpact } from '../../src/world/bom
 import type { BombState, Impact } from '../../src/world/bomb'
 import { A6M5 } from '../../src/specs/a6m5'
 import {
-  BOMB_PROFILE, RELEASE_ACROSS_HULLS, RELEASE_HULLS, RUN_SETTLE, createBombAim, deckHeightOf,
+  BOMB_AIM_RANGE, BOMB_EARLY_ODDS, BOMB_PROFILE, BOMB_UPRIGHT_LEAD, RELEASE_ACROSS_HULLS, decideRelease,
+  drawReleaseScale, RELEASE_HULLS, RUN_SETTLE, createBombAim, deckHeightOf,
   insideWindow,
   RELEASE_SWEEP_SECONDS,
-  releaseWindowOf, setBombBallistics, shipAt, shouldRelease, solveGateOf, stepBombAim,
+  releaseWindowOf, safetyTakesOver, setBombBallistics, shipAt, shouldRelease, solveGateOf, stepBombAim,
 } from '../../src/ai/bombRun'
 import {
   createStrikeState, stepStrike, RUN_TRIM, type StrikeProfile,
@@ -793,6 +794,7 @@ describe('戰鬥機的落彈點瞄準', () => {
     stepBombAim(st, zero(700, 0, -10), sh, true, true)
     expect(st.active).toBe(false)
     expect(st.release).toBe(false)
+    expect(st.upright).toBe(false)
   })
 
   /**
@@ -806,6 +808,7 @@ describe('戰鬥機的落彈點瞄準', () => {
     // 斜距 hypot(60, 60) ≈ 85 m，在 SHIP_BREAK_RANGE 之內
     stepBombAim(st, zero(60, -240, -30), sh, true, true)
     expect(st.active).toBe(false)
+    expect(st.upright).toBe(false)
   })
 
   /** 【空艙就不接手】沒有東西可投時瞄準點留給機槍 */
@@ -815,13 +818,63 @@ describe('戰鬥機的落彈點瞄準', () => {
     stepBombAim(st, zero(700, 0, -20), still(), false, true)
     expect(st.active).toBe(false)
     expect(st.release).toBe(false)
+    expect(st.upright).toBe(false)
   })
 
   /**
-   * 【放手的判準與 `shouldRelease` 是同一個】兩份會漂開，而症狀是「投出去
-   * 的那一顆與判定用的那一條軌跡不是同一條」。
+   * 【保持正飛跟著落點走，不看離目標多遠】落點離目標在「真空速 × 提前秒數」之內
+   * 才保持正飛。對準了但還早（落點遠在目標前面）不綁；瞄準帶外、但再幾秒就要
+   * 進帶放彈的也要綁 —— 否則進帶那一刻機翼還沒放平。
    */
-  it('要不要放與 shouldRelease 一致', () => {
+  it('落點離目標在真空速 × 提前秒數之內才保持正飛，瞄準帶外也算', () => {
+    setBombBallistics(K2, DT)
+    const sh = still()
+    const hit: Impact = { x: 0, y: 0, z: 0, seconds: 0, speed: 0 }
+    let on = 0, off = 0, onOutsideBand = 0
+    for (let i = 0; i < 4 * 156; i++) {
+      const a = zero(400 + 100 * Math.floor(i / 156), 1200 - 10 * (i % 156), -10)
+      const z = a.state.position.z
+      const st = createBombAim()
+      stepBombAim(st, a, sh, true, true)
+      const p = a.state.position, v = a.state.velocity
+      const start: BombState = { x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z }
+      expect(solveImpact(start, K2, () => sh.impactY, DT, hit)).toBe(true)
+      const miss = Math.hypot(sh.position.x - hit.x, sh.position.z - hit.z)
+      const lead = v.length() * BOMB_UPRIGHT_LEAD
+      const slant = Math.hypot(p.x - sh.position.x, p.y - sh.position.y, p.z - sh.position.z)
+      // 只解到「瞄準帶 + lead」：再遠的話放平之後也還進不了帶
+      const want = miss <= lead && slant <= BOMB_AIM_RANGE + lead
+      expect(st.upright, `z = ${z}，斜距 ${slant.toFixed(0)} m，落點離船 ${miss.toFixed(0)} m`).toBe(want)
+      if (want) on++
+      else off++
+      if (want && slant > BOMB_AIM_RANGE) {
+        onOutsideBand++
+        // 帶外只綁坡度，不接手瞄準、不放
+        expect(st.active).toBe(false)
+        expect(st.release).toBe(false)
+      }
+    }
+    expect(on).toBeGreaterThan(0)
+    expect(off).toBeGreaterThan(0)
+    expect(onOutsideBand).toBeGreaterThan(0)
+  })
+
+  /** 【回頭轉彎不綁】機頭背對目標時落點在自己背後的反方向，離目標很遠 */
+  it('背對目標時不保持正飛', () => {
+    setBombBallistics(K2, DT)
+    const a = zero(400, 0, 0)
+    a.state.velocity.multiplyScalar(-1)
+    const st = createBombAim()
+    stepBombAim(st, a, still(), true, true)
+    expect(st.upright).toBe(false)
+  })
+
+  /**
+   * 【窗與 `shouldRelease` 是同一個】兩份會漂開，而症狀是「投出去的那一顆與判定
+   * 用的那一條軌跡不是同一條」。戰鬥機在窗內還要等（`decideRelease`），所以真正
+   * 放手是窗的子集。
+   */
+  it('在不在窗內與 shouldRelease 一致，放手只發生在窗內', () => {
     setBombBallistics(K2, DT)
     const sh = still()
     // 【幾何都要落在瞄準帶裡】斜距介於拉起的 400 與接手的 1,000 之間 ——
@@ -831,13 +884,14 @@ describe('戰鬥機的落彈點瞄準', () => {
       const a = zero(y, z, g)
       const st = createBombAim()
       stepBombAim(st, a, sh, true, true)
-      expect(st.release).toBe(shouldRelease(a, sh, K2, DT))
+      expect(st.inWindow).toBe(shouldRelease(a, sh, K2, DT))
+      if (st.release) expect(st.inWindow).toBe(true)
     }
   })
 
   /**
    * 【瞄船身上的瞄點，不是船心】`aimPoint` 是艦體座標；放手的窗跟著它走。
-   * 先找一個瞄船心會放的位置，同一個位置瞄 400 m 外的一點就不該放。
+   * 先找一個瞄船心會在窗內的位置，同一個位置瞄 400 m 外的一點就不在窗內。
    */
   it('給了瞄點時，放手的窗以瞄點為中心', () => {
     setBombBallistics(K2, DT)
@@ -849,7 +903,7 @@ describe('戰鬥機的落彈點瞄準', () => {
           const a = zero(y, z, g)
           const st = createBombAim()
           stepBombAim(st, a, sh, true, true)
-          if (st.release) { found = a; break }
+          if (st.inWindow) { found = a; break }
         }
       }
       if (found !== null) break
@@ -857,7 +911,182 @@ describe('戰鬥機的落彈點瞄準', () => {
     expect(found).not.toBeNull()
     const st = createBombAim()
     stepBombAim(st, found!, sh, true, true, new Vector3(0, 18.3, 400))
+    expect(st.inWindow).toBe(false)
     expect(st.release).toBe(false)
+  })
+
+  /** 【太低不放】對地有高度下限：窗內也不放 */
+  it('低於高度下限時窗內也不放', () => {
+    setBombBallistics(K2, DT)
+    const sh = still()
+    let found: Aircraft | null = null
+    for (let z = 0; z >= -500 && found === null; z -= 5) {
+      const a = zero(400, z, -35)
+      const st = createBombAim()
+      stepBombAim(st, a, sh, true, true, null, BOMB_AIM_RANGE, 0, 0.5, 0)
+      if (st.release) found = a
+    }
+    expect(found).not.toBeNull()
+    const st = createBombAim()
+    stepBombAim(st, found!, sh, true, true, null, BOMB_AIM_RANGE, 0, 0.5, 401)
+    expect(st.inWindow).toBe(true)
+    expect(st.release).toBe(false)
+  })
+
+  /**
+   * 【安全層接管前一拍是最後機會】接管會取消投彈；140 m/s、俯衝 30° 時安全層在 80 m
+   * 的投彈下限之前就會接管，平飛不會
+   */
+  it('安全層快接管時算最後機會', () => {
+    expect(safetyTakesOver(zero(90, 0, -30), 90)).toBe(true)
+    expect(safetyTakesOver(zero(400, 0, -30), 400)).toBe(false)
+    expect(safetyTakesOver(zero(90, 0, 0), 90)).toBe(false)
+  })
+
+  /**
+   * 【接管前一拍真的會放】直線俯衝向艦心，落點一路接近、到不了抽到的深度 0；
+   * 最接近的一刻在貼海時，所以最後機會只能是安全層接管前那一拍
+   */
+  it('窗內等到安全層快接管時就放', () => {
+    setBombBallistics(K2, DT)
+    const sh = still()
+    const deck = deckHeightOf(SHIP_CLASSES.essex)
+    const tan = Math.tan((30 * Math.PI) / 180)
+    let checked = false
+    for (let k = 0; k < 40 && !checked; k++) {
+      const a = zero(deck + 300 + k * 0.5, -800 + (300 + k * 0.5) / tan, -30)
+      const st = createBombAim()
+      let releaseTick = -1
+      let safetyTick = -1
+      for (let i = 0; i < 60; i++) {
+        stepBombAim(st, a, sh, true, true, null, BOMB_AIM_RANGE, 0, 0, 0, 0, 0)
+        if (i === 0 && !(st.armed && st.scale === 0)) break
+        if (st.release && releaseTick < 0) releaseTick = i
+        // 沒給瞄點時高度量到船的位置（海面），與安全層的地板相同
+        if (safetyTick < 0 && safetyTakesOver(a, a.state.position.y - sh.position.y)) safetyTick = i
+        if (releaseTick >= 0 && safetyTick >= 0) break
+        a.state.position.addScaledVector(a.state.velocity, 0.1)
+      }
+      if (safetyTick < 0) continue
+      checked = true
+      expect(releaseTick).toBeGreaterThanOrEqual(0)
+      expect(releaseTick).toBeLessThanOrEqual(safetyTick)
+    }
+    expect(checked).toBe(true)
+  })
+
+  /** 【換目標就重來】前一拍量的是另一條船，兩拍的差不是落點速度 */
+  it('換目標時不沿用上一個目標的落點記憶', () => {
+    setBombBallistics(K2, DT)
+    const near = still()
+    // 比 `near` 近 200 m：兩拍的差當成落點速度的話，落點像是正在遠離目標
+    const other = createShip(1, SHIP_CLASSES.essex, 'red', 0, -600, 0, 0)
+    let checked = false
+    for (let z = 0; z >= -300 && !checked; z -= 5) {
+      const fresh = createBombAim()
+      stepBombAim(fresh, zero(400, z, -35), near, true, true, null, BOMB_AIM_RANGE, 0, 0)
+      // 落點此刻已在窗內深處、正朝目標接近，這一拍不放
+      if (!(fresh.armed && fresh.scale === 0 && !fresh.release && Math.abs(fresh.prevEz) < 150)) continue
+      const st = createBombAim()
+      stepBombAim(st, zero(400, z, -35), other, true, true, null, BOMB_AIM_RANGE, 0, 0)
+      if (!st.hasPrev) continue
+      stepBombAim(st, zero(400, z, -35), near, true, true, null, BOMB_AIM_RANGE, 0, 0)
+      expect(st.release).toBe(false)
+      checked = true
+    }
+    expect(checked).toBe(true)
+  })
+
+  /** 【最後一顆另看一個下限】第一顆夠高，整串投完時已經低於連投暫停的高度就不放 */
+  it('整串最後一顆低於連投下限時窗內也不放', () => {
+    setBombBallistics(K2, DT)
+    const sh = still()
+    let found: Aircraft | null = null
+    for (let z = 0; z >= -500 && found === null; z -= 5) {
+      const a = zero(400, z, -35)
+      const st = createBombAim()
+      stepBombAim(st, a, sh, true, true, null, BOMB_AIM_RANGE, 0, 0.5, 0, 0, 0)
+      if (st.release) found = a
+    }
+    expect(found).not.toBeNull()
+    // 一串 10 秒：最後一顆放手時早已掉到 60 m 之下
+    const st = createBombAim()
+    stepBombAim(st, found!, sh, true, true, null, BOMB_AIM_RANGE, 0, 0.5, 0, 10, 60)
+    expect(st.inWindow).toBe(true)
+    expect(st.release).toBe(false)
+    // 對照：同一個下限、只投一顆照放
+    const ok = createBombAim()
+    stepBombAim(ok, found!, sh, true, true, null, BOMB_AIM_RANGE, 0, 0.5, 0, 0, 60)
+    expect(ok.release).toBe(true)
+  })
+
+  /**
+   * 【一趟抽一次放手的深度】大約 `BOMB_EARLY_ODDS` 的趟在外窗（內窗之外）就放，
+   * 其餘等到內窗。同一個種子同一個結果 —— 模擬要逐位元重播。
+   */
+  it('放手深度：外窗的比例約 BOMB_EARLY_ODDS，同種子同結果', () => {
+    const inner = 0.3
+    let early = 0
+    const N = 4000
+    for (let s = 0; s < N; s++) {
+      const k = drawReleaseScale(s, inner)
+      expect(k).toBeGreaterThanOrEqual(0)
+      expect(k).toBeLessThanOrEqual(1)
+      expect(drawReleaseScale(s, inner)).toBe(k)
+      if (k > inner) early++
+    }
+    expect(early / N).toBeGreaterThan(BOMB_EARLY_ODDS - 0.03)
+    expect(early / N).toBeLessThan(BOMB_EARLY_ODDS + 0.03)
+  })
+
+  describe('decideRelease', () => {
+    const INNER = 0.3
+    /** 找一個抽到內窗深度的種子，讓「還沒到就不放」有空間可驗 */
+    const deepSeed = (): number => {
+      for (let s = 0; ; s++) if (drawReleaseScale(s, INNER) < INNER * 0.5) return s
+    }
+
+    it('窗外不放，而且解除這一趟', () => {
+      const st = createBombAim()
+      st.armed = true
+      expect(decideRelease(st, 1.2, 1.3, 1.1, false, INNER, 1)).toBe(false)
+      expect(st.armed).toBe(false)
+    })
+
+    it('進窗那一拍抽深度，同一趟之內不再抽', () => {
+      const st = createBombAim()
+      const seed = deepSeed()
+      decideRelease(st, 0.9, 0.95, 0.85, false, INNER, seed)
+      expect(st.armed).toBe(true)
+      expect(st.scale).toBe(drawReleaseScale(seed, INNER))
+      const kept = st.scale
+      decideRelease(st, 0.8, 0.85, 0.75, false, INNER, seed + 12345)
+      expect(st.scale).toBe(kept)
+    })
+
+    it('還在接近、沒到深度就等；到了就放', () => {
+      const st = createBombAim()
+      decideRelease(st, 0.9, 0.95, 0.85, false, INNER, deepSeed())
+      const k = st.scale
+      expect(decideRelease(st, k + 0.05, k + 0.1, k + 0.02, false, INNER, 0)).toBe(false)
+      expect(decideRelease(st, k - 0.01, k + 0.02, k - 0.03, false, INNER, 0)).toBe(true)
+    })
+
+    it('落點不再接近（最接近的一刻）就放，即使沒到深度', () => {
+      const st = createBombAim()
+      decideRelease(st, 0.9, 0.95, 0.85, false, INNER, deepSeed())
+      const k = st.scale
+      expect(decideRelease(st, k + 0.2, k + 0.2, k + 0.25, false, INNER, 0)).toBe(true)
+    })
+
+    it('最後機會：窗內就放，窗外不放', () => {
+      const st = createBombAim()
+      decideRelease(st, 0.9, 0.95, 0.85, false, INNER, deepSeed())
+      const k = st.scale
+      expect(decideRelease(st, k + 0.2, k + 0.25, k + 0.15, true, INNER, 0)).toBe(true)
+      const out = createBombAim()
+      expect(decideRelease(out, 1.5, 1.6, 1.4, true, INNER, 0)).toBe(false)
+    })
   })
 
   it('給了瞄點時，瞄準方向跟著瞄點變', () => {

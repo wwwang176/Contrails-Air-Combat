@@ -52,14 +52,14 @@ import {
 import { rallyCommand } from './rally'
 import { createShipAim, pickShipTarget, resetGroundStrafe } from './shipAttack'
 import {
-  BOMB_PROFILE, createBombAim, resetBombAim,
+  AI_RELEASE_FLOOR, BOMB_PROFILE, createBombAim, resetBombAim,
 } from './bombRun'
 import type { StrikeProfile } from './strikeRun'
 import { createStrikeState } from './strikeRun'
 import {
   createDiveBombState, type DivePhase,
 } from './diveBomb'
-import type { BombBay } from '../weapons/bomb'
+import { BOMB_BLAST_RADIUS, type BombBay } from '../weapons/bomb'
 import type { Ship, ShipClassId } from '../world/ships'
 import type { OrdnanceKind } from '../weapons/stores'
 import type { GroundTarget } from '../world/groundTargets'
@@ -96,11 +96,7 @@ import { clearStick, createCommand, type Command, type Controller } from '../con
 /** 意圖仲裁與包絡查詢的頻率，Hz。 */
 export const AI_DECISION_HZ = 10
 
-/**
- * AI 投彈的離地高度下限，m（`Command.releaseFloor`）：基準彈爆炸半徑 30 m 的兩倍。
- * 排好的連投在這之下暫停，不會把自己炸下來
- */
-export const AI_RELEASE_FLOOR = 60
+export { AI_RELEASE_FLOOR }
 
 const FWD = new Vector3(0, 0, -1)
 
@@ -228,6 +224,9 @@ export class AiController implements Controller {
    * 症狀是「AI 算的落點與飛出去的那一顆不一樣」而且畫面上只是投不準。
    */
   bombDrag = 0
+
+  /** 掛的那一顆炸彈的殺傷半徑，m。`wireBattleAi` 由掛載接上；沒接時用基準彈 */
+  bombBlastRadius = BOMB_BLAST_RADIUS
 
   /** 對艦攻擊的狀態機。與 `shipAim` 同一個性質。 */
   readonly strike = createStrikeState()

@@ -13,7 +13,7 @@ import { A6M5_BOMB_LOADOUT, KI84_BOMB_LOADOUT } from '../../src/weapons/stores'
 import { createShip, SHIP_CLASSES } from '../../src/world/ships'
 import { createShipGuns } from '../../src/world/shipGuns'
 import { createGroundTarget } from '../../src/world/groundTargets'
-import { withinBombUprightRange, BOMB_AIM_RANGE, GROUND_BOMB_AIM_RANGE } from '../../src/ai/bombRun'
+import { solveImpact, type BombState, type Impact } from '../../src/world/bomb'
 
 function setup(ground = false) {
   const world = new World()
@@ -35,7 +35,17 @@ function setup(ground = false) {
     ai.ships = [ship]
   }
   const update = () => ai.update(aircraft, 0.1, c.command)
-  return { ai, c, aircraft, update }
+  /** 把飛機挪到落點正好在目標上的位置（沿 −Z 平飛） */
+  const overTarget = () => {
+    const p = aircraft.state.position
+    const v = aircraft.state.velocity
+    const target = ground ? ai.groundTargets[0]! : ai.ships[0]!
+    const hit: Impact = { x: 0, y: 0, z: 0, seconds: 0, speed: 0 }
+    const start: BombState = { x: 0, y: p.y, z: 0, vx: v.x, vy: v.y, vz: v.z }
+    expect(solveImpact(start, world.bombDrag, () => target.impactY, 1 / 240, hit)).toBe(true)
+    p.z = target.position.z - hit.z
+  }
+  return { ai, c, aircraft, update, overTarget }
 }
 
 describe('掛炸彈戰鬥機離場', () => {
@@ -64,11 +74,11 @@ describe('掛炸彈戰鬥機離場', () => {
 
   for (const ground of [false, true]) {
     it(`${ground ? '對地' : '對艦'}只有接近投彈帶且有彈時限制坡度`, () => {
-      const { c, aircraft, update } = setup(ground)
+      const { c, aircraft, update, overTarget } = setup(ground)
       aircraft.state.position.z = 3000
       update()
       expect(c.command.upright).toBe(false)
-      aircraft.state.position.z = 600
+      overTarget()
       update()
       expect(c.command.upright).toBe(true)
       c.bombBay.load = 0
@@ -77,22 +87,6 @@ describe('掛炸彈戰鬥機離場', () => {
       expect(c.command.upright).toBe(false)
     })
   }
-
-  it('以目標斜距的 1.05 倍為界，艦體瞄點跟著船的方向轉換', () => {
-    const { aircraft } = setup()
-    const target = createShip(0, SHIP_CLASSES.essex, 'red', 0, 0, 0, 0)
-    for (const [range, limit] of [[BOMB_AIM_RANGE, 1050], [GROUND_BOMB_AIM_RANGE, 2100]]) {
-      aircraft.state.position.set(0, limit!, 0)
-      expect(withinBombUprightRange(aircraft, target, range)).toBe(true)
-      aircraft.state.position.y += 0.01
-      expect(withinBombUprightRange(aircraft, target, range)).toBe(false)
-    }
-    target.orientation.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2)
-    const point = new Vector3(0, 0, 100)
-    aircraft.state.position.set(1100, 0, 0)
-    expect(withinBombUprightRange(aircraft, target)).toBe(false)
-    expect(withinBombUprightRange(aircraft, target, BOMB_AIM_RANGE, point)).toBe(true)
-  })
 
   it('半距離仍不得小於迴轉直徑；純機槍保持原距離', () => {
     const { aircraft } = setup()

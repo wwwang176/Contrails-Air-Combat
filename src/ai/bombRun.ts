@@ -1,14 +1,17 @@
 import { Vector3 } from 'three'
 import { makeScratch } from '../core/pool'
+import { hash1 } from '../core/hash'
 import { DEG, G0 } from '../core/math'
 import { solveImpact, type BombState, type Impact } from '../world/bomb'
 import {
-  bestSustainedTurnRadiusCached, bestSustainedTurnRateCached, bestSustainedTurnSpeedCached, maxRollRate,
+  bestSustainedTurnRadiusCached, bestSustainedTurnRateCached, bestSustainedTurnSpeedCached,
+  maxLoadFactorAero, maxRollRate,
 } from '../analysis/envelope'
 import type { Aircraft } from '../aircraft/Aircraft'
 import { EGRESS_TURNS, type StrikeProfile } from './strikeRun'
 import { deckHeightOf } from '../world/ships'
 import { SHIP_BREAK_RANGE } from './shipAttack'
+import { DEFAULT_SAFETY, flightPathRate, recoveryAltitude, recoveryClearance } from './safety'
 import type { Box } from '../world/hit'
 import type { StrikeTarget } from '../world/strikeTarget'
 
@@ -174,19 +177,115 @@ function sweptInsideWindow(
 const DECIDE_SECONDS = 0.1
 
 /**
- * 落點在這一個決策拍之內，會不會掃進目標 `radius` 公尺之內。
- *
- * 【掃過整個決策拍】落點跟著飛機走，兩拍之間移動二十公尺上下；只看當下那一點
- * 的話，比二十公尺窄的圓會被整個跳過去。
+ * AI 投彈的離地高度下限，m（`Command.releaseFloor`）：基準彈爆炸半徑 30 m 的兩倍。
+ * 排好的連投在這之下暫停，不會把自己炸下來
  */
-function sweptWithinRadius(
-  hx: number, hz: number, ax: number, az: number, vx: number, vz: number, radius: number,
-): boolean {
-  for (let k = 0; k <= 5; k++) {
-    const t = (k * DECIDE_SECONDS) / 5
-    if (Math.hypot(hx + vx * t - ax, hz + vz * t - az) < radius) return true
+export const AI_RELEASE_FLOOR = 60
+
+/**
+ * 落點在窗裡有多深：0 = 正中，1 = 窗緣，> 1 = 窗外。窗縮成 k 倍之後落點在不在
+ * 裡面，就是深度 ≤ k。
+ *
+ * 窗是 `insideWindow` 那一個（艦體盒乘 `RELEASE_HULLS` / `RELEASE_ACROSS_HULLS`），
+ * `nearEnough > 0` 時再聯集一個圓，取兩者較深的那一個。
+ *
+ * @param ex/ez 目標 − 落點，世界座標
+ */
+function windowDepth(target: StrikeTarget, ex: number, ez: number, nearEnough: number): number {
+  let depth = Infinity
+  const hull = target.hull[0]
+  if (hull !== undefined && hull.half.x > 0 && hull.half.z > 0) {
+    const dir = S.v[2]!.set(0, 0, -1).applyQuaternion(target.orientation)
+    const along = ex * dir.x + ez * dir.z
+    const across = ex * dir.z - ez * dir.x
+    depth = Math.max(
+      Math.abs(along) / (hull.half.z * RELEASE_HULLS),
+      Math.abs(across) / (hull.half.x * RELEASE_ACROSS_HULLS),
+    )
   }
-  return false
+  if (nearEnough > 0) depth = Math.min(depth, Math.hypot(ex, ez) / nearEnough)
+  return depth
+}
+
+/**
+ * 安全層再過一個決策拍會不會接管拉起。**接管會取消投彈**（`applySafety`），所以在窗內
+ * 等的這一趟，接管前一拍就是最後機會。
+ *
+ * 與 `applySafety` 同一條判準：航跡角照它的 `lookahead` 外推、取較陡的那個，代進
+ * `recoveryAltitude × factor + clearance`；高度外推兩拍，與 `mustGo` 的「看兩拍」同一個理由。
+ *
+ * 【量的是離目標的高度】安全層量的是離腳下地板（海面、地形感知）的高度，`rolloutNeeded`
+ * 也不在這裡。地板高過目標、或正在滾轉改出時這裡會晚判，那一趟照舊白飛。
+ */
+export function safetyTakesOver(self: Aircraft, height: number): boolean {
+  const v = self.state.velocity
+  if (!(v.y < 0)) return false
+  const tas = Math.hypot(v.x, v.y, v.z)
+  const gamma = Math.asin(Math.max(-1, v.y / tas))
+  const predicted = Math.max(-Math.PI / 2, gamma + flightPathRate(self) * DEFAULT_SAFETY.lookahead)
+  const nMax = Math.min(
+    maxLoadFactorAero(self.spec, self.state.position.y, tas), self.spec.limits.gPositive,
+  )
+  const needed = recoveryAltitude(tas, Math.min(gamma, predicted), nMax) * DEFAULT_SAFETY.factor
+    + recoveryClearance(self.spec)
+  return height + v.y * 2 * DECIDE_SECONDS <= needed
+}
+
+/**
+ * 掛彈戰鬥機在外窗（窗緣到內窗之間）就放的趟數比例：其餘的趟等到內窗（`drawReleaseScale`）。
+ *
+ * 【為什麼不是一進窗就放】落點是從窗緣往目標推進的，一進窗就放等於每一顆都落在窗緣：
+ * 對地固定短 60 多公尺、從艦艏艦艉進場整串落在船外。**起始值，由試飛裁定。**
+ */
+export const BOMB_EARLY_ODDS = 0.5
+
+/** 對艦的內窗：窗縮成這個倍數時整個落在艦體盒裡（橫向的倍率是 2） */
+export const SHIP_INNER_SCALE = 1 / RELEASE_ACROSS_HULLS
+
+/**
+ * 這一趟放手的深度（`windowDepth`），[0, 1]。`BOMB_EARLY_ODDS` 的機率落在
+ * (`innerScale`, 1]（外窗就放），其餘落在 [0, `innerScale`]（內窗）。
+ *
+ * 【一趟抽一次，不是每拍擲骰】每拍的機率會隨決策頻率改變累積結果；抽一個深度的話，
+ * 旋鈕就是落點分布本身。抽到的深度太深、落點到不了的，由 `decideRelease` 的
+ * 「最接近的一刻」接住。
+ *
+ * @param seed 整數種子。**不用 `Math.random`** —— 模擬要逐位元重播
+ */
+export function drawReleaseScale(seed: number, innerScale: number): number {
+  const h = hash1(seed | 0)
+  const u = hash1(h) / 4294967296
+  return h / 4294967296 < BOMB_EARLY_ODDS
+    ? innerScale + (1 - innerScale) * u
+    : innerScale * u
+}
+
+/**
+ * 這一拍放不放。進窗那一拍抽這一趟的深度，之後：
+ *
+ * 1. 落點這一拍會掃到那個深度 → 放
+ * 2. 落點不再接近（下一拍不比現在深） → 放：已經是這一趟最接近的一刻
+ * 3. `mustGo`（快進拉起距離、快低於高度下限、安全層快接管） → 放：不放這一趟就白飛
+ *
+ * 出窗就解除這一趟，下一次進窗重抽。
+ *
+ * @param depthSwept 這一拍之內掃過的最淺深度（含此刻）
+ * @param depthNow   此刻的深度
+ * @param depthNext  下一個決策拍的深度
+ */
+export function decideRelease(
+  state: BombAimState, depthSwept: number, depthNow: number, depthNext: number,
+  mustGo: boolean, innerScale: number, seed: number,
+): boolean {
+  if (!(depthSwept <= 1)) {
+    state.armed = false
+    return false
+  }
+  if (!state.armed) {
+    state.armed = true
+    state.scale = drawReleaseScale(seed, innerScale)
+  }
+  return depthSwept <= state.scale || depthNext >= depthNow || mustGo
 }
 
 const S = /* @__PURE__ */ makeScratch(3)
@@ -449,20 +548,14 @@ export const BOMB_AIM_RANGE = 1000
  */
 export const GROUND_BOMB_AIM_RANGE = 2000
 
-/** 投彈瞄準帶外預留 5% 的改平距離，其餘進場不限制翻轉。 */
-const BOMB_UPRIGHT_RANGE_SCALE = 1.05
-
-/** 與投彈瞄準使用同一個目標點及斜距；只判斷距離，掛載與離場由呼叫端處理。 */
-export function withinBombUprightRange(
-  self: Aircraft, target: StrikeTarget, range = BOMB_AIM_RANGE,
-  aimPoint: Vector3 | null = null,
-): boolean {
-  const at = aimPoint === null
-    ? AIM_OFFSET.copy(target.position)
-    : AIM_OFFSET.copy(aimPoint).applyQuaternion(target.orientation).add(target.position)
-  const limit = range * BOMB_UPRIGHT_RANGE_SCALE
-  return self.state.position.distanceToSquared(at) <= limit * limit
-}
+/**
+ * 落點離目標在「真空速 × 這麼多秒」之內就保持正飛（`Command.upright`），s。
+ *
+ * 看的是落點不是距離：放彈點隨高度、速度、俯衝角從幾百公尺跑到兩公里多，固定
+ * 距離不是太早綁住（回頭的轉彎被限在 80° 坡度、只能推頭）就是太晚放平。機頭
+ * 沒對準時落點離目標很遠，所以轉向不受限。**起始值，由試飛裁定。**
+ */
+export const BOMB_UPRIGHT_LEAD = 1
 
 /**
  * 落彈點瞄準的狀態。**由 `AiController` 持有**，與 `StrikeState` 同一個性質。
@@ -474,16 +567,44 @@ export interface BombAimState {
   release: boolean
   /** 這一拍有沒有接手瞄準點 */
   active: boolean
+  /** 落點這一拍在不在窗內（`shouldRelease` 那一個窗）。`release` 是它的子集 */
+  inWindow: boolean
+  /** 這一趟已經抽過放手深度（`decideRelease`） */
+  armed: boolean
+  /** 這一趟的放手深度。`armed` 為 false 時沒有意義 */
+  scale: number
+  /** 上一個決策拍的「目標 − 落點」，估落點的移動速度用。`hasPrev` 為 false 時沒有意義 */
+  hasPrev: boolean
+  prevEx: number
+  prevEz: number
+  /**
+   * 上面那些記憶屬於哪一個目標、哪一個瞄點。換了的話兩拍的「目標 − 落點」差的是
+   * 兩個目標的距離，當成落點速度會掃過整個窗、當場放掉
+   */
+  prevTarget: StrikeTarget | null
+  prevAimPoint: Vector3 | null
+  /** 要不要保持正飛（`BOMB_UPRIGHT_LEAD`）。呼叫端寫進 `Command.upright` */
+  upright: boolean
 }
 
 export function createBombAim(): BombAimState {
-  return { aim: new Vector3(), release: false, active: false }
+  return {
+    aim: new Vector3(), release: false, active: false, inWindow: false,
+    armed: false, scale: 0, hasPrev: false, prevEx: 0, prevEz: 0, prevTarget: null, prevAimPoint: null,
+    upright: false,
+  }
 }
 
 export function resetBombAim(s: BombAimState): void {
   s.aim.set(0, 0, 0)
   s.release = false
   s.active = false
+  s.inWindow = false
+  s.armed = false
+  s.hasPrev = false
+  s.prevTarget = null
+  s.prevAimPoint = null
+  s.upright = false
 }
 
 /** 修正量的角度上限，rad。 */
@@ -508,19 +629,34 @@ const AIM_CLAMP = 30 * DEG
  * @param loaded 艙裡還有東西嗎。空了就把瞄準點交還給機槍
  * @param decide 這一步是不是決策拍。**解算只在決策拍跑**（一次 170 µs）
  * @param range 斜距多近才接手，m。對船 `BOMB_AIM_RANGE`、對地 `GROUND_BOMB_AIM_RANGE`
- * @param nearEnough 落點離目標這麼近也放，m；0 = 只看艦體的窗。**對地用** ——
+ * @param nearEnough 落點離目標這麼近也算在窗內，m；0 = 只看艦體的窗。**對地用** ——
  *   車只有幾公尺寬，照車身算的窗 AI 幾乎瞄不進去，而爆風有三十公尺
+ * @param innerScale 內窗是窗的幾倍（`drawReleaseScale`）
+ * @param minHeight 第一顆放手時離目標至少要這麼高，m。快要低於它時算最後機會
+ * @param salvoSeconds 這一串從第一顆到最後一顆要幾秒
+ * @param salvoFloor 最後一顆放手時離目標至少要這麼高，m（`AI_RELEASE_FLOOR`）
  *
  * 熱路徑：不配置。不修改 `self`，也不修改 `ship`。
  */
 export function stepBombAim(
   state: BombAimState, self: Aircraft, ship: StrikeTarget,
   loaded: boolean, decide: boolean, aimPoint: Vector3 | null = null,
-  range = BOMB_AIM_RANGE, nearEnough = 0,
+  range = BOMB_AIM_RANGE, nearEnough = 0, innerScale = SHIP_INNER_SCALE, minHeight = 0,
+  salvoSeconds = 0, salvoFloor = 0,
 ): void {
   if (!decide) return
   state.active = false
   state.release = false
+  state.inWindow = false
+  state.upright = false
+  // 【這一趟的記憶只活過同一個目標、連續解得出來的拍】任何一個早退都等於這一趟斷了
+  const same = state.prevTarget === ship && state.prevAimPoint === aimPoint
+  const hadPrev = state.hasPrev && same
+  const wasArmed = state.armed && same
+  state.hasPrev = false
+  state.armed = false
+  state.prevTarget = ship
+  state.prevAimPoint = aimPoint
   if (!loaded) return
 
   // 【瞄船身上的那一點】`aimPoint` 是艦體座標（`ShipClass.aimPoints`），轉進
@@ -533,11 +669,13 @@ export function stepBombAim(
   const dy = ship.position.y + off.y - p.y
   const dz = ship.position.z + off.z - p.z
   const slant = Math.hypot(dx, dy, dz)
-  // 【上限與下限】太遠不接手；進到拉起距離就交還 —— 脫離要背離船並爬升，
-  // 這一層若還在寫瞄準點，飛機會被拉回船上撞上去
-  if (slant > range || slant < SHIP_BREAK_RANGE || slant < MIN_ERROR) return
-
   const v = self.state.velocity
+  const lead = Math.hypot(v.x, v.y, v.z) * BOMB_UPRIGHT_LEAD
+  // 【上限與下限】進到拉起距離就交還 —— 脫離要背離船並爬升，這一層若還在寫
+  // 瞄準點，飛機會被拉回船上撞上去。上限多解 `lead` 那一段：放彈只在 `range`
+  // 之內，而機翼要在放彈前 `BOMB_UPRIGHT_LEAD` 秒就放平
+  if (slant > range + lead || slant < SHIP_BREAK_RANGE || slant < MIN_ERROR) return
+
   START.x = p.x; START.y = p.y; START.z = p.z
   START.vx = v.x; START.vy = v.y; START.vz = v.z
   deckY = aimPoint === null ? ship.impactY : ship.position.y + off.y
@@ -548,9 +686,48 @@ export function stepBombAim(
   at.z += off.z
   const ex = at.x - HIT.x
   const ez = at.z - HIT.z
-  state.release = sweptInsideWindow(ship, HIT.x, HIT.z, at.x, at.z, v.x, v.z)
-    || (nearEnough > 0 && sweptWithinRadius(HIT.x, HIT.z, at.x, at.z, v.x, v.z, nearEnough))
+  state.upright = Math.hypot(ex, ez) <= lead
+  // 【落點的移動速度用前後兩拍量】俯衝時前拋一路縮短，落點每秒只前進三、四十公尺，
+  // 遠慢於飛機。第一拍沒有前一拍，退回「落點跟著飛機走」（與 `shouldRelease` 同一個假設）
+  let wx = -v.x
+  let wz = -v.z
+  if (hadPrev) {
+    wx = (ex - state.prevEx) / DECIDE_SECONDS
+    wz = (ez - state.prevEz) / DECIDE_SECONDS
+  }
+  state.hasPrev = true
+  state.prevEx = ex
+  state.prevEz = ez
+  // 瞄準帶外只綁坡度：不接手瞄準點、不放。前一拍的落點照記，進帶第一拍就有落點速度
+  if (slant > range) return
+  state.armed = wasArmed
 
+  // 掃過這一拍：取樣點與 `sweptInsideWindow` 相同
+  const depthNow = windowDepth(ship, ex, ez, nearEnough)
+  let depthSwept = depthNow
+  for (let k = 1; k <= 2; k++) {
+    const t = (k * RELEASE_SWEEP_SECONDS) / 3
+    depthSwept = Math.min(depthSwept, windowDepth(ship, ex + wx * t, ez + wz * t, nearEnough))
+  }
+  const depthNext = windowDepth(ship, ex + wx * DECIDE_SECONDS, ez + wz * DECIDE_SECONDS, nearEnough)
+  state.inWindow = depthSwept <= 1
+
+  // 【最後一顆另看一個下限】連投每顆隔 `salvoSeconds` 的一部分，俯衝中最後一顆放手時
+  // 已經低了一截；低於 `World` 暫停連投的高度（`salvoFloor`）的話，那一顆卡在艙裡、拉起
+  // 之後才拋出去。多算一拍是命令到 `World` 之間的延遲
+  const height = -dy
+  const lastHeight = height + Math.min(0, v.y) * (salvoSeconds + DECIDE_SECONDS)
+  // 【看兩拍】俯衝還在變陡，下一拍真正掉的比 `v.y × 一拍` 多；剛好卡在邊上的話，這一拍
+  // 判「還來得及」、下一拍已經低於下限，整趟白飛。多看一拍，最多早一拍放
+  const drop = v.y * 2 * DECIDE_SECONDS
+  const mustGo = height + drop < minHeight || lastHeight + drop < salvoFloor
+    || Math.hypot(dx - v.x * DECIDE_SECONDS, dy - v.y * DECIDE_SECONDS, dz - v.z * DECIDE_SECONDS)
+      < SHIP_BREAK_RANGE
+    || safetyTakesOver(self, height)
+  // 種子：位置取整公尺（`torpedoAimAlong` 同一個手法）
+  const seed = Math.imul(Math.round(p.x) ^ Math.imul(Math.round(p.z), 0x9e3779b1), 0x85ebca6b)
+  state.release = decideRelease(state, depthSwept, depthNow, depthNext, mustGo, innerScale, seed)
+    && height >= minHeight && lastHeight >= salvoFloor
   const throwRange = Math.hypot(HIT.x - p.x, HIT.z - p.z)
   const aim = state.aim.set(dx / slant, dy / slant, dz / slant)
   if (throwRange > MIN_ERROR) {
