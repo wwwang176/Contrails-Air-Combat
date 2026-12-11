@@ -128,6 +128,19 @@ describe('跳彈接進命中判定', () => {
     expect(slots.filter(i => p.owner[i] !== -1).length).toBe(alive)
   })
 
+  it('落在凹折線上的跳彈不會被推到隔壁斜面的地下', () => {
+    // V 形谷：h = 10 + 1.9|x|，折線在 x = 0。順著折線往前擦過去，撞在折線左邊一點點
+    const f = createHeightField(3, 40)
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) f.data[r * 3 + c] = 10 + 1.9 * Math.abs((c - 1) * 40)
+    const w = new World()
+    w.land = { field: f, ceiling: 86, landAbove: 0 }
+    const i = w.projectiles.spawn(-0.001, 10.0219, 0, 0, -10, SPEED, DAMAGE, 0, 0, 3, 12.7)
+    w.step(DT)
+    const p = w.projectiles
+    expect(p.bounced[i]).toBe(1)
+    expect(p.y[i]).toBeGreaterThan(f.sample(p.x[i]!, p.z[i]!))
+  })
+
   it('擦過海面：水柱照舊、大多彈到水面上方', () => {
     const w = new World()
     w.land = openSea()

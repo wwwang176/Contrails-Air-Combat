@@ -69,18 +69,22 @@ function ricochetSeed(i: number, x: number, z: number): number {
 /**
  * 試著讓第 i 發在 (hx, hy, hz) 彈開；法線是真正的表面法線（世界座標、朝外）。
  *
+ * @param liftUp 往正上方推離表面，而不是沿法線。**地形要用它** —— 沿斜面的法線推會連水平位置
+ *               一起移，落在凹折線旁邊時會被推到隔壁那一面的地下，下一步又撞地。正上方推不動
+ *               水平位置，推完一定在這一點的地表之上
  * @returns true = 彈開了（子彈已移到表面外、繼續飛）；false = 呼叫端照舊回收
  */
 function tryBounce(
   p: Projectiles, i: number, hx: number, hy: number, hz: number,
-  nx: number, ny: number, nz: number, surface: RicochetSurface,
+  nx: number, ny: number, nz: number, surface: RicochetSurface, liftUp = false,
 ): boolean {
   if (p.bounced[i] !== 0) return false
   if (!ricochet(p.vx[i]!, p.vy[i]!, p.vz[i]!, nx, ny, nz, surface, ricochetSeed(i, hx, hz), BOUNCE_V)) {
     return false
   }
+  const lx = liftUp ? 0 : nx, ly = liftUp ? 1 : ny, lz = liftUp ? 0 : nz
   p.bounce(
-    i, hx + nx * RICOCHET_LIFT, hy + ny * RICOCHET_LIFT, hz + nz * RICOCHET_LIFT,
+    i, hx + lx * RICOCHET_LIFT, hy + ly * RICOCHET_LIFT, hz + lz * RICOCHET_LIFT,
     BOUNCE_V.x, BOUNCE_V.y, BOUNCE_V.z, RICOCHET_DAMAGE_SCALE,
   )
   return true
@@ -458,7 +462,7 @@ export class ProjectileHits {
           pushImpact(world.terrainHitEvents, hx, hy, hz, LAND_N.nx, LAND_N.ny, LAND_N.nz, shooterIndex)
           // 位置與土柱一致
           pushImpact(world.materialHits, hx, hy, hz, MATERIAL.ground, 0, 0, shooterIndex)
-          if (tryBounce(p, i, hx, hy, hz, LAND_N.nx, LAND_N.ny, LAND_N.nz, RICOCHET_GROUND)) continue
+          if (tryBounce(p, i, hx, hy, hz, LAND_N.nx, LAND_N.ny, LAND_N.nz, RICOCHET_GROUND, true)) continue
           p.kill(i)
           continue
         }
