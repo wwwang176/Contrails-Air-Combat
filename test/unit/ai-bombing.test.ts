@@ -944,10 +944,11 @@ describe('戰鬥機的落彈點瞄準', () => {
   })
 
   /**
-   * 【接管前一拍真的會放】直線俯衝向艦心，落點一路接近、到不了抽到的深度 0；
-   * 最接近的一刻在貼海時，所以最後機會只能是安全層接管前那一拍
+   * 【落點還沒到目標時，安全層快接管不算最後機會】直線俯衝向艦心，落點一路接近、到不了
+   * 抽到的深度 0。拉起會把落點往前推、掃過目標，那一刻由放手判斷接住（掛彈戰鬥機拉起中
+   * 照樣判斷），所以不在窗緣先放
    */
-  it('窗內等到安全層快接管時就放', () => {
+  it('落點還沒到目標時，安全層快接管也不在窗緣先放', () => {
     setBombBallistics(K2, DT)
     const sh = still()
     const deck = deckHeightOf(SHIP_CLASSES.essex)
@@ -964,13 +965,13 @@ describe('戰鬥機的落彈點瞄準', () => {
         if (st.release && releaseTick < 0) releaseTick = i
         // 沒給瞄點時高度量到船的位置（海面），與安全層的地板相同
         if (safetyTick < 0 && safetyTakesOver(a, a.state.position.y - sh.position.y)) safetyTick = i
-        if (releaseTick >= 0 && safetyTick >= 0) break
+        if (safetyTick >= 0 && i >= safetyTick + 2) break
         a.state.position.addScaledVector(a.state.velocity, 0.1)
       }
       if (safetyTick < 0) continue
       checked = true
-      expect(releaseTick).toBeGreaterThanOrEqual(0)
-      expect(releaseTick).toBeLessThanOrEqual(safetyTick)
+      expect(st.inWindow).toBe(true)
+      expect(releaseTick).toBe(-1)
     }
     expect(checked).toBe(true)
   })

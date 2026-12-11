@@ -26,7 +26,7 @@ function fakeTouch() {
 function setup() {
   const world = new World()
   const playerController = { update() {}, coolWhileAway: vi.fn() }
-  const playerAi = { update() {} }
+  const playerAi = { update() {}, resumeFromManual: vi.fn() }
   const player = world.add(new Aircraft(P51D), playerController, 'blue', new Vector3())
   const input = createInputState()
   const deps = {
@@ -55,6 +55,8 @@ describe('玩家操控的切換', () => {
     input.aimDeltaY = -0.1
     expect(step()).toBe(false)
     expect(player.controller).toBe(deps.playerAi)
+    // 手飛期間代飛控制器沒跑，它記著的投彈判斷過期了
+    expect(deps.playerAi.resumeFromManual).toHaveBeenCalledTimes(1)
     expect(input.playerAi).toBe(true)
     expect(input.firing).toBe(false)
     expect(deps.godInput).toEqual({ lookX: 0.25, lookY: -0.1 })

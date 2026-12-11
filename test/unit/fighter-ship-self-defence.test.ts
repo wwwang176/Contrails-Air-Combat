@@ -58,7 +58,11 @@ describe('掛炸彈戰鬥機攻艦自衛', () => {
     expect(c.command.upright).toBe(true)
   })
 
-  it('直接威脅蓋過集火目標並清掉投彈解；威脅解除後重新進場', () => {
+  /**
+   * 【投彈判斷不跟著攻擊流程走】自衛時瞄準交還空戰，但落點壓在鎖定的船上照樣放
+   * （`judgeLockedBomb`）。這裡 200 m 平飛，落點在前方約 700 m，落在艦體上
+   */
+  it('直接威脅蓋過集火目標、瞄準交還空戰；落點在船上照樣放；威脅解除後重新進場', () => {
     const { ai, c, attacker, enemy, update, threaten } = setup()
     update()
     expect(ai.bombAim.active).toBe(true)
@@ -67,8 +71,7 @@ describe('掛炸彈戰鬥機攻艦自衛', () => {
     expect(ai.target).toBe(attacker)
     expect(ai.board!.assignments[ai.selfIndex]).toBe(enemy.index)
     expect(ai.bombAim.active).toBe(false)
-    expect(ai.bombAim.release).toBe(false)
-    expect(c.command.bombing).toBe(false)
+    expect(c.command.bombing).toBe(true)
     expect(c.command.upright).toBe(false)
     // 敵機仍活著，只是移到側方，確保恢復攻艦不必等待敵機死亡。
     attacker.state.position.set(700, 200, 600)
@@ -76,7 +79,6 @@ describe('掛炸彈戰鬥機攻艦自衛', () => {
     update(1 / 240)
     expect(ai.groundStrafePhase).toBe('approach')
     expect(ai.bombAim.active).toBe(false)
-    expect(c.command.bombing).toBe(false)
     update()
     expect(ai.shipAim.ship).toBe(0)
     expect(ai.bombAim.active).toBe(true)

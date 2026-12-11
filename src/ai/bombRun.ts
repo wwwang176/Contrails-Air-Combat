@@ -177,6 +177,16 @@ function sweptInsideWindow(
 const DECIDE_SECONDS = 0.1
 
 /**
+ * 落點越過目標多遠才算錯過（`BombAimState.missed`），前拋距離的倍數。0 = 一越過就算；
+ * 1 = 飛到目標頭上。對地讀 `missed` 決定帶著彈離場
+ */
+export const MISS_OVERSHOOT = 0.5
+
+/** 掃過這一拍的兩個取樣時刻，s（與 `sweptInsideWindow` 相同；第一個是此刻） */
+const SWEEP_T1 = RELEASE_SWEEP_SECONDS / 3
+const SWEEP_T2 = (2 * RELEASE_SWEEP_SECONDS) / 3
+
+/**
  * AI 投彈的離地高度下限，m（`Command.releaseFloor`）：基準彈爆炸半徑 30 m 的兩倍。
  * 排好的連投在這之下暫停，不會把自己炸下來
  */
@@ -589,13 +599,43 @@ export interface BombAimState {
   released: boolean
   /** 這一拍落點越過了目標，而這一趟一顆都沒放：錯過了。呼叫端據此離場 */
   missed: boolean
+  /**
+   * 這個決策拍 `stepBombAim` 跑過了。控制器在決策拍開頭清掉；攻擊流程沒跑的話，`emit`
+   * 對鎖定目標補跑一次沒有瞄準律的判斷（`judgeLockedBomb`）。一拍只解算一次
+   */
+  fresh: boolean
+  /**
+   * 排定的放手還要等幾秒；−1 = 沒有排定。`stepBombReleaseWait` 每步倒數，到了把
+   * `release` 設成 true。下一個決策拍重算
+   */
+  releaseWait: number
 }
 
 export function createBombAim(): BombAimState {
   return {
     aim: new Vector3(), release: false, active: false, inWindow: false,
     armed: false, scale: 0, hasPrev: false, prevEx: 0, prevEz: 0, prevTarget: null, prevAimPoint: null,
-    upright: false, released: false, missed: false,
+    upright: false, released: false, missed: false, fresh: false, releaseWait: -1,
+  }
+}
+
+/**
+ * 每個物理步呼叫一次：排定的放手時刻到了就把 `release` 設成 true（`stepBombAim` 的
+ * 「排定放手時刻」）。
+ *
+ * 熱路徑：不配置。
+ */
+export function stepBombReleaseWait(s: BombAimState, dt: number): void {
+  if (s.releaseWait < 0) return
+  // 【排程跟著目標】倒數跨物理步，期間目標可能被別人打掉；不取消的話會對著空地放
+  if (s.prevTarget === null || !s.prevTarget.alive) {
+    s.releaseWait = -1
+    return
+  }
+  s.releaseWait -= dt
+  if (s.releaseWait <= 0) {
+    s.releaseWait = -1
+    s.release = true
   }
 }
 
@@ -611,6 +651,8 @@ export function resetBombAim(s: BombAimState): void {
   s.upright = false
   s.released = false
   s.missed = false
+  s.fresh = false
+  s.releaseWait = -1
 }
 
 /** 修正量的角度上限，rad。 */
@@ -646,6 +688,10 @@ const HOLD_CLIMB = 6 * DEG
  * @param salvoFloor 最後一顆放手時離目標至少要這麼高，m（`AI_RELEASE_FLOOR`）
  * @param holdHeight 落點還沒到目標時不低於這個高度，m；0 = 不守。**對地用** —— 瞄準律
  *   沿視線滑向目標，落點要貼到地面附近才碰得到車，那時已經低於 `minHeight`、整趟放不出來
+ * @param steered 攻擊流程在帶著瞄準律。false = 只判斷放不放（不寫瞄準、不抽外窗），
+ *   掃過的落點要打得到目標本身才放
+ * @param strictRadius `steered` 為 false 時：> 0 = 落點離目標中心這麼近（對地：殺傷半徑），
+ *   m；0 = 落點在艦體盒內（對艦）
  *
  * 熱路徑：不配置。不修改 `self`，也不修改 `ship`。
  */
@@ -653,11 +699,13 @@ export function stepBombAim(
   state: BombAimState, self: Aircraft, ship: StrikeTarget,
   loaded: boolean, decide: boolean, aimPoint: Vector3 | null = null,
   range = BOMB_AIM_RANGE, nearEnough = 0, innerScale = SHIP_INNER_SCALE, minHeight = 0,
-  salvoSeconds = 0, salvoFloor = 0, holdHeight = 0,
+  salvoSeconds = 0, salvoFloor = 0, holdHeight = 0, steered = true, strictRadius = 0,
 ): void {
   if (!decide) return
+  state.fresh = true
   state.active = false
   state.release = false
+  state.releaseWait = -1
   state.inWindow = false
   state.upright = false
   state.missed = false
@@ -706,7 +754,11 @@ export function stepBombAim(
   const hx = hv > MIN_ERROR ? v.x / hv : 0
   const hz = hv > MIN_ERROR ? v.z / hv : 0
   const along = ex * hx + ez * hz
-  const crossed = hadPrev && state.prevEx * hx + state.prevEz * hz > 0 && along <= 0
+  // 【錯過＝落點越過目標一段】門檻是前拋距離的 `MISS_OVERSHOOT` 倍：一越過就算的話，
+  // 擦邊而過的一趟馬上離場；飛到目標頭上（越過一整段前拋）又拖太久
+  const throwRange = Math.hypot(HIT.x - p.x, HIT.z - p.z)
+  const overshoot = -throwRange * MISS_OVERSHOOT
+  const crossed = hadPrev && state.prevEx * hx + state.prevEz * hz > overshoot && along <= overshoot
   // 【落點的移動速度用前後兩拍量】俯衝時前拋一路縮短，落點每秒只前進三、四十公尺，
   // 遠慢於飛機。第一拍沒有前一拍，退回「落點跟著飛機走」（與 `shouldRelease` 同一個假設）
   let wx = -v.x
@@ -724,11 +776,9 @@ export function stepBombAim(
 
   // 掃過這一拍：取樣點與 `sweptInsideWindow` 相同
   const depthNow = windowDepth(ship, ex, ez, nearEnough)
-  let depthSwept = depthNow
-  for (let k = 1; k <= 2; k++) {
-    const t = (k * RELEASE_SWEEP_SECONDS) / 3
-    depthSwept = Math.min(depthSwept, windowDepth(ship, ex + wx * t, ez + wz * t, nearEnough))
-  }
+  const depth1 = windowDepth(ship, ex + wx * SWEEP_T1, ez + wz * SWEEP_T1, nearEnough)
+  const depth2 = windowDepth(ship, ex + wx * SWEEP_T2, ez + wz * SWEEP_T2, nearEnough)
+  const depthSwept = Math.min(depthNow, depth1, depth2)
   const depthNext = windowDepth(ship, ex + wx * DECIDE_SECONDS, ez + wz * DECIDE_SECONDS, nearEnough)
   state.inWindow = depthSwept <= 1
 
@@ -743,14 +793,40 @@ export function stepBombAim(
   const mustGo = height + drop < minHeight || lastHeight + drop < salvoFloor
     || Math.hypot(dx - v.x * DECIDE_SECONDS, dy - v.y * DECIDE_SECONDS, dz - v.z * DECIDE_SECONDS)
       < SHIP_BREAK_RANGE
-    || safetyTakesOver(self, height)
+    // 【防墜快接管只在落點已經越過目標時算最後機會】落點還沒到目標的話，拉起會把落點
+    // 往前推、掃過目標 —— 那一刻由放手判斷接住（拉起中照樣判斷），不必在窗緣先放
+    || (safetyTakesOver(self, height) && along <= 0)
   // 種子：位置取整公尺（`torpedoAimAlong` 同一個手法）
   const seed = Math.imul(Math.round(p.x) ^ Math.imul(Math.round(p.z), 0x9e3779b1), 0x85ebca6b)
-  state.release = decideRelease(state, depthSwept, depthNow, depthNext, mustGo, innerScale, seed)
-    && height >= minHeight && lastHeight >= salvoFloor
-  state.released = wasReleased || state.release
+  const heightOk = height >= minHeight && lastHeight >= salvoFloor
+  // 【排定放手時刻】判斷的是「這一拍之內會不會掃過」，掃過的是第幾個取樣就等到那一刻
+  // 再放。當下就放的話炸彈落在當下的落點：拉起中落點每秒移動幾百公尺，早 0.067 秒
+  // 就偏五、六十公尺。**高度下限以放手那一刻量**：等待中還在往下掉
+  const sink = Math.min(0, v.y)
+  let wait = -1
+  if (steered) {
+    if (decideRelease(state, depthSwept, depthNow, depthNext, mustGo, innerScale, seed) && heightOk) {
+      const s = state.scale
+      wait = depthNow <= s || mustGo ? 0 : depth1 <= s ? SWEEP_T1 : depth2 <= s ? SWEEP_T2 : 0
+      // 等到那一刻已經低於下限：此刻放（此刻還在窗內、高度夠）
+      if (height + sink * wait < minHeight || lastHeight + sink * wait < salvoFloor) wait = 0
+    }
+  } else if (heightOk) {
+    // 【沒有瞄準律：掃過的落點要打得到】沒人把落點推向中心，「最接近的一刻」可能只是
+    // 切過窗緣。**以目標本身量**：誤差 `ex, ez` 是對瞄點量的，而窗的大小是整艘船
+    for (let k = 0; k <= 2 && wait < 0; k++) {
+      const t = k === 0 ? 0 : k === 1 ? SWEEP_T1 : SWEEP_T2
+      if (height + sink * t < minHeight || lastHeight + sink * t < salvoFloor) break
+      const cx = ex - off.x + wx * t
+      const cz = ez - off.z + wz * t
+      if (strictRadius > 0 ? Math.hypot(cx, cz) <= strictRadius : insideWindow(ship, cx, cz, 1, 1)) wait = t
+    }
+  }
+  state.release = wait === 0
+  state.releaseWait = wait > 0 ? wait : -1
+  state.released = wasReleased || wait >= 0
   state.missed = crossed && !state.released
-  const throwRange = Math.hypot(HIT.x - p.x, HIT.z - p.z)
+  if (!steered) return
   const aim = state.aim.set(dx / slant, dy / slant, dz / slant)
   if (throwRange > MIN_ERROR) {
     // 【夾住修正量】前拋很短時（貼著船、機首朝下）除法會炸開，而一個
