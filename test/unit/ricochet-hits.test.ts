@@ -7,7 +7,7 @@ import { clearImpacts } from '../../src/world/events'
 import { createShip, SHIP_CLASSES } from '../../src/world/ships'
 import { createGroundTarget } from '../../src/world/groundTargets'
 import {
-  RICOCHET_DAMAGE_SCALE, RICOCHET_LIFE_SCALE, RICOCHET_SPEED_SCALE,
+  RICOCHET_DAMAGE_SCALE, RICOCHET_LIFE_SCALE,
 } from '../../src/weapons/ricochet'
 import { NO_PENETRATION_DAMAGE } from '../../src/weapons/armour'
 
@@ -85,8 +85,8 @@ describe('跳彈接進命中判定', () => {
       expect(p.bounced[i]).toBe(1)
       expect(p.y[i]).toBeGreaterThan(GROUND)
       expect(p.vy[i]).toBeGreaterThan(0)
-      // 沿表面最多留 80%，再乘上彈開的減速
-      expect(Math.hypot(p.vx[i]!, p.vy[i]!, p.vz[i]!)).toBeLessThan(SPEED * 0.8 * RICOCHET_SPEED_SCALE + 1)
+      // 沿表面最多留 80%
+      expect(Math.hypot(p.vx[i]!, p.vy[i]!, p.vz[i]!)).toBeLessThan(SPEED * 0.8 + 1)
       expect(p.damage[i]).toBeCloseTo(DAMAGE * RICOCHET_DAMAGE_SCALE, 5)
       // 曳光從撞擊點重新長：飛行時間比整段飛行短
       expect(p.age[i]).toBeLessThan(60 * DT - 0.2)

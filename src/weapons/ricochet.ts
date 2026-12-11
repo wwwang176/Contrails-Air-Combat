@@ -53,12 +53,6 @@ export const RICOCHET_MIN_EXIT = 1 * (Math.PI / 180)
 /** 彈開之後的傷害倍率：變形、翻滾的彈頭 */
 export const RICOCHET_DAMAGE_SCALE = 0.3
 
-/**
- * 反射之後的速度再乘這個倍率：翻滾的彈頭掉速快。子彈沒有空氣阻力，不另外乘的話彈開的那一發
- * 還有原速五到八成，直直飛好幾百公尺
- */
-export const RICOCHET_SPEED_SCALE = 2 / 3
-
 /** 彈開時剩下的壽命乘這個倍率（`Projectiles.bounce`） */
 export const RICOCHET_LIFE_SCALE = 0.5
 
@@ -141,9 +135,8 @@ export function ricochet(
   let ox = (vx - vn * px) * keep - vn * px * bounce
   let oy = (vy - vn * py) * keep - vn * py * bounce
   let oz = (vz - vn * pz) * keep - vn * pz * bounce
-  const reflected = Math.hypot(ox, oy, oz)
-  D.x = ox / reflected; D.y = oy / reflected; D.z = oz / reflected
-  const outSpeed = reflected * RICOCHET_SPEED_SCALE
+  const outSpeed = Math.hypot(ox, oy, oz)
+  D.x = ox / outSpeed; D.y = oy / outSpeed; D.z = oz / outSpeed
 
   // ── 出射方向再散一點 ──
   h = hash1(h)
