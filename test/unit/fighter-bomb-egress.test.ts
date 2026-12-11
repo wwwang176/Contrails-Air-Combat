@@ -14,6 +14,7 @@ import { createShip, SHIP_CLASSES } from '../../src/world/ships'
 import { createShipGuns } from '../../src/world/shipGuns'
 import { createGroundTarget } from '../../src/world/groundTargets'
 import { solveImpact, type BombState, type Impact } from '../../src/world/bomb'
+import { MISS_OVERSHOOT } from '../../src/ai/bombRun'
 
 function setup(ground = false) {
   const world = new World()
@@ -35,8 +36,8 @@ function setup(ground = false) {
     ai.ships = [ship]
   }
   const update = () => ai.update(aircraft, 0.1, c.command)
-  /** 把飛機挪到落點正好在目標上的位置（沿 −Z 平飛） */
-  const overTarget = () => {
+  /** 把飛機挪到落點正好在目標上的位置（沿 −Z 平飛）；回傳前拋距離 */
+  const overTarget = (): number => {
     const p = aircraft.state.position
     const v = aircraft.state.velocity
     const target = ground ? ai.groundTargets[0]! : ai.ships[0]!
@@ -44,6 +45,7 @@ function setup(ground = false) {
     const start: BombState = { x: 0, y: p.y, z: 0, vx: v.x, vy: v.y, vz: v.z }
     expect(solveImpact(start, world.bombDrag, () => target.impactY, 1 / 240, hit)).toBe(true)
     p.z = target.position.z - hit.z
+    return Math.abs(hit.z)
   }
   return { ai, c, aircraft, update, overTarget }
 }
@@ -102,6 +104,42 @@ describe('掛炸彈戰鬥機離場', () => {
         expect(short).toBeLessThanOrEqual(full)
       }
     }
+  })
+
+  /**
+   * 【錯過才提早離場】落點越過目標達前拋距離的 `MISS_OVERSHOOT` 倍、這一趟一顆都沒放；
+   * 只越過一點不算。放過的那一趟照掃射航次飛完
+   */
+  for (const releasedFirst of [false, true]) {
+    it(`對地落點越過目標：${releasedFirst ? '放過的這一趟不提早離場' : '沒放、越過前拋距離一半才離場'}`, () => {
+      const { ai, c, aircraft, update, overTarget } = setup(true)
+      // 60 m 低於第一顆的高度下限，整趟放不出來；200 m 放得出來
+      aircraft.state.position.y = releasedFirst ? 200 : 60
+      const overshoot = overTarget() * MISS_OVERSHOOT
+      const p = aircraft.state.position
+      const z0 = p.z
+      p.z = z0 + 5
+      update()
+      expect(c.command.bombing).toBe(releasedFirst)
+      p.z = z0 - 60
+      update()
+      expect(ai.groundStrafePhase).toBe('approach')
+      p.z = z0 - (overshoot - 10)
+      update()
+      expect(ai.groundStrafePhase).toBe('approach')
+      p.z = z0 - (overshoot + 10)
+      update()
+      expect(ai.groundStrafePhase).toBe(releasedFirst ? 'approach' : 'egress')
+      if (!releasedFirst) expect(c.command.bombing).toBe(false)
+    })
+  }
+
+  it('對地帶彈、落點還沒到目標：低於守住的高度時瞄準不往下', () => {
+    const { ai, c, aircraft, update } = setup(true)
+    aircraft.state.position.set(0, 100, 1500)
+    update()
+    expect(ai.bombAim.active).toBe(true)
+    expect(c.command.aimWorld.y).toBeGreaterThan(0)
   })
 
   it('魚雷掛載與無掛載的戰鬥機不進入新攻艦離場流程', () => {

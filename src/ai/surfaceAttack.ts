@@ -13,7 +13,7 @@ import type { FireAim } from './fire'
 import {
   createGroundStrafeState, groundAttackCommand, pickGroundTarget, pickShipTarget,
   resetGroundStrafe, shipAttackCommand, SHIP_ATTACK_RANGE,
-  fighterShipAttackCommand, FIGHTER_BOMB_EGRESS_SCALE,
+  fighterShipAttackCommand, FIGHTER_BOMB_EGRESS_SCALE, breakGroundStrafe,
 } from './shipAttack'
 import type { createShipAim } from './shipAttack'
 import {
@@ -61,10 +61,16 @@ export interface SurfaceAttackState {
   groundStrafeActive: boolean
   /** 飛越目標後的離場狀態；不得因一般重選目標而重建。 */
   readonly groundStrafe: ReturnType<typeof createGroundStrafeState>
+  /**
+   * 掛彈戰鬥機的落彈點最後一次瞄的是哪一種目標：`'ground'` = `groundAim`、
+   * `'ship'` = `shipAim`。攻擊流程沒跑的拍由 `judgeLockedBomb` 照它判斷放不放
+   */
+  bombLock: 'none' | 'ground' | 'ship'
 }
 
 export function createSurfaceAttackState(): SurfaceAttackState {
   return {
+    bombLock: 'none',
     groundAim: -1,
     groundAttackActive: false,
     groundStrafeActive: false,
@@ -89,6 +95,7 @@ export function resetSurfaceAttack(
   ctx.shipAim.ship = -1
   ctx.strikeRef.index = -1
   state.groundAim = -1
+  state.bombLock = 'none'
   state.groundAttackActive = false
   state.groundStrafeActive = false
   resetGroundStrafe(state.groundStrafe)
@@ -114,10 +121,24 @@ const DT_SOLVE = 1 / 240
 const AI_BOMB_MIN_HEIGHT = 80
 
 /**
+ * 對地帶彈進場守住的高度，m（`stepBombAim` 的 `holdHeight`）。落點碰到目標時要比
+ * `AI_BOMB_MIN_HEIGHT` 高一截，留給瞄準律壓機首、等內窗的那幾拍。**起始值，由試飛裁定。**
+ */
+const GROUND_BOMB_HOLD_HEIGHT = 150
+
+/**
  * 對地內窗半徑的下限，m。決策拍之間落點移動三、四公尺；內窗比這個窄的話抽到內窗的
  * 那幾趟永遠是「最接近的一刻」才放，等於沒有內窗。
  */
 const BOMB_INNER_MIN = 5
+
+/** 對地的窗：落點在基準殺傷半徑兩倍之內。車身的窗太窄，見 `stepBombAim` 的 nearEnough */
+const GROUND_BOMB_NEAR = BOMB_BLAST_RADIUS * 2
+
+/** 對地的內窗：這一顆自己殺傷半徑的一半。零戰的 60 kg 只有 3 m 多，與 250 kg 不能共用 */
+function groundInnerScale(ctx: Pick<SurfaceAttackContext, 'bombBlastRadius'>): number {
+  return Math.min(1, Math.max(ctx.bombBlastRadius / 2, BOMB_INNER_MIN) / GROUND_BOMB_NEAR)
+}
 
 /** 艙裡剩下的彈一串投完要幾秒（`stepBombBay` 的節拍） */
 function salvoSecondsOf(bay: BombBay): number {
@@ -260,19 +281,31 @@ function bombGround(
 ): void {
   const bay = ctx.bombBay
   const loaded = bay !== null && bay.capacity > 0 && (bay.load > 0 || bay.queue > 0)
+  // 【掛彈戰鬥機不清這一趟的記憶】離場、空艙的拍由 `judgeLockedBomb` 接著判斷，
+  // 拉起中的落點速度要用前後兩拍量
+  const layered = usesFighterBombRun(ctx, self)
+  if (layered) s.bombLock = 'ground'
   if (!loaded || s.groundStrafe.phase === 'egress') {
-    resetBombAim(ctx.bombAim)
+    if (!layered) resetBombAim(ctx.bombAim)
     return
   }
   setBombBallistics(ctx.bombDrag, DT_SOLVE)
-  // 【窗：落點在基準殺傷半徑兩倍之內】車身的窗太窄，見 `stepBombAim` 的 nearEnough。
-  // 【內窗：這一顆自己殺傷半徑的一半】零戰的 60 kg 只有 3 m 多，與 250 kg 不能共用
-  const near = BOMB_BLAST_RADIUS * 2
-  const inner = Math.min(1, Math.max(ctx.bombBlastRadius / 2, BOMB_INNER_MIN) / near)
   stepBombAim(
-    ctx.bombAim, self, t, true, decide, null, GROUND_BOMB_AIM_RANGE, near, inner, AI_BOMB_MIN_HEIGHT,
-    salvoSecondsOf(bay), AI_RELEASE_FLOOR,
+    ctx.bombAim, self, t, true, decide, null, GROUND_BOMB_AIM_RANGE, GROUND_BOMB_NEAR,
+    groundInnerScale(ctx), AI_BOMB_MIN_HEIGHT, salvoSecondsOf(bay), AI_RELEASE_FLOOR,
+    GROUND_BOMB_HOLD_HEIGHT,
   )
+  // 【帶著彈錯過就離場】落點已經越過目標，再追下去只會貼著地面飛到目標頭上。
+  // 放過的那一趟不走這裡：照掃射航次飛完、用機槍補。
+  // 【只在決策拍讀】那一拍的 `missed` 一定是上面那一次算的；非決策拍讀到的可能是
+  // 空戰中 `judgeLockedBomb` 補算留下的，回到攻擊流程的第一步就會離場
+  if (decide && ctx.bombAim.missed) {
+    breakGroundStrafe(s.groundStrafe, self, out, layered ? FIGHTER_BOMB_EGRESS_SCALE : 1)
+    if (!layered) resetBombAim(ctx.bombAim)
+    out.upright = false
+    out.bombing = false
+    return
+  }
   out.upright = ctx.bombAim.upright
   if (ctx.bombAim.active) {
     out.aimWorld.copy(ctx.bombAim.aim)
@@ -362,12 +395,13 @@ export function attackShip(
     ctx.shipAim.gun = -1
   }
   if (fighterBombRun) {
+    s.bombLock = 'ship'
     fighterShipAttackCommand(s.groundStrafe, self, ship, ctx.shipAim.gun, decide,
       out, ctx.shipAim.point, aim, ctx.terrain?.land ?? null)
     s.groundStrafeActive = true
-    // 離場指令不能被後面的落彈點瞄準蓋回去。
+    // 離場指令不能被後面的落彈點瞄準蓋回去。放不放由 `judgeLockedBomb` 接著判斷，
+    // 這一趟的記憶不清
     if (s.groundStrafe.phase === 'egress') {
-      resetBombAim(ctx.bombAim)
       out.bombing = false
       return true
     }
@@ -389,10 +423,54 @@ export function attackShip(
     if (ctx.bombAim.active) out.aimWorld.copy(ctx.bombAim.aim)
     out.bombing = ctx.bombAim.release
     out.upright = ctx.bombAim.upright
-  } else {
+  } else if (!fighterBombRun) {
     resetBombAim(ctx.bombAim)
   }
   return true
+}
+
+/**
+ * 掛彈戰鬥機這個決策拍攻擊流程沒跑 `stepBombAim` 時（空戰、離場、站位……），對
+ * 鎖定的那個目標補跑一次**沒有瞄準律**的放手判斷：只在掃過的落點進到殺傷範圍
+ * （對地：殺傷半徑；對艦：艦體盒）時放。鎖定無效、目標死了或同隊就不放。
+ *
+ * 呼叫端：`AiController.emit`，決策拍而 `bombAim.fresh` 為 false 時。
+ *
+ * 熱路徑：不配置。
+ */
+export function judgeLockedBomb(
+  s: SurfaceAttackState, ctx: SurfaceAttackContext, self: Aircraft,
+): void {
+  const state = ctx.bombAim
+  const bay = ctx.bombBay
+  const me = ctx.board?.candidates[ctx.selfIndex]
+  const loaded = bay !== null && bay.capacity > 0 && (bay.load > 0 || bay.queue > 0)
+  if (s.bombLock === 'ground') {
+    const t = s.groundAim >= 0 ? ctx.groundTargets[s.groundAim] : undefined
+    if (t !== undefined && t.alive && me !== undefined && t.team !== me.team) {
+      setBombBallistics(ctx.bombDrag, DT_SOLVE)
+      stepBombAim(
+        state, self, t, loaded, true, null, GROUND_BOMB_AIM_RANGE, GROUND_BOMB_NEAR,
+        groundInnerScale(ctx), AI_BOMB_MIN_HEIGHT, bay === null ? 0 : salvoSecondsOf(bay),
+        AI_RELEASE_FLOOR, 0, false, Math.max(ctx.bombBlastRadius, BOMB_INNER_MIN),
+      )
+      return
+    }
+  } else if (s.bombLock === 'ship') {
+    const ship = ctx.shipAim.ship >= 0 ? ctx.ships[ctx.shipAim.ship] : undefined
+    if (ship !== undefined && ship.alive && me !== undefined && ship.team !== me.team) {
+      setBombBallistics(ctx.bombDrag, DT_SOLVE)
+      stepBombAim(
+        state, self, ship, loaded, true, ship.cls.aimPoints[ctx.shipAim.point] ?? null,
+        BOMB_AIM_RANGE, 0, SHIP_INNER_SCALE, AI_BOMB_MIN_HEIGHT, bay === null ? 0 : salvoSecondsOf(bay),
+        AI_RELEASE_FLOOR, 0, false, 0,
+      )
+      return
+    }
+  }
+  state.release = false
+  state.active = false
+  state.missed = false
 }
 
 /** 第 `index` 艘船的任務順位，與 `pickShipTarget` 同一套：指定的那一艘 2、指定艦級 1、其他 0 */

@@ -2,7 +2,10 @@ import { AttackManeuvers } from './attackManeuvers'
 import { createCommandOutputState, emitAiCommand, resetCommandOutputTerrain } from './commandOutput'
 import { DefenceManeuvers } from './defenceManeuvers'
 import { DefenceThreats } from './defenceThreats'
-import { attackShip, createSurfaceAttackState, resetSurfaceAttack, strafeGround, usesFighterBombRun, type StrikeRef } from './surfaceAttack'
+import {
+  attackShip, createSurfaceAttackState, judgeLockedBomb, resetSurfaceAttack, strafeGround, usesFighterBombRun,
+  type StrikeRef,
+} from './surfaceAttack'
 import { Vector3 } from 'three'
 import {
   alarmFactor, alarmRamp, considerThreatFrom, createSituation, evaluateEnergy,
@@ -52,7 +55,7 @@ import {
 import { rallyCommand } from './rally'
 import { createShipAim, pickShipTarget, resetGroundStrafe } from './shipAttack'
 import {
-  AI_RELEASE_FLOOR, BOMB_PROFILE, createBombAim, resetBombAim,
+  AI_RELEASE_FLOOR, BOMB_PROFILE, createBombAim, resetBombAim, stepBombReleaseWait,
 } from './bombRun'
 import type { StrikeProfile } from './strikeRun'
 import { createStrikeState } from './strikeRun'
@@ -542,6 +545,8 @@ export class AiController implements Controller {
   private readonly raw = createCommand()
   /** 距離下一次意圖仲裁還有多久，s */
   private decisionTimer = 0
+  /** 這一步是不是決策拍。`emit` 用它決定要不要補跑投彈判斷 */
+  private decideNow = false
 
   /**
    * 扳機的點放狀態，滿足 `weapons/burst.ts` 的 `BurstCycle`。**唯讀** ——
@@ -614,6 +619,8 @@ export class AiController implements Controller {
     // 【投彈高度下限直接寫進輸出】不走延遲緩衝；每一條路徑都一樣，沒有要延遲的東西
     out.releaseFloor = AI_RELEASE_FLOOR
     clearStick(out)
+    // 【排定的放手每步倒數】要在任何一條分支讀 `bombAim.release` 之前
+    stepBombReleaseWait(this.bombAim, dt)
 
     // 【點放每步恰好推進一次，而且要在早退路徑之前】下面有三條 `return`
     // （飛站位、飛集合點、平飛）。只在交戰那條路徑推進的話，扳機的時鐘會
@@ -649,9 +656,11 @@ export class AiController implements Controller {
     // 物理步都在選目標。
     this.decisionTimer -= dt
     const decide = this.decisionTimer <= 0
+    this.decideNow = decide
     if (decide) {
       this.decisionTimer += period
       this.decisionsMade++
+      this.bombAim.fresh = false
       if (reference) {
         stationPoint(reference, this.stationOffset, this.seaHeight, this.station)
         this.stationError = this.station.distanceTo(self.state.position)
@@ -882,7 +891,8 @@ export class AiController implements Controller {
     // 空戰（包含直接威脅插隊）中止對地航次；之後重新取得地面目標會從進場開始。
     resetGroundStrafe(this.surface.groundStrafe)
     // 投彈解也一併清掉，避免威脅解除的非決策拍沿用中斷前的落點與投放指令。
-    resetBombAim(this.bombAim)
+    // 掛彈戰鬥機不清：空戰中照樣由 `emit` 判斷放不放，這一趟的記憶要連續
+    if (!usesFighterBombRun(this, self)) resetBombAim(this.bombAim)
 
     // ── 240 Hz：便宜的運動學 ──────────────────────────────
     // 【意圖是 10 Hz，但它引用的幾何不能是 10 Hz 的舊值】高速近距離時
@@ -1156,8 +1166,20 @@ export class AiController implements Controller {
 
   /** 所有戰術分支都經過同一條延遲與安全輸出流程。 */
   private emit(self: Aircraft, dt: number, out: Command): void {
+    // 【掛彈戰鬥機的放手不跟著攻擊流程走】這一個決策拍攻擊流程沒有判斷的話（空戰、
+    // 離場、站位……），對鎖定的那個目標補判一次
+    const layered = usesFighterBombRun(this, self)
+    if (layered && this.decideNow && !this.bombAim.fresh) judgeLockedBomb(this.surface, this, self)
     emitAiCommand(this.output, this, self, dt, out, this.raw, this.surface)
+    // 【寫在防墜之後】防墜與補高捕獲會清掉投彈：轟炸機與 Ju 87 的放手照航路算，航向被
+    // 接管時清掉是對的。掛彈戰鬥機的判斷只看此刻的彈道，被拉起時落點掃過目標照樣放
+    if (layered) out.bombing = this.bombAim.release
     if (this.safetyAction !== 'none') { this.defensive.interrupt(); this.offensive.interrupt() }
+  }
+
+  /** 玩家切回代飛時呼叫：手飛期間這一趟的落點與放手判斷都過期了 */
+  resumeFromManual(): void {
+    resetBombAim(this.bombAim)
   }
 
   /**

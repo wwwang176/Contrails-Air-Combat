@@ -21,7 +21,8 @@ interface PlayerControlDependencies {
   bindings: { clearHolds(): void }
   camera: PerspectiveCamera
   rig: Pick<CameraRig, 'viewBase' | 'snapTo' | 'magnification'>
-  playerAi: Controller
+  /** 代飛的控制器；接手時通知它手飛期間的狀態過期了 */
+  playerAi: Controller & { resumeFromManual(): void }
   /** 玩家的控制器；不在座位上（代飛、上帝視角）的期間由這裡替它的前機槍冷卻 */
   playerController: Controller & { coolWhileAway(seconds: number): void }
   aimAssist: Pick<AimAssist, 'step' | 'reset'>
@@ -211,6 +212,7 @@ export function createPlayerControl({
       // 什麼都不做
     } else if (aiFlying && player.controller !== playerAi) {
       player.controller = playerAi
+      playerAi.resumeFromManual()
     } else if (!aiFlying && player.controller !== playerController) {
       player.controller = playerController
       // 交還操縱時把瞄準點留在機首，玩家才不會被一個舊的瞄準點硬扯過去
