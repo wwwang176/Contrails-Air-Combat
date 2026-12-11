@@ -106,8 +106,10 @@ describe('跳彈', () => {
     expect(maxZ - minZ).toBeGreaterThan(Math.sin(10 * DEG))
   })
 
-  it('三種表面的粗糙度：地面最粗、水面最細', () => {
-    expect(RICOCHET_GROUND.roughDeg).toBeGreaterThan(RICOCHET_ARMOUR.roughDeg)
-    expect(RICOCHET_ARMOUR.roughDeg).toBeGreaterThan(RICOCHET_WATER.roughDeg)
+  it('地面最粗糙、散得最開', () => {
+    for (const other of [RICOCHET_WATER, RICOCHET_ARMOUR]) {
+      expect(RICOCHET_GROUND.roughDeg).toBeGreaterThan(other.roughDeg)
+      expect(RICOCHET_GROUND.scatterDeg).toBeGreaterThan(other.scatterDeg)
+    }
   })
 })
