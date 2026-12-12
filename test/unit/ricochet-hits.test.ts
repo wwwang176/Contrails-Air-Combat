@@ -66,35 +66,40 @@ function run(w: World, steps: number): void {
 
 describe('跳彈接進命中判定', () => {
   it('擦過地面：有一批彈開、在地面上方往上飛、變慢、曳光從零長', () => {
-    const w = new World()
-    w.land = plateau(GROUND)
-    // 1° 往下、離地 3 m：約 170 m 後落地，0.22 秒
-    const slots = salvo(w, 40, -200, 2, GROUND + 3,-40, 1, 12.7)
-    let terrain = 0
-    for (let i = 0; i < 60; i++) {
-      w.step(DT)
-      terrain += w.terrainHitEvents.count
-      clearImpacts(w.terrainHitEvents)
-      clearImpacts(w.hitEvents)
-      clearImpacts(w.materialHits)
+    // 同一步撞地的事件有上限，一個世界只打 40 發；四個世界 z 錯開，加總看
+    let total = 0
+    for (let r = 0; r < 4; r++) {
+      const w = new World()
+      w.land = plateau(GROUND)
+      // 1° 往下、離地 3 m：約 170 m 後落地，0.22 秒
+      const slots = salvo(w, 40, -200, 2, GROUND + 3,-40, 1, 12.7, r * 0.5)
+      let terrain = 0
+      for (let i = 0; i < 60; i++) {
+        w.step(DT)
+        terrain += w.terrainHitEvents.count
+        clearImpacts(w.terrainHitEvents)
+        clearImpacts(w.hitEvents)
+        clearImpacts(w.materialHits)
+      }
+      // 撞地的效果照舊：每一發都有一次土柱
+      expect(terrain).toBe(40)
+      const p = w.projectiles
+      const alive = slots.filter(i => p.owner[i] !== -1)
+      total += alive.length
+      for (const i of alive) {
+        expect(p.bounced[i]).toBe(1)
+        expect(p.y[i]).toBeGreaterThan(GROUND)
+        expect(p.vy[i]).toBeGreaterThan(0)
+        // 沿表面最多留 80%
+        expect(Math.hypot(p.vx[i]!, p.vy[i]!, p.vz[i]!)).toBeLessThan(SPEED * 0.8 * RICOCHET_SPEED_SCALE + 1)
+        // 曳光從撞擊點重新長：飛行時間比整段飛行短
+        expect(p.age[i]).toBeLessThan(60 * DT - 0.2)
+        // 剩下的壽命打折：撞擊時刻 = 現在 − 彈開後飛的時間
+        const hitAt = 60 * DT - p.age[i]!
+        expect(p.life[i]).toBeCloseTo((3 - hitAt) * RICOCHET_LIFE_SCALE, 4)
+      }
     }
-    // 撞地的效果照舊：每一發都有一次土柱
-    expect(terrain).toBe(40)
-    const p = w.projectiles
-    const alive = slots.filter(i => p.owner[i] !== -1)
-    expect(alive.length).toBeGreaterThan(40 * 0.75 * RICOCHET_CHANCE_SCALE)
-    for (const i of alive) {
-      expect(p.bounced[i]).toBe(1)
-      expect(p.y[i]).toBeGreaterThan(GROUND)
-      expect(p.vy[i]).toBeGreaterThan(0)
-      // 沿表面最多留 80%
-      expect(Math.hypot(p.vx[i]!, p.vy[i]!, p.vz[i]!)).toBeLessThan(SPEED * 0.8 * RICOCHET_SPEED_SCALE + 1)
-      // 曳光從撞擊點重新長：飛行時間比整段飛行短
-      expect(p.age[i]).toBeLessThan(60 * DT - 0.2)
-      // 剩下的壽命打折：撞擊時刻 = 現在 − 彈開後飛的時間
-      const hitAt = 60 * DT - p.age[i]!
-      expect(p.life[i]).toBeCloseTo((3 - hitAt) * RICOCHET_LIFE_SCALE, 4)
-    }
+    expect(total).toBeGreaterThan(160 * 0.75 * RICOCHET_CHANCE_SCALE)
   })
 
   it('槽位重用時新的子彈還沒彈過', () => {
@@ -185,37 +190,47 @@ describe('跳彈接進命中判定', () => {
     // V 形谷：h = 10 + 1.9|x|，折線在 x = 0。順著折線往前擦過去，撞在折線左邊一點點
     const f = createHeightField(3, 40)
     for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) f.data[r * 3 + c] = 10 + 1.9 * Math.abs((c - 1) * 40)
+    // 一排沿 z 錯開，取彈開的那幾發來驗（每發彈不彈是隨機的）
     const w = new World()
     w.land = { field: f, ceiling: 86, landAbove: 0 }
-    const i = w.projectiles.spawn(-0.001, 10.0219, 0, 0, -10, SPEED, DAMAGE, 0, 0, 3, 12.7)
+    const slots: number[] = []
+    for (let k = 0; k < 40; k++) {
+      slots.push(w.projectiles.spawn(-0.001, 10.0219, k * 0.05, 0, -10, SPEED, DAMAGE, 0, 0, 3, 12.7))
+    }
     w.step(DT)
     const p = w.projectiles
-    expect(p.bounced[i]).toBe(1)
-    expect(p.y[i]).toBeGreaterThan(f.sample(p.x[i]!, p.z[i]!))
+    const bounced = slots.filter(i => p.bounced[i] === 1)
+    expect(bounced.length).toBeGreaterThan(0)
+    for (const i of bounced) expect(p.y[i]).toBeGreaterThan(f.sample(p.x[i]!, p.z[i]!))
   })
 
   it('擦過海面：水柱照舊、有一批彈到水面上方', () => {
-    const w = new World()
-    w.land = openSea()
-    const slots = salvo(w, 40, -100, 2, 1, -40, 0.5, 12.7)
-    let splashes = 0
-    for (let i = 0; i < 60; i++) {
-      w.step(DT)
-      splashes += w.splashEvents.count
-      clearImpacts(w.splashEvents)
+    // 同一步的水柱事件有上限，一個世界只打 40 發；四個世界 z 錯開，加總看
+    let total = 0
+    for (let r = 0; r < 4; r++) {
+      const w = new World()
+      w.land = openSea()
+      const slots = salvo(w, 40, -100, 2, 1, -40, 0.5, 12.7, r * 0.5)
+      let splashes = 0
+      for (let i = 0; i < 60; i++) {
+        w.step(DT)
+        splashes += w.splashEvents.count
+        clearImpacts(w.splashEvents)
+      }
+      expect(splashes).toBe(40)
+      // 沒彈的照舊在水下慢慢沉到回收深度，所以「活著」不等於「彈開」，分開看
+      const p = w.projectiles
+      const bounced = slots.filter(i => p.owner[i] !== -1 && p.bounced[i] === 1)
+      total += bounced.length
+      for (const i of bounced) {
+        expect(p.y[i]).toBeGreaterThan(0)
+        expect(p.vy[i]).toBeGreaterThan(0)
+      }
+      for (const i of slots) {
+        if (p.owner[i] !== -1 && p.bounced[i] === 0) expect(p.y[i]).toBeLessThan(0)
+      }
     }
-    expect(splashes).toBe(40)
-    // 沒彈的照舊在水下慢慢沉到回收深度，所以「活著」不等於「彈開」，分開看
-    const p = w.projectiles
-    const bounced = slots.filter(i => p.owner[i] !== -1 && p.bounced[i] === 1)
-    expect(bounced.length).toBeGreaterThan(40 * 0.75 * RICOCHET_CHANCE_SCALE)
-    for (const i of bounced) {
-      expect(p.y[i]).toBeGreaterThan(0)
-      expect(p.vy[i]).toBeGreaterThan(0)
-    }
-    for (const i of slots) {
-      if (p.owner[i] !== -1 && p.bounced[i] === 0) expect(p.y[i]).toBeLessThan(0)
-    }
+    expect(total).toBeGreaterThan(160 * 0.75 * RICOCHET_CHANCE_SCALE)
   })
 
   it('垂直打進海面不彈，照舊沉到回收深度', () => {
@@ -234,8 +249,8 @@ describe('跳彈接進命中判定', () => {
       const before = ship.hp
       const top = ship.position.y + 4.5
       // 10° 往下打在甲板中段：起點在甲板前 60 m
-      const slots = salvo(w, 10, -60 + 0, 0, top + 60 * Math.tan(10 * DEG), -4, 10, caliber, 0)
-      for (let k = 0; k < slots.length; k++) w.projectiles.z[slots[k]!] = -4 + k * 0.8
+      const slots = salvo(w, 40, -60 + 0, 0, top + 60 * Math.tan(10 * DEG), -4, 10, caliber, 0)
+      for (let k = 0; k < slots.length; k++) w.projectiles.z[slots[k]!] = -4 + k * 0.2
       run(w, 40)
       const p = w.projectiles
       const alive = slots.filter(i => p.owner[i] !== -1)
@@ -243,13 +258,13 @@ describe('跳彈接進命中判定', () => {
     }
     // Fletcher 的裝甲 13 mm：12.7 打不穿
     const mg = deck(12.7)
-    expect(mg.alive).toBeGreaterThan(10 * 0.4 * RICOCHET_CHANCE_SCALE)
+    expect(mg.alive).toBeGreaterThan(40 * 0.4 * RICOCHET_CHANCE_SCALE)
     expect(mg.bounced).toBe(mg.alive)
-    expect(mg.lost).toBeCloseTo(10 * NO_PENETRATION_DAMAGE, 5)
+    expect(mg.lost).toBeCloseTo(40 * NO_PENETRATION_DAMAGE, 5)
     // 20 mm 打得穿：全部停在船裡，傷害照原值
     const cannon = deck(20)
     expect(cannon.alive).toBe(0)
-    expect(cannon.lost).toBeCloseTo(10 * DAMAGE, 5)
+    expect(cannon.lost).toBeCloseTo(40 * DAMAGE, 5)
   })
 
   it('打不穿的戰車擦過會彈', () => {
@@ -261,8 +276,8 @@ describe('跳彈接進命中判定', () => {
     for (const b of tank.unit.hull) if (b.center.y + b.half.y > topBox.center.y + topBox.half.y) topBox = b
     const top = tank.position.y + topBox.center.y + topBox.half.y
     const slots: number[] = []
-    for (let k = 0; k < 10; k++) {
-      const z = tank.position.z + topBox.center.z + (k - 4.5) * (topBox.half.z / 6)
+    for (let k = 0; k < 40; k++) {
+      const z = tank.position.z + topBox.center.z + (k - 19.5) * (topBox.half.z / 24)
       const x = tank.position.x + topBox.center.x - 40
       slots.push(w.projectiles.spawn(
         x, top + 40 * Math.tan(8 * DEG), z, Math.cos(8 * DEG) * SPEED, -Math.sin(8 * DEG) * SPEED, 0,
@@ -272,7 +287,7 @@ describe('跳彈接進命中判定', () => {
     run(w, 30)
     const p = w.projectiles
     const alive = slots.filter(i => p.owner[i] !== -1)
-    expect(alive.length).toBeGreaterThan(10 * 0.4 * RICOCHET_CHANCE_SCALE)
+    expect(alive.length).toBeGreaterThan(40 * 0.4 * RICOCHET_CHANCE_SCALE)
     for (const i of alive) {
       expect(p.bounced[i]).toBe(1)
       expect(p.vy[i]).toBeGreaterThan(0)

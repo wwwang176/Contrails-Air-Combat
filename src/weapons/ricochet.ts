@@ -56,7 +56,7 @@ export const RICOCHET_MIN_EXIT = 1 * (Math.PI / 180)
 export const RICOCHET_LIFE_SCALE = 0.75
 
 /** 彈開機率整體再乘這個倍率 */
-export const RICOCHET_CHANCE_SCALE = 0.5
+export const RICOCHET_CHANCE_SCALE = 0.25
 
 /** 出射速度在反射之後再乘這個倍率 */
 export const RICOCHET_SPEED_SCALE = 0.5
