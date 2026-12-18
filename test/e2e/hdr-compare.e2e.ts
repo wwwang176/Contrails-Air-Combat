@@ -24,7 +24,7 @@ const SHOTS = '.shots/hdr-compare/'
 type Hooks = Record<string, (...a: unknown[]) => unknown>
 
 /** 遭遇戰「戰場」選單的順序 */
-const TERRAIN = { archipelago: 0, farmland: 2, rzhev: 7 } as const
+const TERRAIN = { archipelago: 0, farmland: 2, rzhev: 7, sea: 8 } as const
 /** 遭遇戰「時段」選單的順序 */
 const TOD = { dawn: 0, noon: 1, dusk: 2, night: 3, storm: 4 } as const
 
@@ -47,8 +47,8 @@ const SCENES: Scene[] = [
   { name: 'farmland', terrain: 'farmland', tod: 'noon', poses: [[0, -35, 500, 'ground'], [0, -8, 1200, 'horizon']] },
   { name: 'rzhev', terrain: 'rzhev', tod: 'noon', poses: [[0, -35, 500, 'ground'], [0, -8, 1200, 'horizon']] },
   { name: 'night', terrain: 'farmland', tod: 'night', poses: [[0, -10, 1200, 'horizon']] },
-  { name: 'blast-noon', terrain: 'archipelago', tod: 'noon', poses: [], blastWaits: [150, 500] },
-  { name: 'blast-night', terrain: 'archipelago', tod: 'night', poses: [], blastWaits: [150, 500] },
+  { name: 'blast-noon', terrain: 'sea', tod: 'noon', poses: [], blastWaits: [150, 500] },
+  { name: 'blast-night', terrain: 'sea', tod: 'night', poses: [], blastWaits: [150, 500] },
 ]
 
 const CURVES: { tag: string; label: string; opts: Record<string, unknown> }[] = [
@@ -108,9 +108,11 @@ async function shootScene(browser: Browser, scene: Scene, effects: boolean): Pro
     await page.keyboard.press('KeyG')
     await page.waitForTimeout(500)
     for (const [i, wait] of scene.blastWaits.entries()) {
-      // 每一組換一塊地，前一組的煙不會留在畫面裡
-      const x = i * 3000
-      // 海面上投彈（沒有樹林擋、地面高度是 0），鏡頭在南方 120 m、高 50 m
+      // 每組挪 400 m 避開前一組的煙；挪太遠鏡頭會落到島上
+      const x = i * 400
+      // 「海面」戰場整片是水（沒有樹林與島擋、地面高度是 0），鏡頭在南方 120 m、高 50 m
+      // 前一組的 `__still` 把模擬停住了
+      await hook(page, '__resume')
       await hook(page, '__godcam', x, 50, 120, 0, -18)
       await page.waitForTimeout(1500)
       await hook(page, '__bombs', 6, 20, false, x, 0)

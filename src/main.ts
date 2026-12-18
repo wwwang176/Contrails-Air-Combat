@@ -2471,6 +2471,9 @@ if (initialRecoveryFailure !== null) {
   return { yawDeg, pitchDeg, altitude, time, x, z, fov }
 }
 
+/** `__still` 之後讓模擬接著跑（**量測出口**）。同一頁要定格好幾次時，每次之間先叫它 */
+;(window as unknown as Record<string, unknown>)['__resume'] = () => { setPausedState(false) }
+
 /**
  * 畫面效果的**量測出口**：換曲線、膝點、曝光、抗鋸齒，回傳實際生效的設定（多重取樣
  * 不支援時會退到 FXAA）。畫面效果沒開時回 null。`aa: 'msaa'` 要連 `samples` 一起給。

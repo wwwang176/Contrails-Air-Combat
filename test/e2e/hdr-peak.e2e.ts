@@ -16,7 +16,7 @@ const THRESHOLDS = [1, 1.5, 2.05, 4]
 type Hooks = Record<string, (...a: unknown[]) => unknown>
 interface Peak { pixels: number; over: number[]; maxLuminance: number; maxChannel: number }
 
-const TERRAIN = { archipelago: 0, farmland: 2, rzhev: 7 } as const
+const TERRAIN = { archipelago: 0, farmland: 2, rzhev: 7, sea: 8 } as const
 const TOD = { dawn: 0, noon: 1, dusk: 2, night: 3, storm: 4 } as const
 
 const hook = (page: Page, name: string, ...args: unknown[]): Promise<unknown> =>
@@ -71,12 +71,15 @@ async function stills(browser: Browser): Promise<void> {
 
 async function blasts(browser: Browser): Promise<void> {
   for (const tod of ['noon', 'night'] as const) {
-    const page = await enter(browser, 'archipelago', tod)
+    const page = await enter(browser, 'sea', tod)
     await hook(page, '__gfx', { aircraft: false, tracers: false, vortex: false, propDisc: false })
     await page.keyboard.press('KeyG')
     await page.waitForTimeout(500)
     for (const [i, wait] of [50, 150, 300, 600, 1200].entries()) {
-      const x = i * 3000
+      // 每組挪 400 m 避開前一組的煙；挪太遠鏡頭會落到島上
+      const x = i * 400
+      // 前一組的 `__still` 把模擬停住了
+      await hook(page, '__resume')
       await hook(page, '__godcam', x, 50, 120, 0, -18)
       await page.waitForTimeout(1500)
       await hook(page, '__bombs', 6, 20, false, x, 0)
