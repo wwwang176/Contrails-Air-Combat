@@ -34,8 +34,11 @@ import {
 /** 預濾到第一級之後還要縮小幾次。第一級是畫面的一半 */
 export const BLOOM_LEVELS = 6
 
-/** 各級疊回去的權重，由第一級（最小的模糊）到最後一級 */
-export const BLOOM_WEIGHTS = [0.4, 0.6, 0.9, 1.2, 1.2, 1.0]
+/**
+ * 各級疊回去的權重，由第一級（最小的模糊）到最後一級。後幾級（外圈）的亮度跟著超過門檻的
+ * 面積走，加重它們時大爆炸的光暈變大，曳光彈、小空炸這種小亮點幾乎不變
+ */
+export const BLOOM_WEIGHTS = [0.4, 0.6, 0.9, 1.4, 1.8, 2.0]
 
 /** 各級的寬高：第一級是 `ceil(w/2) × ceil(h/2)`，之後逐級減半，最小 1 */
 export function bloomMipSizes(width: number, height: number, levels: number): [number, number][] {
