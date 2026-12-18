@@ -18,7 +18,7 @@ describe('選單背景換場', () => {
     const props: never[] = []
     const render = vi.fn()
     const deps = {
-      ctx: { camera: { position: new Vector3(11, 22, 33) }, renderer: { render } },
+      ctx: { camera: { position: new Vector3(11, 22, 33) }, draw: render },
       menuReel: {
         hold: false, rate: 2, props,
         update() { terrain = next; kind = 'leuna' },

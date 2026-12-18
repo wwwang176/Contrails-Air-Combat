@@ -70,6 +70,6 @@ export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
     if (sceneWeather.rain !== null) {
       sceneWeather.rain.update(ctx.camera.position, fx, frameSeconds, false, rainGroundAt)
     }
-    ctx.renderer.render(ctx.scene, ctx.camera)
+    ctx.draw(ctx.scene, ctx.camera)
   }
 }

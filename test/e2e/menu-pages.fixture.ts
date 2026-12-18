@@ -29,7 +29,7 @@ export function mount() {
     onRestart() { events.push(['restart']) },
     onHelp() { events.push(['help']) },
     onQuality(value) { events.push(['quality', value]) },
-    onAntialias(value) { events.push(['antialias', value]) },
+    onReload(antialias, effects) { events.push(['reload', antialias, effects]) },
     onVolume(value) { events.push(['volume', value]) },
     onAimAssist(value) { events.push(['assist', value]) },
     onMouseSensitivity(value) { events.push(['mouse', value]) },

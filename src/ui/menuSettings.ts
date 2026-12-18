@@ -1,7 +1,8 @@
 import { LANGS, LANG_NAME, withLang, type Lang } from '../i18n'
 import { applyStaticText } from '../i18n/dom'
 import {
-  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_QUALITY, QUALITY_LEVELS, qualityAvailable,
+  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_EFFECTS, DEFAULT_QUALITY, EFFECTS_LEVELS, QUALITY_LEVELS,
+  qualityAvailable,
 } from '../render/quality'
 import { DEFAULT_VOLUME_DB, VOLUME_LEVELS } from '../audio/volume'
 import { AIM_ASSIST_LEVELS, DEFAULT_AIM_ASSIST } from '../input/aimAssistPreferences'
@@ -20,12 +21,12 @@ export interface MenuSettingsHooks {
    */
   onQuality(pixelRatio: number): void
   /**
-   * 設定裡換了抗鋸齒，而且玩家**已經在警告框上確認過**。
+   * 設定裡換了抗鋸齒或畫面效果，而且玩家**已經在警告框上確認過**。兩項的草稿一起送。
    *
-   * 【呼叫端要存檔並重新載入】它是建立 WebGL context 的參數，換不了。選單只在
+   * 【呼叫端要存檔並重新載入】兩項都在建立 WebGL context 時決定，換不了。選單只在
    * 玩家按下「儲存並重新載入」之後才送這個事件，所以呼叫端不必再問一次。
    */
-  onAntialias(on: boolean): void
+  onReload(antialias: boolean, effects: boolean): void
   /** 設定裡按了確定、音量有變。null 是關閉。呼叫端負責套用與記住 */
   onVolume(db: number | null): void
   /** 設定裡按了確定、瞄準輔助有變。呼叫端負責套用與記住 */
@@ -46,6 +47,7 @@ interface SettingElements {
   readonly aimAssist: HTMLElement
   readonly quality: HTMLElement
   readonly antialias: HTMLElement
+  readonly effects: HTMLElement
   readonly volume: HTMLElement
   /** 滑鼠靈敏度的拉桿（`<input type="range">`），範圍與步距寫在 index.html */
   readonly mouse: Pick<HTMLInputElement, 'value' | 'addEventListener'>
@@ -73,6 +75,9 @@ export function createMenuSettings(
   let appliedLang: Lang = 'zh'
   let appliedQuality = DEFAULT_QUALITY
   let appliedAa = DEFAULT_ANTIALIAS
+  let appliedEffects = DEFAULT_EFFECTS
+  /** 裝置畫得了半浮點畫面；不行的話「開」按不下去 */
+  let effectsAvailable = true
   let appliedVolume: number | null = DEFAULT_VOLUME_DB
   let appliedAssist = false
   let appliedMouse = DEFAULT_MOUSE_SENSITIVITY
@@ -81,6 +86,7 @@ export function createMenuSettings(
   let draftLang: Lang = appliedLang
   let draftQuality = appliedQuality
   let draftAa = appliedAa
+  let draftEffects = appliedEffects
   let draftVolume: number | null = appliedVolume
   let draftAssist = appliedAssist
   let draftMouse = appliedMouse
@@ -121,6 +127,11 @@ export function createMenuSettings(
     optRow(el.antialias,
       ANTIALIAS_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '' })),
       draftAa, (v) => { draftAa = v; drawSettingRows() })
+    optRow(el.effects,
+      EFFECTS_LEVELS.map((lv) => ({
+        labelKey: lv.labelKey, value: lv.value, sil: '', disabled: lv.value && !effectsAvailable,
+      })),
+      draftEffects, (v) => { draftEffects = v; drawSettingRows() })
     optRow(el.volume,
       VOLUME_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.db, sil: '' })),
       draftVolume, (v) => { draftVolume = v; drawSettingRows() })
@@ -142,6 +153,7 @@ export function createMenuSettings(
     draftLang = appliedLang
     draftQuality = appliedQuality
     draftAa = appliedAa
+    draftEffects = appliedEffects
     draftVolume = appliedVolume
     draftAssist = appliedAssist
     draftMouse = appliedMouse
@@ -153,12 +165,13 @@ export function createMenuSettings(
   }
 
   /**
-   * 按下恢復預設值：只改草稿，按確定才套用（抗鋸齒有變一樣先問重新載入）。
+   * 按下恢復預設值：只改草稿，按確定才套用（抗鋸齒、畫面效果有變一樣先問重新載入）。
    * 語言不在內：恢復預設不該把介面換成玩家看不懂的語言。
    */
   function resetSettings(): void {
     draftQuality = DEFAULT_QUALITY
     draftAa = DEFAULT_ANTIALIAS
+    draftEffects = DEFAULT_EFFECTS
     draftVolume = DEFAULT_VOLUME_DB
     draftAssist = DEFAULT_AIM_ASSIST
     draftMouse = DEFAULT_MOUSE_SENSITIVITY
@@ -177,7 +190,7 @@ export function createMenuSettings(
    * 在毫無預期之下丟掉進行中的戰鬥。
    */
   function applySettings(): void {
-    if (draftAa !== appliedAa) { openOverlay(reloadAsk); return }
+    if (draftAa !== appliedAa || draftEffects !== appliedEffects) { openOverlay(reloadAsk); return }
     if (draftQuality !== appliedQuality) hooks.onQuality(draftQuality)
     if (draftVolume !== appliedVolume) hooks.onVolume(draftVolume)
     if (draftAssist !== appliedAssist) hooks.onAimAssist(draftAssist)
@@ -191,7 +204,7 @@ export function createMenuSettings(
   /**
    * 警告框上按了「儲存並重新載入」。
    *
-   * 【其餘的要先送】`onAntialias` 會重新載入，它之後的程式碼不保證跑得到；漏送的話
+   * 【其餘的要先送】`onReload` 會重新載入，它之後的程式碼不保證跑得到；漏送的話
    * 玩家同時改的畫質、音量、瞄準輔助、滑鼠靈敏度會在重整後消失，而那看起來像是
    * 「確定沒有生效」。
    */
@@ -203,7 +216,7 @@ export function createMenuSettings(
     if (draftMouse !== appliedMouse) hooks.onMouseSensitivity(draftMouse)
     if (controlChanged()) hooks.onControl(draftMode, draftRecenter)
     if (draftLang !== appliedLang) hooks.onLang(draftLang)
-    hooks.onAntialias(draftAa)
+    hooks.onReload(draftAa, draftEffects)
   }
 
   function renderLang(lang: Lang): void {
@@ -221,6 +234,14 @@ export function createMenuSettings(
   function renderAntialias(on: boolean): void {
     appliedAa = on
     draftAa = on
+    drawSettingRows()
+  }
+
+  /** `available`：裝置畫得了半浮點畫面（`render/hdrFrame.ts` 的 `hdrSupported`） */
+  function renderEffects(on: boolean, available: boolean): void {
+    appliedEffects = on
+    draftEffects = on
+    effectsAvailable = available
     drawSettingRows()
   }
 
@@ -253,12 +274,13 @@ export function createMenuSettings(
   function cancelReload(): void {
     closeOverlay(reloadAsk)
     draftAa = appliedAa
+    draftEffects = appliedEffects
     drawSettingRows()
   }
 
   return {
     openSettings, applySettings, resetSettings, commitReload, cancelReload, drawSettingRows,
-    renderLang, renderQuality, renderAntialias, renderVolume, renderAimAssist, renderMouseSensitivity,
-    renderControl,
+    renderLang, renderQuality, renderAntialias, renderEffects, renderVolume, renderAimAssist,
+    renderMouseSensitivity, renderControl,
   }
 }

@@ -250,6 +250,7 @@ export const zh = {
   'settings.lang': '語言',
   'settings.quality': '畫質',
   'settings.aa': '抗鋸齒',
+  'settings.effects': '畫面效果',
   'settings.volume': '音量',
   'settings.assist': '瞄準輔助',
   'settings.mouse': '滑鼠／觸控靈敏度',

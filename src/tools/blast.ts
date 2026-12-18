@@ -39,7 +39,10 @@ import { createCameraSmoke } from '../render/cameraSmoke'
  */
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement
-const ctx = createScene(canvas)
+// `?effects=1`：走遊戲的畫面效果（半浮點畫面＋色調曲線），逐格表與遊戲裡開著時同一條路
+const ctx = createScene(canvas, 'noon', {
+  effects: new URLSearchParams(location.search).get('effects') === '1',
+})
 
 // 【廠區的佈景與河道】切到洛伊納要先載完，`createTerrain` 是同步的
 // 地形頁籤同步切換；先載好洛伊納與波爾塔瓦需要的佈景。
@@ -76,6 +79,7 @@ const paced = (): number => pace * blastScale(yieldRatio)
  */
 const smokeTex = await new TextureLoader().loadAsync(assetUrl('/textures/smoke.png'))
 const cameraSmoke = createCameraSmoke(smokeTex)
+if (ctx.hdr !== null) cameraSmoke.attach(ctx.scene)
 let cameraSmokeActive = true
 /** 貼圖版 / 純圓片版。開關留著才比得出它值不值得 */
 let textured = true
@@ -589,7 +593,7 @@ let last = performance.now()
 function renderBlastFrame(frameSeconds: number, worldSeconds: number): void {
   if (cameraSmokeActive) cameraSmoke.update(ctx.scene, ctx.camera, frameSeconds, worldSeconds)
   else cameraSmoke.reset()
-  ctx.renderer.render(ctx.scene, ctx.camera)
+  ctx.draw(ctx.scene, ctx.camera)
   if (cameraSmokeActive) cameraSmoke.render(ctx.renderer)
 }
 

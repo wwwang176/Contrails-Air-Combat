@@ -248,6 +248,7 @@ export const en: Record<MessageKey, string> = {
   'settings.lang': 'Language',
   'settings.quality': 'Quality',
   'settings.aa': 'Anti-aliasing',
+  'settings.effects': 'Visual effects',
   'settings.volume': 'Volume',
   'settings.assist': 'Aim assist',
   'settings.mouse': 'Mouse / touch sensitivity',

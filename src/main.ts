@@ -24,7 +24,10 @@ import { FixedStepAccumulator, MAX_FRAME_SECONDS, clampFrameSeconds } from './co
 import { createPerfOverlay } from './core/perf'
 import { createRangeProbe } from './hud/rangeProbe'
 import { createScene } from './render/scene'
-import { fieldInnerFor, readAntialias, readQuality, saveAntialias, saveQuality } from './render/quality'
+import { hdrSupported, type HdrOptions } from './render/hdrFrame'
+import {
+  fieldInnerFor, readAntialias, readEffects, readQuality, saveAntialias, saveEffects, saveQuality,
+} from './render/quality'
 import { readVolume, saveVolume } from './audio/volume'
 import { createAudioEngine } from './audio/engine'
 import { createCannonAudio } from './audio/cannonAudio'
@@ -213,7 +216,7 @@ import { assetUrl } from './core/asset'
 import { createBattleAudioController } from './app/battleAudioController'
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement
-const ctx = createScene(canvas)
+const ctx = createScene(canvas, 'noon', { effects: readEffects() })
 const perf = createPerfOverlay(ctx.renderer)
 const rangeProbe = createRangeProbe()
 /**
@@ -625,6 +628,8 @@ function syncBombLoad(): void {
  */
 const smokeTexture = new TextureLoader().load(assetUrl('/textures/smoke.png'))
 const cameraSmoke = createCameraSmoke(smokeTexture)
+// 【畫面效果開著時與場景同一趟畫】見 `cameraSmoke.attach`
+if (ctx.hdr !== null) cameraSmoke.attach(ctx.scene)
 
 /**
  * 高砲的黑雲。**跨場重用的池**，與火球、煙同一個生命週期。
@@ -1379,7 +1384,7 @@ async function loadBattle(): Promise<void> {
       loading.set('loading.audio', 0.7 + 0.15 * fileFraction(done, total))
     })
     await loading.step('loading.shaders', 0.85)
-    await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation)
+    await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation, cameraSmoke)
     await loading.finish('brief.go')
   } finally {
     loadingBattle = false
@@ -1822,7 +1827,7 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
   )
 
   cameraSmoke.update(ctx.scene, ctx.camera, frameSeconds, worldSeconds)
-  ctx.renderer.render(ctx.scene, ctx.camera)
+  ctx.draw(ctx.scene, ctx.camera)
   cameraSmoke.render(ctx.renderer)
 
   // 兩個準星都從**內插後的機身位置**往外投影 1000 m，所以它們的分離距離
@@ -2218,10 +2223,11 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
     // 【自己重畫】選單不記得目前的檔位，按鈕的選中狀態要由這裡再餵一次
     menu.renderQuality(pixelRatio)
   },
-  onAntialias(on) {
+  onReload(antialias, effects) {
     // 【選單已經問過了】它只在玩家按下「儲存並重新載入」之後才送這個事件。
-    // antialias 是建立 context 的參數，換不了，所以只能整個重來一次
-    saveAntialias(on)
+    // 兩項都是建立 context 時決定的，換不了，所以只能整個重來一次
+    saveAntialias(antialias)
+    saveEffects(effects)
     location.reload()
   },
   onVolume(db) {
@@ -2260,6 +2266,8 @@ ctx.setQuality(startQuality)
 menu.renderQuality(startQuality)
 // 抗鋸齒在 `createScene` 就讀過並套用了，這裡只是把按鈕標成同一個值
 menu.renderAntialias(readAntialias())
+// 標的是存著的設定，不是這次實際生效的：裝置不支援時「開」按不下去，存著的「開」也不會生效
+menu.renderEffects(readEffects(), hdrSupported())
 menu.renderVolume(readVolume())
 menu.renderAimAssist(aimAssist.enabled)
 menu.renderMouseSensitivity(input.mouseSensitivity)
@@ -2375,7 +2383,7 @@ function frame(now: number) {
         logTelemetry()
       }
     } else {
-      ctx.renderer.render(ctx.scene, ctx.camera)
+      ctx.draw(ctx.scene, ctx.camera)
       cameraSmoke.render(ctx.renderer)
     }
   } else {
@@ -2385,7 +2393,7 @@ function frame(now: number) {
     // 之前，那一幀畫成黑的會閃一下。**這一幀不放短片** —— 放的話它會從暗場重新開一段
     if (screen === 'hangar') {
       if (showcase !== null) renderHangarFrame(frameSeconds, elapsed, showcase, ctx, terrain)
-      else ctx.renderer.render(ctx.scene, ctx.camera)
+      else ctx.draw(ctx.scene, ctx.camera)
     } else {
       drawMenuBackground(frameSeconds, elapsed)
     }
@@ -2460,6 +2468,16 @@ if (initialRecoveryFailure !== null) {
   // 進度都不一樣，`pixel-identical` 會變成隨機紅
   terrain.settle?.()
   return { yawDeg, pitchDeg, altitude, time, x, z, fov }
+}
+
+/**
+ * 畫面效果的**量測出口**：換曲線、膝點、曝光、抗鋸齒，回傳實際生效的設定（多重取樣
+ * 不支援時會退到 FXAA）。畫面效果沒開時回 null。`aa: 'msaa'` 要連 `samples` 一起給。
+ */
+;(window as unknown as Record<string, unknown>)['__hdr'] = (next?: Partial<HdrOptions>) => {
+  if (ctx.hdr === null) return null
+  if (next !== undefined) ctx.hdr.setOptions(next)
+  return { ...ctx.hdr.options }
 }
 
 /**

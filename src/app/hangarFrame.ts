@@ -7,10 +7,10 @@ export function renderHangarFrame(
   frameSeconds: number,
   elapsed: number,
   showcase: Pick<Showcase, 'update'>,
-  ctx: Pick<SceneContext, 'camera' | 'renderer' | 'scene'>,
+  ctx: Pick<SceneContext, 'camera' | 'draw' | 'scene'>,
   terrain: Pick<Terrain, 'update'>,
 ): void {
   showcase.update(frameSeconds, ctx.camera)
   terrain.update(elapsed, ctx.camera.position.x, ctx.camera.position.z)
-  ctx.renderer.render(ctx.scene, ctx.camera)
+  ctx.draw(ctx.scene, ctx.camera)
 }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_QUALITY, QUALITY_LEVELS, fieldInnerFor, pixelRatioFor,
-  qualityAvailable, readQuality,
+  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_EFFECTS, DEFAULT_QUALITY, EFFECTS_LEVELS, QUALITY_LEVELS,
+  fieldInnerFor, pixelRatioFor, qualityAvailable, readEffects, readQuality, saveEffects,
 } from '../../src/render/quality'
 import { zh } from '../../src/i18n/zh'
 
@@ -127,5 +127,47 @@ describe('readQuality', () => {
   it('localStorage 會拋時回到預設', () => {
     g['localStorage'] = { getItem: () => { throw new Error('blocked') } }
     expect(readQuality()).toBe(DEFAULT_QUALITY)
+  })
+})
+
+describe('畫面效果的設定', () => {
+  const store = new Map<string, string>()
+  const g = globalThis as Record<string, unknown>
+  const saved = g['localStorage']
+  afterEach(() => {
+    store.clear()
+    g['localStorage'] = saved
+  })
+  const useStore = () => {
+    g['localStorage'] = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+    }
+  }
+
+  it('兩個選項，預設關', () => {
+    expect(EFFECTS_LEVELS.map((lv) => lv.value)).toEqual([true, false])
+    expect(DEFAULT_EFFECTS).toBe(false)
+    for (const lv of EFFECTS_LEVELS) expect(zh[lv.labelKey].length).toBeGreaterThan(0)
+  })
+
+  it('沒存過、壞值是預設；存了照讀', () => {
+    useStore()
+    expect(readEffects()).toBe(DEFAULT_EFFECTS)
+    store.set('gfx.effects', 'abc')
+    expect(readEffects()).toBe(DEFAULT_EFFECTS)
+    saveEffects(true)
+    expect(readEffects()).toBe(true)
+    saveEffects(false)
+    expect(readEffects()).toBe(false)
+  })
+
+  it('localStorage 會拋時回到預設、存檔不拋', () => {
+    g['localStorage'] = {
+      getItem: () => { throw new Error('blocked') },
+      setItem: () => { throw new Error('blocked') },
+    }
+    expect(readEffects()).toBe(DEFAULT_EFFECTS)
+    expect(() => saveEffects(true)).not.toThrow()
   })
 })

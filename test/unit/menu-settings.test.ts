@@ -33,7 +33,7 @@ function fixture() {
   vi.stubGlobal('window', { devicePixelRatio: 1 })
   const rows = {
     lang: new Element(), aimAssist: new Element(), quality: new Element(),
-    antialias: new Element(), volume: new Element(),
+    antialias: new Element(), effects: new Element(), volume: new Element(),
     mouse: new Range(), mouseValue: { textContent: '' },
     control: new Element(), recenter: new Element(),
   }
@@ -50,7 +50,9 @@ function fixture() {
       onMouseSensitivity: v => { events.push(['mouse', v]); view.renderMouseSensitivity(v) },
       onControl: (m, r) => { events.push(['control', m, r]); view.renderControl(m, r) },
       onLang: v => { events.push(['lang', v, settings.hidden]); view.renderLang(v) },
-      onAntialias: v => { events.push(['reload', v]); view.renderAntialias(v) },
+      onReload: (aa, fx) => {
+        events.push(['reload', aa, fx]); view.renderAntialias(aa); view.renderEffects(fx, true)
+      },
     },
     element => { element.hidden = false }, element => { element.hidden = true },
   )
@@ -95,8 +97,55 @@ describe('設定頁的確定才套用', () => {
     expect(f.events[3]).toEqual(['mouse', 3.2])
     expect(f.events[0]).toEqual(['quality', 0.5])
     expect(f.events[1]).toEqual(['volume', null])
-    expect(f.events[5]).toEqual(['reload', false])
+    expect(f.events[5]).toEqual(['reload', false, false])
     expect(f.reload.hidden).toBe(true)
+  })
+
+  it('只改畫面效果也先問；確認後兩項一起送', () => {
+    const f = fixture()
+    f.view.renderEffects(false, true)
+    f.view.openSettings()
+    f.rows.effects.children[0]!.click()
+    f.view.applySettings()
+    expect(f.events).toEqual([])
+    expect(f.reload.hidden).toBe(false)
+    f.view.commitReload()
+    expect(f.events).toEqual([['reload', true, true]])
+  })
+
+  it('抗鋸齒與畫面效果一起改，送出的是兩個草稿', () => {
+    const f = fixture()
+    f.view.renderEffects(false, true)
+    f.view.openSettings()
+    f.rows.antialias.children[1]!.click()
+    f.rows.effects.children[0]!.click()
+    f.view.applySettings()
+    f.view.commitReload()
+    expect(f.events).toEqual([['reload', false, true]])
+  })
+
+  it('拒絕重載時兩項都回到已生效的值', () => {
+    const f = fixture()
+    f.view.renderEffects(false, true)
+    f.view.openSettings()
+    f.rows.antialias.children[1]!.click()
+    f.rows.effects.children[0]!.click()
+    f.view.applySettings()
+    f.view.cancelReload()
+    expect(f.rows.antialias.children[0]!.className).toBe('on')
+    expect(f.rows.effects.children[1]!.className).toBe('on')
+    f.view.applySettings()
+    expect(f.events).toEqual([])
+    expect(f.reload.hidden).toBe(true)
+  })
+
+  /** 裝置畫不了半浮點畫面：「開」按不下去 */
+  it('裝置不支援時畫面效果的「開」按不下去', () => {
+    const f = fixture()
+    f.view.renderEffects(false, false)
+    f.view.openSettings()
+    expect(f.rows.effects.children[0]!.disabled).toBe(true)
+    expect(f.rows.effects.children[1]!.disabled).toBe(false)
   })
 
   it('拒絕重載只退回反鋸齒；語言在設定頁關掉之後才換', () => {

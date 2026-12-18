@@ -1,0 +1,281 @@
+import {
+  HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderChunk,
+  ShaderMaterial, Vector2, WebGLRenderTarget,
+  type Camera, type Object3D, type WebGLRenderer,
+} from 'three'
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
+import { KNEE_DEFAULT, KNEE_GLSL } from './toneCurve'
+
+/**
+ * # 畫面效果：半浮點畫面與輸出趟
+ *
+ * 開著時場景畫進一張 RGBA16F 畫面（`hdrChunks.ts` 讓它存 sRGB 編碼值、不夾在 1），最後
+ * 一趟全螢幕四邊形把它解碼成線性、乘曝光、套色調曲線、編碼成 sRGB 寫到畫布。
+ *
+ * 【`renderer.toneMapping` 永遠是 NoToneMapping】曲線函式由這裡的著色器自己帶。設了它，
+ * 關的時候畫回畫布的材質也會被套曲線（`WebGLPrograms.js` 的 toneMapping 判斷）。
+ *
+ * 【輸出趟不 include `colorspace_fragment`】它自己編碼；include 的話被 `hdrChunks` 的覆寫
+ * 再編一次。
+ *
+ * 【輸出趟不重設 `renderer.info`】`core/perf.ts` 讀這一幀的繪製數；輸出趟多畫一次、而
+ * `autoReset` 開著的話，讀到的只剩它自己。
+ */
+
+/** 色調曲線。`id` 是著色器裡 `HDR_CURVE` 的值 */
+export const HDR_CURVES = [
+  { name: 'knee', id: 0 },
+  { name: 'neutral', id: 1 },
+  { name: 'aces', id: 2 },
+  { name: 'agx', id: 3 },
+] as const
+
+export type HdrCurve = (typeof HDR_CURVES)[number]['name']
+
+/** 抗鋸齒：半浮點畫面多重取樣、輸出趟做 FXAA、不做 */
+export type HdrAntialias = 'msaa' | 'fxaa' | 'none'
+
+export interface HdrOptions {
+  curve: HdrCurve
+  /** 膝蓋曲線的膝點（線性） */
+  knee: number
+  /** 套曲線之前乘的倍率 */
+  exposure: number
+  aa: HdrAntialias
+  /** `aa === 'msaa'` 時想要的取樣數；實際取裝置支援、不超過它的最大值 */
+  samples: number
+}
+
+export interface HdrFrame {
+  /** 實際的設定（取樣數是裝置支援之後的） */
+  readonly options: Readonly<HdrOptions>
+  /** 場景畫進的半浮點畫面（暖機要把目標設成它再編譯） */
+  readonly target: WebGLRenderTarget
+  /** 畫場景到半浮點畫面，再跑輸出趟到畫布 */
+  draw(scene: Object3D, camera: Camera): void
+  /** 只跑輸出趟（半浮點畫面已經畫好） */
+  present(): void
+  /** 跟著畫布的繪圖緩衝尺寸（像素） */
+  setSize(width: number, height: number): void
+  setOptions(next: Partial<HdrOptions>): void
+  /** 輸出趟的場景與相機：暖機時編譯用 */
+  readonly outputScene: Scene
+  readonly outputCamera: Camera
+  dispose(): void
+}
+
+/**
+ * 取不超過 `want` 的最大支援取樣數；沒有就 0。`supported` 是
+ * `getInternalformatParameter(RENDERBUFFER, RGBA16F, SAMPLES)` 的結果（遞減，可能是空的：
+ * 半浮點多重取樣是可選能力）
+ */
+export function pickSamples(supported: readonly number[], want: number): number {
+  let best = 0
+  for (const s of supported) if (s <= want && s > best) best = s
+  return best
+}
+
+const FXAA_DECLS = ['uniform sampler2D tDiffuse;', 'uniform vec2 resolution;', 'varying vec2 vUv;']
+
+/**
+ * three `FXAAShader` 的片段字串拿掉它自己的宣告與 `main`，留下 `ApplyFXAA` 等函式。
+ * 原文對不上就丟 —— three 升版改了它時不能靜默變成沒有抗鋸齒
+ */
+export function fxaaFunctions(source: string): string {
+  let out = source
+  for (const d of FXAA_DECLS) {
+    if (!out.includes(d)) throw new Error(`hdrFrame：FXAA 找不到 ${d}`)
+    out = out.replace(d, '')
+  }
+  const main = out.search(/void\s+main\s*\(\s*\)/)
+  if (main < 0 || !out.includes('vec4 ApplyFXAA(')) throw new Error('hdrFrame：FXAA 的結構變了')
+  return out.slice(0, main)
+}
+
+const OUTPUT_VERTEX = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4( position.xy, 0.0, 1.0 );
+}
+`
+
+/**
+ * 輸出趟的片段著色器。`fxaa` 決定讀畫面時走不走 FXAA（在 sRGB 編碼值上做，正是 FXAA
+ * 預期的輸入）。曲線由 `HDR_CURVE` define 選；Neutral／ACES／AgX 用 three
+ * `tonemapping_pars_fragment` 原文提供的函式
+ */
+export function hdrOutputFragment(fxaa: boolean): string {
+  return /* glsl */ `
+uniform sampler2D tDiffuse;
+uniform vec2 resolution;
+uniform float uExposure;
+uniform float uKnee;
+varying vec2 vUv;
+${ShaderChunk.tonemapping_pars_fragment}
+${KNEE_GLSL}
+${fxaa ? fxaaFunctions(FXAAShader.fragmentShader) : ''}
+void main() {
+  vec4 encoded = ${fxaa ? 'ApplyFXAA( tDiffuse, resolution, vUv )' : 'texture2D( tDiffuse, vUv )'};
+  vec3 c = sRGBTransferEOTF( vec4( encoded.rgb, 1.0 ) ).rgb * uExposure;
+  #if HDR_CURVE == ${HDR_CURVES[0].id}
+    c = hdrKnee( c, uKnee );
+  #elif HDR_CURVE == ${HDR_CURVES[1].id}
+    c = NeutralToneMapping( c );
+  #elif HDR_CURVE == ${HDR_CURVES[2].id}
+    c = ACESFilmicToneMapping( c );
+  #elif HDR_CURVE == ${HDR_CURVES[3].id}
+    c = AgXToneMapping( c );
+  #endif
+  gl_FragColor = vec4( sRGBTransferOETF( vec4( c, 1.0 ) ).rgb, 1.0 );
+}
+`
+}
+
+/** 預設設定。抗鋸齒的「開」對應哪一種由呼叫端給（量測之後定） */
+export const HDR_DEFAULTS: Readonly<HdrOptions> = {
+  curve: 'knee', knee: KNEE_DEFAULT, exposure: 1, aa: 'msaa', samples: 4,
+}
+
+/**
+ * 這台裝置畫得了半浮點畫面嗎（WebGL2 ＋ `EXT_color_buffer_float`）。
+ *
+ * 【在另一張離屏畫布上查】遊戲的 context 建立時就要知道 `antialias` 給什麼，查不能等它
+ * 建好；查完立刻釋放，不佔 context 名額
+ */
+export function hdrSupported(): boolean {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2')
+    if (gl === null) return false
+    const ok = gl.getExtension('EXT_color_buffer_float') !== null
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    return ok
+  } catch {
+    return false
+  }
+}
+
+/** 裝置支援的半浮點取樣數 */
+function supportedSamples(renderer: WebGLRenderer): number[] {
+  const gl = renderer.getContext() as WebGL2RenderingContext
+  const list = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array | null
+  return list === null ? [] : Array.from(list)
+}
+
+export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOptions> = {}): HdrFrame {
+  const supported = supportedSamples(renderer)
+  const options: HdrOptions = { ...HDR_DEFAULTS, ...initial }
+
+  const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: true, stencilBuffer: false })
+  target.texture.name = 'hdr-frame'
+  target.texture.minFilter = LinearFilter
+  target.texture.magFilter = LinearFilter
+  target.texture.generateMipmaps = false
+
+  const resolution = new Vector2(1, 1)
+  const material = new ShaderMaterial({
+    uniforms: {
+      tDiffuse: { value: target.texture },
+      resolution: { value: resolution },
+      uExposure: { value: options.exposure },
+      uKnee: { value: options.knee },
+      // `tonemapping_pars_fragment` 的曲線函式自己乘它；曝光已經由 uExposure 乘過
+      toneMappingExposure: { value: 1 },
+    },
+    vertexShader: OUTPUT_VERTEX,
+    fragmentShader: hdrOutputFragment(false),
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  })
+  const quadGeometry = new PlaneGeometry(2, 2)
+  const outputScene = new Scene()
+  const quad = new Mesh(quadGeometry, material)
+  quad.frustumCulled = false
+  outputScene.add(quad)
+  const outputCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
+
+  function setSamples(samples: number): void {
+    options.samples = samples
+    if (target.samples === samples) return
+    target.samples = samples
+    target.dispose()
+  }
+
+  /** 綁一次目標（第一次綁會配置附件），查這個顏色＋深度的組合完不完整 */
+  function complete(): boolean {
+    const gl = renderer.getContext()
+    const previous = renderer.getRenderTarget()
+    renderer.setRenderTarget(target)
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+    renderer.setRenderTarget(previous)
+    return ok
+  }
+
+  /**
+   * 依設定挑取樣數。取樣清單只說格式支援，不保證附件組合完整：多重取樣不支援或不完整時
+   * 退到 FXAA
+   */
+  function applySamples(): void {
+    const want = options.aa === 'msaa' ? pickSamples(supported, options.samples) : 0
+    if (options.aa === 'msaa' && want === 0) options.aa = 'fxaa'
+    setSamples(want)
+    if (want > 0 && !complete()) {
+      console.warn(`hdrFrame：${want} 倍多重取樣的畫面不完整，改用 FXAA`)
+      options.aa = 'fxaa'
+      setSamples(0)
+    }
+  }
+
+  function applyShader(): void {
+    const fxaa = options.aa === 'fxaa'
+    material.fragmentShader = hdrOutputFragment(fxaa)
+    material.defines = { HDR_CURVE: HDR_CURVES.find((c) => c.name === options.curve)!.id }
+    material.uniforms['uExposure']!.value = options.exposure
+    material.uniforms['uKnee']!.value = options.knee
+    material.needsUpdate = true
+  }
+
+  applySamples()
+  applyShader()
+
+  function present(): void {
+    const autoReset = renderer.info.autoReset
+    renderer.info.autoReset = false
+    try {
+      renderer.setRenderTarget(null)
+      renderer.render(outputScene, outputCamera)
+    } finally {
+      renderer.info.autoReset = autoReset
+    }
+  }
+
+  return {
+    get options() { return options },
+    target,
+    outputScene,
+    outputCamera,
+    draw(scene, camera) {
+      renderer.setRenderTarget(target)
+      renderer.render(scene, camera)
+      present()
+    },
+    present,
+    setSize(width, height) {
+      const w = Math.max(1, Math.round(width))
+      const h = Math.max(1, Math.round(height))
+      if (target.width !== w || target.height !== h) target.setSize(w, h)
+      resolution.set(1 / w, 1 / h)
+    },
+    setOptions(next) {
+      Object.assign(options, next)
+      applySamples()
+      applyShader()
+    },
+    dispose() {
+      target.dispose()
+      material.dispose()
+      quadGeometry.dispose()
+    },
+  }
+}

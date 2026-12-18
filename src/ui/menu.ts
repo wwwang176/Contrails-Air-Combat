@@ -70,6 +70,8 @@ export interface Menu {
   renderQuality(pixelRatio: number): void
   /** 同上，抗鋸齒目前**已生效**的值 */
   renderAntialias(on: boolean): void
+  /** 同上，畫面效果目前**已生效**的值；`available` 為 false 時「開」按不下去 */
+  renderEffects(on: boolean, available: boolean): void
   /** 同上，音量目前**已生效**的值（null 是關閉） */
   renderVolume(db: number | null): void
   /** 同上，瞄準輔助目前**已生效**的值 */
@@ -187,6 +189,7 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
     perf: q('sk-perf'),
     quality: q('set-quality'),
     antialias: q('set-aa'),
+    effects: q('set-effects'),
     volume: q('set-volume'),
     aimAssist: q('set-assist'),
     mouse: q('set-mouse') as HTMLInputElement,
@@ -257,8 +260,8 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
 
   const {
     openSettings, applySettings, resetSettings, commitReload, cancelReload, drawSettingRows,
-    renderLang, renderQuality, renderAntialias, renderVolume, renderAimAssist, renderMouseSensitivity,
-    renderControl,
+    renderLang, renderQuality, renderAntialias, renderEffects, renderVolume, renderAimAssist,
+    renderMouseSensitivity, renderControl,
   } = createMenuSettings(el, settings, reloadAsk, hooks, openOverlay, closeOverlay)
 
   renderCampaign()
@@ -314,6 +317,7 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
     renderLang,
     renderQuality,
     renderAntialias,
+    renderEffects,
     renderAimAssist,
     renderMouseSensitivity,
     renderControl,
