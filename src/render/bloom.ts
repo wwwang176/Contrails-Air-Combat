@@ -81,8 +81,13 @@ const TAPS = /* glsl */ `
 
 const LUMA = 'vec3( 0.2126, 0.7152, 0.0722 )'
 
-/** 全解析度的編碼值 → 第一級：解碼、夾上限、扣門檻（軟膝）、Karis 加權平均 */
-const PREFILTER_FRAGMENT = /* glsl */ `
+/**
+ * 全解析度的編碼值 → 第一級：解碼、夾上限、扣門檻（軟膝）、Karis 加權平均。
+ *
+ * 每個取樣點讀周圍 4 個原始像素，**各自**判門檻後才按雙線性權重混合。用硬體插值的話，
+ * 細亮線先跟旁邊的暗像素平均掉：1 像素寬、線性 2.5 的線剩 0.5，達不到門檻，曳光彈不發光
+ */
+export const PREFILTER_FRAGMENT = /* glsl */ `
 uniform sampler2D tSource;
 uniform vec2 uTexel;
 uniform float uThreshold;
@@ -102,8 +107,21 @@ vec3 pick( vec3 encoded ) {
   return c * ( max( soft, y - uThreshold ) / max( y, 1e-5 ) );
 }
 
+vec3 texel( ivec2 p, ivec2 hi ) {
+  return pick( texelFetch( tSource, clamp( p, ivec2( 0 ), hi ), 0 ).rgb );
+}
+
 vec3 tap( vec2 o ) {
-  return pick( texture2D( tSource, vUv + o * uTexel ).rgb );
+  ivec2 hi = textureSize( tSource, 0 ) - 1;
+  vec2 f = ( vUv + o * uTexel ) * vec2( hi + 1 ) - 0.5;
+  vec2 base = floor( f );
+  vec2 w = f - base;
+  ivec2 p = ivec2( base );
+  vec3 c00 = texel( p, hi );
+  vec3 c10 = texel( p + ivec2( 1, 0 ), hi );
+  vec3 c01 = texel( p + ivec2( 0, 1 ), hi );
+  vec3 c11 = texel( p + ivec2( 1, 1 ), hi );
+  return mix( mix( c00, c10, w.x ), mix( c01, c11, w.x ), w.y );
 }
 
 float karis( vec3 c ) {
