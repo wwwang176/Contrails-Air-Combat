@@ -21,8 +21,7 @@ async function run(browser: Browser, effects: boolean): Promise<void> {
   const errors: string[] = []
   page.on('console', (m) => { if (m.text().includes('Shader Error') || m.type() === 'error') errors.push(m.text()) })
   page.on('pageerror', (e) => errors.push(String(e)))
-  await page.addInitScript((on: boolean) => { localStorage.setItem('gfx.effects', on ? '1' : '0') }, effects)
-  await page.goto(URL)
+  await page.goto(effects ? URL : `${URL}?effects=0`)
   await page.click('[data-act="start"]')
   await page.click('[data-act="skirmish"]')
   await page.click('#sk-terrain button')

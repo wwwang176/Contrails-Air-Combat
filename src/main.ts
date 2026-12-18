@@ -24,12 +24,13 @@ import { FixedStepAccumulator, MAX_FRAME_SECONDS, clampFrameSeconds } from './co
 import { createPerfOverlay } from './core/perf'
 import { createRangeProbe } from './hud/rangeProbe'
 import { createScene } from './render/scene'
-import { hdrSupported, type HdrOptions } from './render/hdrFrame'
+import { SPEED_BLUR, createSpeedBlur } from './render/speedBlur'
+import type { HdrOptions } from './render/hdrFrame'
 import { hdrPeakStats } from './render/hdrProbe'
 import { GLOW_GAIN, syncGlowGains, type GlowKind } from './render/glowGain'
 import { REFLECTION, enableReflection, reflectionState, refreshReflection } from './render/environment'
 import {
-  fieldInnerFor, readAntialias, readEffects, readQuality, saveAntialias, saveEffects, saveQuality,
+  effectsRequested, fieldInnerFor, readAntialias, readPostFx, readQuality, saveAntialias, savePostFx, saveQuality,
 } from './render/quality'
 import { readVolume, saveVolume } from './audio/volume'
 import { createAudioEngine } from './audio/engine'
@@ -219,7 +220,8 @@ import { assetUrl } from './core/asset'
 import { createBattleAudioController } from './app/battleAudioController'
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement
-const ctx = createScene(canvas, 'noon', { effects: readEffects() })
+const ctx = createScene(canvas, 'noon', { effects: effectsRequested(location.search) })
+const speedBlur = createSpeedBlur(ctx.hdr)
 const perf = createPerfOverlay(ctx.renderer)
 const rangeProbe = createRangeProbe()
 /**
@@ -1830,6 +1832,13 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
   )
 
   cameraSmoke.update(ctx.scene, ctx.camera, frameSeconds, worldSeconds)
+  // 【只在鏡頭跟著活著的玩家、戰鬥還在打時糊】陣亡後速度與位置停在墜毀那一刻，
+  // 定住的鏡頭會被糊上一層假的拖影；導覽與上帝視角的滑回中鏡頭在任意位置；
+  // 結算慢動作時世界只走 5%，全速的拖影對不上畫面
+  speedBlur.update(
+    frameSeconds, ctx.camera, renderPos, aircraft.state.velocity, agl, aircraft.spec.wing.span / 2,
+    player.alive && battle.outcome === 'fighting' && !input.godView && !missionIntro.busy && !godBlend.active,
+  )
   ctx.draw(ctx.scene, ctx.camera)
   cameraSmoke.render(ctx.renderer)
 
@@ -2226,12 +2235,21 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
     // 【自己重畫】選單不記得目前的檔位，按鈕的選中狀態要由這裡再餵一次
     menu.renderQuality(pixelRatio)
   },
-  onReload(antialias, effects) {
+  onReload(antialias) {
     // 【選單已經問過了】它只在玩家按下「儲存並重新載入」之後才送這個事件。
-    // 兩項都是建立 context 時決定的，換不了，所以只能整個重來一次
+    // 抗鋸齒是建立 context 時決定的，換不了，所以只能整個重來一次
     saveAntialias(antialias)
-    saveEffects(effects)
     location.reload()
+  },
+  // 【沒有畫面效果時只存不套】這一次沒有半浮點畫面，三項都沒有東西可套
+  onPostFx(fx) {
+    savePostFx(fx)
+    if (ctx.hdr !== null) {
+      ctx.hdr.setOptions({ bloom: fx.bloom, speedBlur: fx.speedBlur })
+      syncGlowGains(fx.bloom)
+      enableReflection(fx.reflection)
+    }
+    menu.renderPostFx(fx)
   },
   onVolume(db) {
     audio.setVolume(db)
@@ -2269,8 +2287,9 @@ ctx.setQuality(startQuality)
 menu.renderQuality(startQuality)
 // 抗鋸齒在 `createScene` 就讀過並套用了，這裡只是把按鈕標成同一個值
 menu.renderAntialias(readAntialias())
-// 標的是這次實際生效的值：裝置不支援時存著的「開」不會生效，按鈕標「關」、「開」按不下去
-menu.renderEffects(ctx.hdr !== null, hdrSupported())
+// 裝置畫不了畫面效果時三個細項按不下去
+menu.renderEffectsAvailable(ctx.hdr !== null)
+menu.renderPostFx(readPostFx())
 menu.renderVolume(readVolume())
 menu.renderAimAssist(aimAssist.enabled)
 menu.renderMouseSensitivity(input.mouseSensitivity)
@@ -2294,6 +2313,7 @@ function frame(now: number) {
   // 【螺旋槳殘影每一幀都轉】選單短片、機庫也有。戰鬥中照遊戲的流速（暫停不動、結算慢動作一起慢）。
   // 【載入中當成戰鬥外】第一場載入時畫面已經是 battle，但 `battle` 還沒建
   const inBattle = screen === 'battle' && !loadingBattle
+  if (!inBattle) speedBlur.clear()
   const propBlurSeconds = !inBattle ? frameSeconds : paused ? 0 : frameSeconds * timeScale(battle.outcome, sinceBattleEnd)
   advancePropBlur(propBlurSeconds)
   touch.sync(
@@ -2470,6 +2490,8 @@ if (initialRecoveryFailure !== null) {
   // 【一定要排乾】少了它，定格拍到的是還在補格的植被 —— 而且每次拍到的
   // 進度都不一樣，`pixel-identical` 會變成隨機紅
   terrain.settle?.()
+  // 速度模糊的中心是上一個鏡頭投影的：換了鏡頭還留著的話，定格畫面會帶一層不定的拖影
+  speedBlur.clear()
   return { yawDeg, pitchDeg, altitude, time, x, z, fov }
 }
 
@@ -2515,6 +2537,34 @@ if (initialRecoveryFailure !== null) {
     else enableReflection(on)
   }
   return { ...REFLECTION, ...reflectionState() }
+}
+
+/**
+ * 高砲空爆（**量測出口**）：在鏡頭前方 `dist` m、左右上下 `spread` m 內排 `n` 發，殺傷半徑與
+ * 傷害都是 0，閃光、黑雲、震動照正常的表現路徑出。要在模擬走著的時候叫（事件在下一步消費）
+ */
+;(window as unknown as Record<string, unknown>)['__flak'] = (n = 6, dist = 800, spread = 150) => {
+  const c = ctx.camera.position
+  const f = new Vector3(0, 0, -1).applyQuaternion(ctx.camera.quaternion)
+  const r = new Vector3(1, 0, 0).applyQuaternion(ctx.camera.quaternion)
+  const u = new Vector3(0, 1, 0).applyQuaternion(ctx.camera.quaternion)
+  for (let k = 0; k < n; k++) {
+    const a = (hash01(k * 7919 + 3) * 2 - 1) * spread
+    const b = (hash01(k * 7919 + 4) * 2 - 1) * spread * 0.5
+    pushBurst(world.burstEvents,
+      c.x + f.x * dist + r.x * a + u.x * b, c.y + f.y * dist + r.y * a + u.y * b, c.z + f.z * dist + r.z * a + u.z * b,
+      player.team === 'blue' ? 0 : 1, 0, 0)
+  }
+  return world.burstEvents.count
+}
+
+/**
+ * 速度模糊（**量測出口**）：給參數就改 `SPEED_BLUR`，下一幀生效。回傳目前的值。
+ * 畫面效果關著時沒有模糊
+ */
+;(window as unknown as Record<string, unknown>)['__blur'] = (next?: Partial<typeof SPEED_BLUR>) => {
+  if (next !== undefined) Object.assign(SPEED_BLUR, next)
+  return { ...SPEED_BLUR }
 }
 
 /**

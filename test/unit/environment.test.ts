@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Color, MeshStandardMaterial, SRGBColorSpace, ShaderChunk, ShaderLib, Texture } from 'three'
 import {
   BARE_METAL, ENV_GROUND_BAND, ENV_HEIGHT, ENV_WIDTH, REFLECTION, bareMetalMask, envColorAt, fillEnvironment,
-  registerReflective, setEnvironmentMap, specularOnlyMaps,
+  enableReflection, publishEnvironment, registerReflective, setEnvironmentMap, specularOnlyMaps,
 } from '../../src/render/environment'
 import { DAY_PALETTES, paletteSkyColorAt } from '../../src/render/timeOfDay'
 
@@ -87,6 +87,22 @@ describe('反射材質登記', () => {
     setEnvironmentMap(m.envMap)
     expect(m.envMapIntensity).toBe(old + 0.5)
     REFLECTION.glass = old
+    setEnvironmentMap(null)
+  })
+
+  it('玩家關掉反光：換時段畫好的新環境圖先收著不套，開回來才套上', () => {
+    const m = new MeshStandardMaterial()
+    registerReflective(m, 'paint')
+    const tex = new Texture()
+    publishEnvironment(tex)
+    expect(m.envMap).toBe(tex)
+    enableReflection(false)
+    expect(m.envMap).toBeNull()
+    const tex2 = new Texture()
+    publishEnvironment(tex2)
+    expect(m.envMap).toBeNull()
+    enableReflection(true)
+    expect(m.envMap).toBe(tex2)
     setEnvironmentMap(null)
   })
 

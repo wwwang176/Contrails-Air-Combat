@@ -198,13 +198,22 @@ export function refreshReflection(): void {
 
 /** 最近一次畫好的環境圖。`enableReflection` 用它關了再開 */
 let built: Texture | null = null
+/** 玩家要不要反光（設定頁）。關著時換時段畫好的新圖也不套 */
+let wanted = true
 
 /**
- * 整個環境反射關掉或開回來（量測出口用：同一格比對有無反射）。開關會讓登記的材質
- * 重編程式，不要在遊戲中途用
+ * 整個環境反射關掉或開回來（設定頁、量測出口）。開關會讓登記的材質重編程式，
+ * 切換的那一幀會頓一下
  */
 export function enableReflection(on: boolean): void {
+  wanted = on
   setEnvironmentMap(on ? built : null)
+}
+
+/** 新畫好的環境圖：記下來，玩家要反光才套上 */
+export function publishEnvironment(tex: Texture): void {
+  built = tex
+  setEnvironmentMap(wanted ? built : null)
 }
 
 export interface Environment {
@@ -233,8 +242,7 @@ export function createEnvironment(renderer: WebGLRenderer): Environment {
       source.needsUpdate = true
       // 傳入上一次的目標就畫回同一張：尺寸不變，材質的程式不必重編
       target = pmrem.fromEquirectangular(source, target)
-      built = target.texture
-      setEnvironmentMap(built)
+      publishEnvironment(target.texture)
     },
     dispose() {
       setEnvironmentMap(null)

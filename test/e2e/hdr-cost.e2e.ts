@@ -95,12 +95,9 @@ async function open(
 ): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 1707, height: 960 }, deviceScaleFactor: 1.5 })
   page.on('pageerror', (e) => console.log('  pageerror', String(e).slice(0, 300)))
-  await page.addInitScript((on: boolean) => {
-    localStorage.setItem('gfx.effects', on ? '1' : '0')
-    localStorage.setItem('gfx.pixelRatio', '1.5')
-  }, effects)
+  await page.addInitScript(() => { localStorage.setItem('gfx.pixelRatio', '1.5') })
   await page.addInitScript(installTimer)
-  await page.goto(URL)
+  await page.goto(effects ? URL : `${URL}?effects=0`)
   await page.click('[data-act="start"]')
   await page.click('[data-act="skirmish"]')
   // 戰場那一格是摘要按鈕，點開挑選框再挑

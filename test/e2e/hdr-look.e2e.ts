@@ -38,8 +38,7 @@ async function shootSet(browser: Browser, effects: boolean, curves: string[]): P
   const errors: string[] = []
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${m.type()}: ${m.text()}`) })
   page.on('pageerror', (e) => errors.push(String(e)))
-  await page.addInitScript((on: boolean) => { localStorage.setItem('gfx.effects', on ? '1' : '0') }, effects)
-  await page.goto(URL)
+  await page.goto(effects ? URL : `${URL}?effects=0`)
   await page.click('[data-act="start"]')
   await page.click('[data-act="skirmish"]')
   await page.click('#skirmish [data-act="fight"]')

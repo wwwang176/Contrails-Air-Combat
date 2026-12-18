@@ -34,11 +34,11 @@ export interface QualityLevel {
  * 還是順，不是解析度乘數。
  */
 export const QUALITY_LEVELS: readonly QualityLevel[] = [
-  { labelKey: 'settings.quality.ultra', pixelRatio: 2, fieldInner: 500 },
-  { labelKey: 'settings.quality.sharp', pixelRatio: 1.5, fieldInner: 500 },
-  { labelKey: 'settings.quality.balanced', pixelRatio: 1, fieldInner: 0 },
-  { labelKey: 'settings.quality.smooth', pixelRatio: 0.75, fieldInner: 0 },
-  { labelKey: 'settings.quality.fast', pixelRatio: 0.5, fieldInner: 0 },
+  { labelKey: 'settings.res.highest', pixelRatio: 2, fieldInner: 500 },
+  { labelKey: 'settings.res.high', pixelRatio: 1.5, fieldInner: 500 },
+  { labelKey: 'settings.res.medium', pixelRatio: 1, fieldInner: 0 },
+  { labelKey: 'settings.res.low', pixelRatio: 0.75, fieldInner: 0 },
+  { labelKey: 'settings.res.lowest', pixelRatio: 0.5, fieldInner: 0 },
 ]
 
 /** 沒有設定過時用的檔位：平衡 */
@@ -148,32 +148,119 @@ export function saveAntialias(on: boolean): void {
 }
 
 /**
- * 「畫面效果」：場景畫進半浮點畫面、再套色調曲線輸出（`render/hdrFrame.ts`）。
+ * 畫面效果（場景畫進半浮點畫面、再套色調曲線輸出，`render/hdrFrame.ts`）要不要開。
+ * 裝置畫得了就一律開，玩家只能關底下的細項（`PostFx`）。
  *
- * 【換它要重新載入】開著時 context 不帶畫布抗鋸齒、兩個 chunk 在第一次編譯前改寫
- * （`render/hdrChunks.ts`），兩件都只能在建 renderer 時決定。
+ * 【網址帶 `?effects=0` 才關】只給開發對照用（探針比開關兩種畫面）。不讀舊的
+ * `gfx.effects` 存檔：那個鍵在改抗鋸齒時會一起存成 0，照讀的話那些玩家永遠開不了，
+ * 設定頁上也沒有開關可以救
  */
-export const EFFECTS_LEVELS: readonly { labelKey: MessageKey; value: boolean }[] = [
+export function effectsRequested(search: string): boolean {
+  return new URLSearchParams(search).get('effects') !== '0'
+}
+
+/** 開與關兩個選項（光暈、反光、速度模糊各一列） */
+export const POST_FX_LEVELS: readonly { labelKey: MessageKey; value: boolean }[] = [
   { labelKey: 'common.on', value: true },
   { labelKey: 'common.off', value: false },
 ]
 
-/** 沒有設定過時的畫面效果：關 */
-export const DEFAULT_EFFECTS = false
-
-const EFFECTS_KEY = 'gfx.effects'
-
-export function readEffects(): boolean {
-  try {
-    const v = localStorage.getItem(EFFECTS_KEY)
-    return v === '1' ? true : v === '0' ? false : DEFAULT_EFFECTS
-  } catch {
-    return DEFAULT_EFFECTS
-  }
+/**
+ * 畫面效果的三個細項：光暈（`bloom.ts`）、環境反光（`environment.ts`）、速度模糊
+ * （`speedBlur.ts`）。預設全開，電腦跑不動的玩家自己關。三項都能在遊戲中直接切換，
+ * 不必重新載入；裝置畫不了畫面效果時都沒有作用
+ */
+export interface PostFx {
+  bloom: boolean
+  reflection: boolean
+  speedBlur: boolean
 }
 
-export function saveEffects(on: boolean): void {
+export const DEFAULT_POST_FX: Readonly<PostFx> = { bloom: true, reflection: true, speedBlur: true }
+
+const POST_FX_KEYS: Readonly<Record<keyof PostFx, string>> = {
+  bloom: 'gfx.bloom', reflection: 'gfx.reflection', speedBlur: 'gfx.speedBlur',
+}
+
+export function readPostFx(): PostFx {
+  const out = { ...DEFAULT_POST_FX }
+  for (const k of Object.keys(POST_FX_KEYS) as (keyof PostFx)[]) {
+    try {
+      const v = localStorage.getItem(POST_FX_KEYS[k])
+      if (v === '1' || v === '0') out[k] = v === '1'
+    } catch { /* 同上 */ }
+  }
+  return out
+}
+
+export function savePostFx(fx: PostFx): void {
   try {
-    localStorage.setItem(EFFECTS_KEY, on ? '1' : '0')
+    for (const k of Object.keys(POST_FX_KEYS) as (keyof PostFx)[]) localStorage.setItem(POST_FX_KEYS[k], fx[k] ? '1' : '0')
   } catch { /* 同上 */ }
+}
+
+/** 設定頁上畫面那幾列的值 */
+export interface Graphics {
+  pixelRatio: number
+  antialias: boolean
+  fx: PostFx
+}
+
+export type PresetName = 'ultra' | 'sharp' | 'balanced' | 'smooth' | 'fast'
+
+/**
+ * 畫質預設，順序即按鈕順序，由高到低。**不另外存** —— 哪一個預設由各項的值認出來
+ * （`presetOf`），對不上就是自訂。三個細項目前每一檔都全開。
+ *
+ * 【平衡＝沒設定過的各項】新玩家看到的是「平衡」，不是「自訂」
+ */
+export const GRAPHICS_PRESETS: readonly { name: PresetName; labelKey: MessageKey; graphics: Readonly<Graphics> }[] = [
+  { name: 'ultra', labelKey: 'settings.quality.ultra', graphics: { pixelRatio: 2, antialias: true, fx: DEFAULT_POST_FX } },
+  { name: 'sharp', labelKey: 'settings.quality.sharp', graphics: { pixelRatio: 1.5, antialias: true, fx: DEFAULT_POST_FX } },
+  { name: 'balanced', labelKey: 'settings.quality.balanced', graphics: { pixelRatio: 1, antialias: true, fx: DEFAULT_POST_FX } },
+  { name: 'smooth', labelKey: 'settings.quality.smooth', graphics: { pixelRatio: 0.75, antialias: true, fx: DEFAULT_POST_FX } },
+  { name: 'fast', labelKey: 'settings.quality.fast', graphics: { pixelRatio: 0.5, antialias: false, fx: DEFAULT_POST_FX } },
+]
+
+/** 這台螢幕實際畫出來的解析度檔位：不高於 `pixelRatio`、又有作用的最高一檔 */
+function effectiveRatio(pixelRatio: number, devicePixelRatio: number): number {
+  for (const q of QUALITY_LEVELS) {
+    if (q.pixelRatio <= pixelRatio && qualityAvailable(q.pixelRatio, devicePixelRatio)) return q.pixelRatio
+  }
+  return QUALITY_LEVELS[QUALITY_LEVELS.length - 1]!.pixelRatio
+}
+
+/** 兩組設定在這台螢幕上畫出來一樣嗎。畫不了畫面效果（`fxMatters` false）時不比三個細項 */
+function sameGraphics(a: Graphics, b: Graphics, devicePixelRatio: number, fxMatters: boolean): boolean {
+  if (effectiveRatio(a.pixelRatio, devicePixelRatio) !== effectiveRatio(b.pixelRatio, devicePixelRatio)) return false
+  if (a.antialias !== b.antialias) return false
+  if (!fxMatters) return true
+  return a.fx.bloom === b.fx.bloom && a.fx.reflection === b.fx.reflection && a.fx.speedBlur === b.fx.speedBlur
+}
+
+/** 套上一個預設的各項（新物件）。解析度夾到這台螢幕畫得到的最高檔 */
+export function presetGraphics(name: PresetName, devicePixelRatio: number): Graphics {
+  const g = GRAPHICS_PRESETS.find((p) => p.name === name)!.graphics
+  return { ...g, pixelRatio: effectiveRatio(g.pixelRatio, devicePixelRatio), fx: { ...g.fx } }
+}
+
+/**
+ * 這個預設按不按得下去：在這台螢幕上與下一個預設畫出來一模一樣的不行（灰掉高的那個，
+ * 與解析度那一列同一個規則）。`effectsAvailable`：裝置畫得了畫面效果
+ */
+export function presetAvailable(name: PresetName, devicePixelRatio: number, effectsAvailable: boolean): boolean {
+  const i = GRAPHICS_PRESETS.findIndex((p) => p.name === name)
+  const lower = GRAPHICS_PRESETS[i + 1]
+  return lower === undefined || !sameGraphics(
+    presetGraphics(name, devicePixelRatio), presetGraphics(lower.name, devicePixelRatio), devicePixelRatio, effectsAvailable,
+  )
+}
+
+/** 這組設定是哪一個預設；都對不上是 `'custom'` */
+export function presetOf(g: Graphics, devicePixelRatio: number, effectsAvailable: boolean): PresetName | 'custom' {
+  for (const p of GRAPHICS_PRESETS) {
+    if (!presetAvailable(p.name, devicePixelRatio, effectsAvailable)) continue
+    if (sameGraphics(g, presetGraphics(p.name, devicePixelRatio), devicePixelRatio, effectsAvailable)) return p.name
+  }
+  return 'custom'
 }

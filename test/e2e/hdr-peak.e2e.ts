@@ -35,7 +35,6 @@ const hook = (page: Page, name: string, ...args: unknown[]): Promise<unknown> =>
 async function enter(browser: Browser, setup: Setup): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 })
   page.on('pageerror', (e) => console.log('   pageerror:', String(e).slice(0, 200)))
-  await page.addInitScript(() => { localStorage.setItem('gfx.effects', '1') })
   await page.goto(URL)
   await page.click('[data-act="start"]')
   if ('terrain' in setup) {

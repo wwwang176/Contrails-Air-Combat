@@ -1,8 +1,8 @@
 import { LANGS, LANG_NAME, withLang, type Lang } from '../i18n'
 import { applyStaticText } from '../i18n/dom'
 import {
-  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_EFFECTS, DEFAULT_QUALITY, EFFECTS_LEVELS, QUALITY_LEVELS,
-  qualityAvailable,
+  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_POST_FX, DEFAULT_QUALITY, GRAPHICS_PRESETS, POST_FX_LEVELS, QUALITY_LEVELS, presetAvailable, presetGraphics, presetOf, qualityAvailable,
+  type PostFx, type PresetName,
 } from '../render/quality'
 import { DEFAULT_VOLUME_DB, VOLUME_LEVELS } from '../audio/volume'
 import { AIM_ASSIST_LEVELS, DEFAULT_AIM_ASSIST } from '../input/aimAssistPreferences'
@@ -21,12 +21,17 @@ export interface MenuSettingsHooks {
    */
   onQuality(pixelRatio: number): void
   /**
-   * 設定裡換了抗鋸齒或畫面效果，而且玩家**已經在警告框上確認過**。兩項的草稿一起送。
+   * 設定裡換了抗鋸齒，而且玩家**已經在警告框上確認過**。
    *
-   * 【呼叫端要存檔並重新載入】兩項都在建立 WebGL context 時決定，換不了。選單只在
+   * 【呼叫端要存檔並重新載入】它在建立 WebGL context 時決定，換不了。選單只在
    * 玩家按下「儲存並重新載入」之後才送這個事件，所以呼叫端不必再問一次。
    */
-  onReload(antialias: boolean, effects: boolean): void
+  onReload(antialias: boolean): void
+  /**
+   * 設定裡按了確定、畫面效果的三個細項（光暈、反光、速度模糊）有變。呼叫端負責套用與記住；
+   * 三項都不必重新載入
+   */
+  onPostFx(fx: PostFx): void
   /** 設定裡按了確定、音量有變。null 是關閉。呼叫端負責套用與記住 */
   onVolume(db: number | null): void
   /** 設定裡按了確定、瞄準輔助有變。呼叫端負責套用與記住 */
@@ -45,9 +50,14 @@ export interface MenuSettingsHooks {
 interface SettingElements {
   readonly lang: HTMLElement
   readonly aimAssist: HTMLElement
+  /** 畫質預設：一次設定下面的解析度、抗鋸齒與畫面效果的三個細項 */
+  readonly preset: HTMLElement
+  /** 解析度 */
   readonly quality: HTMLElement
   readonly antialias: HTMLElement
-  readonly effects: HTMLElement
+  readonly bloom: HTMLElement
+  readonly reflection: HTMLElement
+  readonly speedBlur: HTMLElement
   readonly volume: HTMLElement
   /** 滑鼠靈敏度的拉桿（`<input type="range">`），範圍與步距寫在 index.html */
   readonly mouse: Pick<HTMLInputElement, 'value' | 'addEventListener'>
@@ -75,9 +85,9 @@ export function createMenuSettings(
   let appliedLang: Lang = 'zh'
   let appliedQuality = DEFAULT_QUALITY
   let appliedAa = DEFAULT_ANTIALIAS
-  let appliedEffects = DEFAULT_EFFECTS
-  /** 裝置畫得了半浮點畫面；不行的話「開」按不下去 */
+  /** 這一次有畫面效果（裝置畫得了半浮點畫面）；沒有的話三個細項按不下去 */
   let effectsAvailable = true
+  let appliedFx: PostFx = { ...DEFAULT_POST_FX }
   let appliedVolume: number | null = DEFAULT_VOLUME_DB
   let appliedAssist = false
   let appliedMouse = DEFAULT_MOUSE_SENSITIVITY
@@ -86,7 +96,7 @@ export function createMenuSettings(
   let draftLang: Lang = appliedLang
   let draftQuality = appliedQuality
   let draftAa = appliedAa
-  let draftEffects = appliedEffects
+  let draftFx: PostFx = { ...appliedFx }
   let draftVolume: number | null = appliedVolume
   let draftAssist = appliedAssist
   let draftMouse = appliedMouse
@@ -118,6 +128,26 @@ export function createMenuSettings(
     optRow(el.aimAssist,
       AIM_ASSIST_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '' })),
       draftAssist, (v) => { draftAssist = v; drawSettingRows() })
+    const dpr = window.devicePixelRatio
+    const current = presetOf(
+      { pixelRatio: draftQuality, antialias: draftAa, fx: draftFx }, dpr, effectsAvailable,
+    )
+    // 【自訂不是一個能選的預設】它只標出「各項對不上任何預設」，按了不做事
+    optRow<PresetName | 'custom'>(el.preset, [
+      ...GRAPHICS_PRESETS.map((p) => ({
+        labelKey: p.labelKey, value: p.name as PresetName | 'custom', sil: '',
+        disabled: !presetAvailable(p.name, dpr, effectsAvailable),
+      })),
+      { labelKey: 'settings.quality.custom', value: 'custom', sil: '', disabled: current !== 'custom' },
+    ], current, (v) => {
+      if (v === 'custom') return
+      const g = presetGraphics(v, dpr)
+      draftQuality = g.pixelRatio
+      draftAa = g.antialias
+      // 【畫不了畫面效果時不動細項】三列按不下去，玩家看不到也改不回存檔
+      if (effectsAvailable) draftFx = g.fx
+      drawSettingRows()
+    })
     optRow(el.quality,
       QUALITY_LEVELS.map((lv) => ({
         labelKey: lv.labelKey, value: lv.pixelRatio, sil: '',
@@ -127,11 +157,12 @@ export function createMenuSettings(
     optRow(el.antialias,
       ANTIALIAS_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '' })),
       draftAa, (v) => { draftAa = v; drawSettingRows() })
-    optRow(el.effects,
-      EFFECTS_LEVELS.map((lv) => ({
-        labelKey: lv.labelKey, value: lv.value, sil: '', disabled: lv.value && !effectsAvailable,
-      })),
-      draftEffects, (v) => { draftEffects = v; drawSettingRows() })
+    // 【裝置畫不了畫面效果時按不下去】三項都畫在半浮點畫面上，沒有它就沒有作用
+    for (const k of ['bloom', 'reflection', 'speedBlur'] as const) {
+      optRow(el[k],
+        POST_FX_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '', disabled: !effectsAvailable })),
+        draftFx[k], (v) => { draftFx = { ...draftFx, [k]: v }; drawSettingRows() })
+    }
     optRow(el.volume,
       VOLUME_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.db, sil: '' })),
       draftVolume, (v) => { draftVolume = v; drawSettingRows() })
@@ -153,7 +184,7 @@ export function createMenuSettings(
     draftLang = appliedLang
     draftQuality = appliedQuality
     draftAa = appliedAa
-    draftEffects = appliedEffects
+    draftFx = { ...appliedFx }
     draftVolume = appliedVolume
     draftAssist = appliedAssist
     draftMouse = appliedMouse
@@ -165,13 +196,13 @@ export function createMenuSettings(
   }
 
   /**
-   * 按下恢復預設值：只改草稿，按確定才套用（抗鋸齒、畫面效果有變一樣先問重新載入）。
+   * 按下恢復預設值：只改草稿，按確定才套用（抗鋸齒有變一樣先問重新載入）。
    * 語言不在內：恢復預設不該把介面換成玩家看不懂的語言。
    */
   function resetSettings(): void {
     draftQuality = DEFAULT_QUALITY
     draftAa = DEFAULT_ANTIALIAS
-    draftEffects = DEFAULT_EFFECTS
+    if (effectsAvailable) draftFx = { ...DEFAULT_POST_FX }
     draftVolume = DEFAULT_VOLUME_DB
     draftAssist = DEFAULT_AIM_ASSIST
     draftMouse = DEFAULT_MOUSE_SENSITIVITY
@@ -185,13 +216,19 @@ export function createMenuSettings(
     return draftMode !== appliedMode || draftRecenter !== appliedRecenter
   }
 
+  function fxChanged(): boolean {
+    return draftFx.bloom !== appliedFx.bloom || draftFx.reflection !== appliedFx.reflection
+      || draftFx.speedBlur !== appliedFx.speedBlur
+  }
+
   /**
    * 按下確定。**動到要重新載入的項目就先問過再套用** —— 沒問就重整會讓玩家
    * 在毫無預期之下丟掉進行中的戰鬥。
    */
   function applySettings(): void {
-    if (draftAa !== appliedAa || draftEffects !== appliedEffects) { openOverlay(reloadAsk); return }
+    if (draftAa !== appliedAa) { openOverlay(reloadAsk); return }
     if (draftQuality !== appliedQuality) hooks.onQuality(draftQuality)
+    if (fxChanged()) hooks.onPostFx({ ...draftFx })
     if (draftVolume !== appliedVolume) hooks.onVolume(draftVolume)
     if (draftAssist !== appliedAssist) hooks.onAimAssist(draftAssist)
     if (draftMouse !== appliedMouse) hooks.onMouseSensitivity(draftMouse)
@@ -211,12 +248,13 @@ export function createMenuSettings(
   function commitReload(): void {
     closeOverlay(reloadAsk)
     if (draftQuality !== appliedQuality) hooks.onQuality(draftQuality)
+    if (fxChanged()) hooks.onPostFx({ ...draftFx })
     if (draftVolume !== appliedVolume) hooks.onVolume(draftVolume)
     if (draftAssist !== appliedAssist) hooks.onAimAssist(draftAssist)
     if (draftMouse !== appliedMouse) hooks.onMouseSensitivity(draftMouse)
     if (controlChanged()) hooks.onControl(draftMode, draftRecenter)
     if (draftLang !== appliedLang) hooks.onLang(draftLang)
-    hooks.onReload(draftAa, draftEffects)
+    hooks.onReload(draftAa)
   }
 
   function renderLang(lang: Lang): void {
@@ -237,11 +275,15 @@ export function createMenuSettings(
     drawSettingRows()
   }
 
-  /** `available`：裝置畫得了半浮點畫面（`render/hdrFrame.ts` 的 `hdrSupported`） */
-  function renderEffects(on: boolean, available: boolean): void {
-    appliedEffects = on
-    draftEffects = on
+  /** `available`：這一次有畫面效果（裝置畫得了半浮點畫面，`render/hdrFrame.ts` 的 `hdrSupported`） */
+  function renderEffectsAvailable(available: boolean): void {
     effectsAvailable = available
+    drawSettingRows()
+  }
+
+  function renderPostFx(fx: PostFx): void {
+    appliedFx = { ...fx }
+    draftFx = { ...fx }
     drawSettingRows()
   }
 
@@ -274,13 +316,12 @@ export function createMenuSettings(
   function cancelReload(): void {
     closeOverlay(reloadAsk)
     draftAa = appliedAa
-    draftEffects = appliedEffects
     drawSettingRows()
   }
 
   return {
     openSettings, applySettings, resetSettings, commitReload, cancelReload, drawSettingRows,
-    renderLang, renderQuality, renderAntialias, renderEffects, renderVolume, renderAimAssist,
+    renderLang, renderQuality, renderAntialias, renderEffectsAvailable, renderPostFx, renderVolume, renderAimAssist,
     renderMouseSensitivity, renderControl,
   }
 }

@@ -35,7 +35,6 @@ async function enter(browser: Browser, setup: Setup, errors: string[]): Promise<
     if (m.type() === 'error' && !m.text().includes('404')) errors.push(m.text().slice(0, 300))
   })
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 300)))
-  await page.addInitScript(() => { localStorage.setItem('gfx.effects', '1') })
   await page.goto(URL)
   await page.click('[data-act="start"]')
   if ('terrain' in setup) {

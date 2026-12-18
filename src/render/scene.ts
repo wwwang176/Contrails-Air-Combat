@@ -11,13 +11,13 @@ import {
 import { installHdrChunks } from './hdrChunks'
 import { HDR_DEFAULTS, createHdrFrame, hdrSupported, type HdrFrame } from './hdrFrame'
 import { syncGlowGains } from './glowGain'
-import { createEnvironment } from './environment'
+import { createEnvironment, enableReflection } from './environment'
 import { applyLightPalette, createLights, type Lights } from './lighting'
 import { applySkyPalette, createSky } from './sky'
 import { createFog } from './fog'
 import { setOceanRenderer } from './ocean'
 import { installLightSkip } from './lightSkip'
-import { DEFAULT_QUALITY, pixelRatioFor, readAntialias } from './quality'
+import { DEFAULT_QUALITY, pixelRatioFor, readAntialias, readPostFx } from './quality'
 import { DAY_PALETTES, paletteSkyColorAt, type DayPalette, type TimeOfDay } from './timeOfDay'
 
 /** 近平面，m。**沒有動過** —— 深度精度幾乎全由它決定。 */
@@ -93,8 +93,8 @@ export interface SceneOptions {
    * 畫面效果（`render/hdrFrame.ts`）。預設關。
    *
    * 【由呼叫端給，不在這裡讀設定】工具頁也建場景，而它們直接呼叫 `renderer.render` 畫到
-   * 畫布；讀到玩家的設定的話 chunk 會裝上卻沒有輸出趟，霧色被編碼兩次。只有遊戲本體傳
-   * `readEffects()`。
+   * 畫布；開著的話 chunk 會裝上卻沒有輸出趟，霧色被編碼兩次。只有遊戲本體傳
+   * `effectsRequested(location.search)`。
    */
   effects?: boolean
 }
@@ -120,11 +120,17 @@ export function createScene(
   // 【抗鋸齒只能在這裡決定】它是建立 context 的參數，事後換不了 —— 設定改了
   // 之後要重新載入才生效，見 `render/quality.ts` 與 `ui/menu.ts` 的設定列
   const renderer = new WebGLRenderer({ canvas, antialias: effects ? false : readAntialias() })
-  const hdr = effects ? createHdrFrame(renderer, { aa: readAntialias() ? HDR_DEFAULTS.aa : 'none' }) : null
+  const fx = readPostFx()
+  const hdr = effects
+    ? createHdrFrame(renderer, {
+      aa: readAntialias() ? HDR_DEFAULTS.aa : 'none', bloom: fx.bloom, speedBlur: fx.speedBlur,
+    })
+    : null
   // 增益是模組層級的共用 uniform：沒開畫面效果時也寫一次 1
   syncGlowGains(hdr !== null && hdr.options.bloom)
   // 環境反射只在畫面效果開著時有：關著時材質沒有環境圖
   const environment = effects ? createEnvironment(renderer) : null
+  enableReflection(fx.reflection)
   // 【要排在建地形之前】海面的逐面量表需要一個 renderer 才畫得出來，而
   // 沒登記時近海會退回逐片段自己算（畫面相同，只是比較慢）
   setOceanRenderer(renderer)
