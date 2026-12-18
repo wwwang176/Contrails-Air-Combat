@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { GLOW_DEFAULTS, GLOW_GAIN, glowGainFragment, injectGlowGain, syncGlowGains } from '../../src/render/glowGain'
+import {
+  GLOW_DEFAULTS, GLOW_GAIN, glowGainFragment, injectGlowGain, registerFakeGlow, syncGlowGains,
+} from '../../src/render/glowGain'
 
 const values = (): number[] => Object.values(GLOW_GAIN).map((u) => u.value)
 
@@ -44,6 +46,21 @@ describe('glowGain', () => {
 
   it('找不到 main 就丟', () => {
     expect(() => injectGlowGain({ uniforms: {}, fragmentShader: 'float x;' }, 'spark')).toThrow()
+  })
+
+  it('假光暈：光暈開著時不畫，關掉時照畫；登記時就套目前的狀態', () => {
+    const before = { visible: true }
+    syncGlowGains(false)
+    registerFakeGlow(before)
+    expect(before.visible).toBe(true)
+    syncGlowGains(true)
+    expect(before.visible).toBe(false)
+    const late = { visible: true }
+    registerFakeGlow(late)
+    expect(late.visible).toBe(false)
+    syncGlowGains(false)
+    expect(before.visible).toBe(true)
+    expect(late.visible).toBe(true)
   })
 
   it('片段寫成 1 + (g − 1) × t：g 為 1 時乘數恰好是 1', () => {

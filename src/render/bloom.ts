@@ -24,8 +24,9 @@ import {
  * 【每個像素的亮度先夾在上限】加法混色在編碼值上相加，解碼取 2.4 次方：亮度隨重疊張數暴增
  * （彈數 6 → 48，最亮從 50 到 293）。沒有上限時光暈大小跟著張數跑，整個畫面洗白。
  *
- * 【預濾用亮度加權平均（Karis）】火球塊用 alphaHash，雜點每幀在動；單一亮點照原值平均進來，
- * 光暈會閃爍。
+ * 【預濾用固定權重，不做亮度加權（Karis）】亮度加權把只佔一組取樣的亮點壓到 1 以下，細的
+ * 曳光彈因此沒有光暈。孤立亮點的上限由 `cap` 管。火球塊 alphaHash 的雜點只出現在淡出的
+ * 最後一段，那時已經暗到門檻以下。
  *
  * 【render 不配置記憶體、畫完還原渲染目標與 `info.autoReset`】與 `hdrFrame.present` 同一套。
  */
@@ -34,7 +35,7 @@ import {
 export const BLOOM_LEVELS = 6
 
 /** 各級疊回去的權重，由第一級（最小的模糊）到最後一級 */
-export const BLOOM_WEIGHTS = [1.0, 0.6, 0.3, 0.15, 0.07, 0.03]
+export const BLOOM_WEIGHTS = [0.4, 0.6, 0.9, 1.2, 1.2, 1.0]
 
 /** 各級的寬高：第一級是 `ceil(w/2) × ceil(h/2)`，之後逐級減半，最小 1 */
 export function bloomMipSizes(width: number, height: number, levels: number): [number, number][] {
@@ -79,10 +80,11 @@ const TAPS = /* glsl */ `
   vec3 g4 = ( g + h + l + m ) * 0.25;
 `
 
-const LUMA = 'vec3( 0.2126, 0.7152, 0.0722 )'
-
 /**
- * 全解析度的編碼值 → 第一級：解碼、夾上限、扣門檻（軟膝）、Karis 加權平均。
+ * 全解析度的編碼值 → 第一級：解碼、夾上限、扣門檻（軟膝）、13 點固定權重平均。
+ *
+ * 門檻與上限看**最亮的通道**，不看亮度（luminance）。純紅的亮度只有紅通道的 0.21 倍，火球
+ * 由黃轉橘紅之後亮度掉到門檻下、光暈立刻消失；受光面任何一個通道都不超過約 1.5，門檻 2 照樣擋得住。
  *
  * 每個取樣點讀周圍 4 個原始像素，**各自**判門檻後才按雙線性權重混合。用硬體插值的話，
  * 細亮線先跟旁邊的暗像素平均掉：1 像素寬、線性 2.5 的線剩 0.5，達不到門檻，曳光彈不發光
@@ -97,7 +99,7 @@ varying vec2 vUv;
 
 vec3 pick( vec3 encoded ) {
   vec3 c = sRGBTransferEOTF( vec4( max( encoded, vec3( 0.0 ) ), 1.0 ) ).rgb;
-  float y = dot( c, ${LUMA} );
+  float y = max( c.r, max( c.g, c.b ) );
   if ( y > uCap ) {
     c *= uCap / y;
     y = uCap;
@@ -124,19 +126,9 @@ vec3 tap( vec2 o ) {
   return mix( mix( c00, c10, w.x ), mix( c01, c11, w.x ), w.y );
 }
 
-float karis( vec3 c ) {
-  return 1.0 / ( 1.0 + dot( c, ${LUMA} ) );
-}
-
 void main() {
   ${TAPS}
-  float w0 = 0.5 * karis( g0 );
-  float w1 = 0.125 * karis( g1 );
-  float w2 = 0.125 * karis( g2 );
-  float w3 = 0.125 * karis( g3 );
-  float w4 = 0.125 * karis( g4 );
-  vec3 sum = g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4;
-  gl_FragColor = vec4( sum / ( w0 + w1 + w2 + w3 + w4 ), 1.0 );
+  gl_FragColor = vec4( g0 * 0.5 + ( g1 + g2 + g3 + g4 ) * 0.125, 1.0 );
 }
 `
 
@@ -185,12 +177,14 @@ void main() {
 `
 
 export interface BloomParams {
-  /** 線性亮度門檻 */
+  /** 門檻（線性，看最亮的通道） */
   threshold: number
   /** 軟膝的半寬（線性亮度） */
   knee: number
-  /** 每個像素的亮度上限（線性） */
+  /** 每個像素的上限（線性，看最亮的通道） */
   cap: number
+  /** 各級疊回去的權重（`BLOOM_LEVELS` 個，由第一級起）。往後面的級數放，光暈越寬 */
+  weights: readonly number[]
 }
 
 export interface Bloom {
@@ -221,6 +215,8 @@ export function createBloom(renderer: WebGLRenderer, params: BloomParams): Bloom
   up.forEach((t, i) => { t.texture.name = `bloom-up-${i}` })
 
   const sourceTexel = new Vector2(1, 1)
+  /** 目前的各級權重；`setParams` 就地改寫 */
+  const weights = Array.from({ length: BLOOM_LEVELS }, (_, i) => params.weights[i] ?? 0)
   const prefilter = new ShaderMaterial({
     uniforms: {
       tSource: { value: null },
@@ -293,7 +289,7 @@ export function createBloom(renderer: WebGLRenderer, params: BloomParams): Bloom
           upMaterial.uniforms['tDown']!.value = down[i]!.texture
           upMaterial.uniforms['tPrev']!.value = last ? null : up[i + 1]!.texture
           upMaterial.uniforms['uPrevTexel']!.value = levelTexel[last ? i : i + 1]
-          upMaterial.uniforms['uWeight']!.value = BLOOM_WEIGHTS[i]!
+          upMaterial.uniforms['uWeight']!.value = weights[i]!
           upMaterial.uniforms['uHasPrev']!.value = last ? 0 : 1
           pass(upMaterial, up[i]!)
         }
@@ -317,6 +313,7 @@ export function createBloom(renderer: WebGLRenderer, params: BloomParams): Bloom
       prefilter.uniforms['uThreshold']!.value = next.threshold
       prefilter.uniforms['uKnee']!.value = next.knee
       prefilter.uniforms['uCap']!.value = next.cap
+      for (let i = 0; i < BLOOM_LEVELS; i++) weights[i] = next.weights[i] ?? 0
     },
     dispose() {
       for (const t of [...down, ...up]) t.dispose()

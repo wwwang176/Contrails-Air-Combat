@@ -5,7 +5,7 @@ import {
 } from 'three'
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
 import { KNEE_DEFAULT, KNEE_GLSL } from './toneCurve'
-import { createBloom, type BloomParams } from './bloom'
+import { BLOOM_WEIGHTS, createBloom, type BloomParams } from './bloom'
 
 /**
  * # 畫面效果：半浮點畫面與輸出趟
@@ -47,14 +47,16 @@ export interface HdrOptions {
   samples: number
   /** 光暈（`bloom.ts`）。關掉時輸出趟不讀光暈、發光增益也回到 1（`glowGain.ts`，由呼叫端同步） */
   bloom: boolean
-  /** 線性亮度門檻。受光面最亮約 1.5（雪地），要在它之上 */
+  /** 光暈門檻（線性，看最亮的通道）。受光面每個通道最亮約 1.5，要在它之上 */
   bloomThreshold: number
   /** 門檻的軟膝半寬（線性亮度） */
   bloomKnee: number
-  /** 每個像素的亮度上限（線性） */
+  /** 每個像素的上限（線性，看最亮的通道） */
   bloomCap: number
   /** 光暈加回畫面的倍率 */
   bloomStrength: number
+  /** 光暈各級的權重（`bloom.ts` 的 `BLOOM_LEVELS` 個）。往後面的級數放，光暈越寬 */
+  bloomWeights: readonly number[]
 }
 
 export interface HdrFrame {
@@ -78,7 +80,7 @@ export interface HdrFrame {
 }
 
 function bloomParams(o: HdrOptions): BloomParams {
-  return { threshold: o.bloomThreshold, knee: o.bloomKnee, cap: o.bloomCap }
+  return { threshold: o.bloomThreshold, knee: o.bloomKnee, cap: o.bloomCap, weights: o.bloomWeights }
 }
 
 /**
@@ -158,7 +160,8 @@ void main() {
 /** 預設設定。設定頁的「抗鋸齒 開」對應這裡的 `aa`，「關」由呼叫端給 `'none'` */
 export const HDR_DEFAULTS: Readonly<HdrOptions> = {
   curve: 'knee', knee: KNEE_DEFAULT, exposure: 1, aa: 'msaa', samples: 4,
-  bloom: true, bloomThreshold: 2, bloomKnee: 0.5, bloomCap: 16, bloomStrength: 0.05,
+  bloom: true, bloomThreshold: 2, bloomKnee: 0.5, bloomCap: 16, bloomStrength: 1,
+  bloomWeights: BLOOM_WEIGHTS,
 }
 
 /**

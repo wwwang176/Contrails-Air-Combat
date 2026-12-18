@@ -193,7 +193,9 @@ async function lit(browser: Browser): Promise<void> {
   // 德 M4 冬晨的方位與 `hdr-peak` 相同：251° 朝太陽、71° 背太陽
   const sets: [Setup, [number, number, number, string][]][] = [
     [{ terrain: 'rzhev', tod: 'noon' }, [[0, -35, 500, 'snow']]],
-    [{ terrain: 'archipelago', tod: 'noon' }, [[0, -10, 1500, 'noon-horizon']]],
+    [{ terrain: 'archipelago', tod: 'noon' }, [[0, -10, 1500, 'noon-horizon'], [138, -53, 300, 'noon-glint']]],
+    // 黃昏對著太陽：天空偏橘，最亮的通道比亮度高最多
+    [{ terrain: 'archipelago', tod: 'dusk' }, [[227, -3, 800, 'dusk-sun'], [227, -6, 300, 'dusk-glint']]],
     [{ campaign: 'germany', mission: 'germany-m4' }, [[251, -20, 500, 'winter-sun'], [71, -30, 500, 'winter-away']]],
   ]
   for (const [setup, poses] of sets) {

@@ -26,12 +26,12 @@ export const GLOW_GAIN: Record<GlowKind, { value: number }> = {
   spark: { value: 1 },
 }
 
-/** 線性增益 */
+/** 線性增益。火要整顆過曝、光暈很強；曳光彈只要一點小光暈 */
 export const GLOW_DEFAULTS: Record<GlowKind, number> = {
-  fire: 2.5,
-  muzzle: 2.5,
-  tracer: 2.5,
-  spark: 2.5,
+  fire: 16,
+  muzzle: 5,
+  tracer: 6,
+  spark: 5,
 }
 
 /** 編碼值。最亮的通道在這個範圍內由 0 漸進到 1 */
@@ -72,9 +72,24 @@ export function injectGlowGain(
   shader.uniforms[name] = GLOW_GAIN[kind]
 }
 
-/** `on`：畫面效果與光暈都開著 */
+/**
+ * 假光暈（`blastParticles.ts` 的 `createFireGlow`：疊在火上的加法圓片）。沒有真光暈時靠它
+ * 讓火看起來在發光；光暈開著時不畫，改由火本身過曝、光暈暈開
+ */
+const FAKE_GLOW = new Set<{ visible: boolean }>()
+let glowOn = false
+
+/** 登記一支假光暈的材質，立刻套上目前的開關 */
+export function registerFakeGlow(material: { visible: boolean }): void {
+  FAKE_GLOW.add(material)
+  material.visible = !glowOn
+}
+
+/** `on`：畫面效果與光暈都開著。同時切換假光暈 */
 export function syncGlowGains(on: boolean): void {
+  glowOn = on
   for (const k of Object.keys(GLOW_GAIN) as GlowKind[]) {
     GLOW_GAIN[k].value = on ? GLOW_DEFAULTS[k] ** (1 / 2.4) : 1
   }
+  for (const m of FAKE_GLOW) m.visible = !on
 }

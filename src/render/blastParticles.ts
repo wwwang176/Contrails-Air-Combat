@@ -1,4 +1,5 @@
-import { AdditiveBlending, NormalBlending, type Texture } from 'three'
+import { AdditiveBlending, NormalBlending, type Material, type Texture } from 'three'
+import { registerFakeGlow } from './glowGain'
 import { FIRE_CHUNK_SIZE } from './chunks'
 import { createParticles, type Particles } from './particles'
 import { FIRE_FOG } from './fireFog'
@@ -160,6 +161,8 @@ export function createEmberSmoke(
  * 與海面才明顯。
  *
  * 【壽命比球塊短】火還在燒的時候熱輝最亮，球塊還沒消失光就已經退掉了。
+ *
+ * 【只在沒有真光暈時畫】光暈開著時材質隱藏（`glowGain.ts` 的 `registerFakeGlow`）。
  */
 export const GLOW_LIFE_RATIO = 0.6
 /** 出生／死亡直徑，相對火球的峰值直徑 */
@@ -170,7 +173,7 @@ export const GLOW_CAPACITY = 512
 export function createFireGlow(
   capacity = GLOW_CAPACITY, pace = 1, life = 0.85, alphaFrom = 0.55,
 ): Particles {
-  return createParticles({
+  const pool = createParticles({
     capacity,
     blending: AdditiveBlending,
     life: life * GLOW_LIFE_RATIO * pace,
@@ -181,8 +184,10 @@ export function createFireGlow(
     alphaFrom,
     color: fireGlowColor,
     fog: FIRE_FOG,
-    glow: 'fire',
   })
+  // 光暈開著時不畫：火本身過曝、由光暈暈開
+  registerFakeGlow(pool.object.material as Material)
+  return pool
 }
 
 /**
