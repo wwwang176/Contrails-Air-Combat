@@ -30,7 +30,7 @@ export const GLOW_GAIN: Record<GlowKind, { value: number }> = {
 export const GLOW_DEFAULTS: Record<GlowKind, number> = {
   fire: 16,
   muzzle: 5,
-  tracer: 6,
+  tracer: 8,
   spark: 5,
 }
 

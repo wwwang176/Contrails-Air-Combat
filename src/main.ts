@@ -51,7 +51,7 @@ import { createObjectiveRing } from './render/objectiveRing'
 import { createCameraSmoke } from './render/cameraSmoke'
 import { boardRevealed, timeScale } from './battle/mission'
 import { advancePropBlur } from './render/propBlur'
-import { createTracers } from './render/tracers'
+import { TRACER_GLOW, createTracers } from './render/tracers'
 import { createMuzzles, createTurretMuzzles } from './render/muzzle'
 import { createTurretBarrels } from './render/turretBarrels'
 import { createSparks } from './render/sparks'
@@ -2521,6 +2521,16 @@ if (initialRecoveryFailure !== null) {
 ;(window as unknown as Record<string, unknown>)['__glow'] = (kind?: GlowKind, linear?: number) => {
   if (kind !== undefined && linear !== undefined) GLOW_GAIN[kind].value = linear ** (1 / 2.4)
   return Object.fromEntries(Object.entries(GLOW_GAIN).map(([k, u]) => [k, u.value]))
+}
+
+/**
+ * 曳光彈的光暈依粗細調（**量測出口**）：給參數就改 `TRACER_GLOW`，下一幀生效。回傳目前的值
+ */
+;(window as unknown as Record<string, unknown>)['__tracer'] = (
+  next?: Partial<Record<keyof typeof TRACER_GLOW, number>>,
+) => {
+  for (const [k, v] of Object.entries(next ?? {})) TRACER_GLOW[k as keyof typeof TRACER_GLOW].value = v
+  return Object.fromEntries(Object.entries(TRACER_GLOW).map(([k, u]) => [k, u.value]))
 }
 
 /**

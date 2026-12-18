@@ -1,9 +1,9 @@
 import {
-  AdditiveBlending, CylinderGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial,
-  Quaternion, Vector2, Vector3,
+  AdditiveBlending, CustomBlending, CylinderGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MaxEquation,
+  MeshBasicMaterial, OneFactor, Quaternion, Vector2, Vector3,
 } from 'three'
 import { PROJECTILE_CAPACITY, type Projectiles } from '../world/Projectiles'
-import { injectGlowGain } from './glowGain'
+import { GLOW_GAIN, injectGlowGain } from './glowGain'
 
 /**
  * 曳光彈的視覺長度，m。
@@ -54,6 +54,22 @@ export const TRACER_MIN_WIDTH_PX = 1
 const TRACER_MIN_RADIUS_PX = TRACER_MIN_WIDTH_PX / Math.SQRT2
 
 /**
+ * 光暈開著時曳光彈推亮多少，依畫面上的粗細調（所有曳光共用同一組 uniform）。
+ *
+ * - `nearPx`／`nearMin`：頭端半徑超過 `nearPx` 像素時，推亮的部分照比例縮小，最少留
+ *   `nearMin`。近處的曳光彈有十幾個像素寬，每個像素都推亮的話光暈粗成一條光柱
+ * - `farKeep`：遠處細於最小寬度時放粗、調淡（`TRACER_MIN_WIDTH_PX`）；光暈開著時調淡
+ *   改成 `淡化倍率 ^ farKeep`。照原比例調淡的話每個像素都跌到光暈門檻下，遠方火線沒有光暈
+ *
+ * 光暈關著時改用另一支材質（`tracerMaterial`），兩項都不作用
+ */
+export const TRACER_GLOW = {
+  nearPx: { value: 1.5 },
+  nearMin: { value: 0.5 },
+  farKeep: { value: 0.5 },
+}
+
+/**
  * 頂點調整：以實例中心的深度算頭端半徑有幾個像素，不夠就把截面（本地 xy）放粗。
  * 半徑與最小像素寬都乘上 `widthScale` —— 細一號的曳光（步兵）在遠處也細一號
  */
@@ -65,7 +81,60 @@ function minWidthVertex(widthScale: number): string {
   float tracerGrow = max(1.0, ${(TRACER_MIN_RADIUS_PX * widthScale).toFixed(4)} / tracerRadiusPx);
   transformed.xy *= tracerGrow;
   vTracerDim = 1.0 / tracerGrow;
+  vTracerGlow = clamp(uTracerNearPx / tracerRadiusPx, uTracerNearMin, 1.0);
 `
+}
+
+/** 推亮的那一行（`glowGainFragment`）裡要乘上粗細係數的那一段 */
+const GAIN_TERM = '( uGlowTracer - 1.0 )'
+
+/**
+ * 曳光彈的材質。不吃霧：曳光彈是自己發光的，霧會把它往霧色混，夜裡的霧是深藍色，遠方的
+ * 火線因此融進夜色。
+ *
+ * - `glow` 為 false（光暈關著）：加法混合，疊在暗的背景上更亮；放粗幾倍就淡幾倍
+ * - `glow` 為 true（光暈開著）：推亮、混合取各通道最大值。加法的話疊幾發亮度就加幾倍，
+ *   彈幕從斜後方看幾乎疊在同一條視線上，光暈隨重疊發數變成一大團；取最大值後光暈只看
+ *   單發的亮度。最大值混合不吃混合係數，透明度要先乘進顏色
+ */
+function tracerMaterial(widthScale: number, halfHeight: { value: number }, glow: boolean): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({
+    color: 0xffe28a, transparent: true, opacity: 0.9, depthWrite: false, fog: false,
+    blending: glow ? CustomBlending : AdditiveBlending,
+  })
+  if (glow) {
+    material.blendEquation = MaxEquation
+    material.blendEquationAlpha = MaxEquation
+    material.blendSrc = OneFactor
+    material.blendDst = OneFactor
+  }
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms['uHalfHeight'] = halfHeight
+    shader.uniforms['uTracerNearPx'] = TRACER_GLOW.nearPx
+    shader.uniforms['uTracerNearMin'] = TRACER_GLOW.nearMin
+    shader.uniforms['uTracerFarKeep'] = TRACER_GLOW.farKeep
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n  uniform float uHalfHeight;\n'
+        + '  uniform float uTracerNearPx;\n  uniform float uTracerNearMin;\n'
+        + '  varying float vTracerDim;\n  varying float vTracerGlow;')
+      .replace('#include <project_vertex>', `${minWidthVertex(widthScale)}\n#include <project_vertex>`)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n  uniform float uTracerFarKeep;\n'
+        + '  varying float vTracerDim;\n  varying float vTracerGlow;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n'
+        + (glow ? '  diffuseColor.a *= pow( vTracerDim, uTracerFarKeep );' : '  diffuseColor.a *= vTracerDim;'))
+    if (!glow) return
+    // 推亮接在最後；透明度乘進顏色要排在推亮之後，否則調淡的遠方曳光彈推亮的漸進讀到的是
+    // 調淡後的亮度，遠方火線沒有光暈
+    injectGlowGain(shader, 'tracer')
+    if (!shader.fragmentShader.includes(GAIN_TERM)) throw new Error('tracers：推亮那一行的寫法變了')
+    const src = shader.fragmentShader.replace(GAIN_TERM, `${GAIN_TERM} * vTracerGlow`)
+    const end = src.lastIndexOf('}')
+    shader.fragmentShader = `${src.slice(0, end)}  gl_FragColor.rgb *= gl_FragColor.a;\n${src.slice(end)}`
+  }
+  // 【倍率與模式要進快取鍵】共用一支程式的話，後建的那一份會拿到先建的著色器
+  material.customProgramCacheKey = () => `tracer-${widthScale}-${glow ? 'glow' : 'add'}`
+  return material
 }
 
 /**
@@ -117,26 +186,9 @@ export function createTracers(capacity: number = PROJECTILE_CAPACITY, widthScale
   )
   geometry.rotateX(Math.PI / 2)
 
-  // 【加法、不吃霧】曳光彈是自己發光的：疊在暗的背景上要更亮；霧會把它往霧色混，
-  // 夜裡的霧是深藍色，遠方的火線因此融進夜色
-  const material = new MeshBasicMaterial({
-    color: 0xffe28a, transparent: true, opacity: 0.9, depthWrite: false,
-    blending: AdditiveBlending, fog: false,
-  })
   const halfHeight = { value: 540 }
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms['uHalfHeight'] = halfHeight
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\n  uniform float uHalfHeight;\n  varying float vTracerDim;')
-      .replace('#include <project_vertex>', `${minWidthVertex(widthScale)}\n#include <project_vertex>`)
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n  varying float vTracerDim;')
-      // 放粗幾倍就淡幾倍
-      .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.a *= vTracerDim;')
-    injectGlowGain(shader, 'tracer')
-  }
-  // 【倍率要進快取鍵】兩種粗細共用一支程式的話，後建的那一份會拿到先建的著色器
-  material.customProgramCacheKey = () => `tracer-min-width-${widthScale}`
+  const material = tracerMaterial(widthScale, halfHeight, false)
+  const glowMaterial = tracerMaterial(widthScale, halfHeight, true)
 
   const object = new InstancedMesh(geometry, material, capacity)
   object.onBeforeRender = (renderer) => {
@@ -168,6 +220,7 @@ export function createTracers(capacity: number = PROJECTILE_CAPACITY, widthScale
     object,
 
     update(p: TracerSource): void {
+      object.material = GLOW_GAIN.tracer.value > 1 ? glowMaterial : material
       const n = Math.min(capacity, p.capacity)
       let touched = false
       let lo = capacity
@@ -230,6 +283,7 @@ export function createTracers(capacity: number = PROJECTILE_CAPACITY, widthScale
     dispose(): void {
       geometry.dispose()
       material.dispose()
+      glowMaterial.dispose()
       object.dispose()
     },
   }
