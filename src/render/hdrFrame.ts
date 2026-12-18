@@ -132,7 +132,7 @@ void main() {
 `
 }
 
-/** 預設設定。抗鋸齒的「開」對應哪一種由呼叫端給（量測之後定） */
+/** 預設設定。設定頁的「抗鋸齒 開」對應這裡的 `aa`，「關」由呼叫端給 `'none'` */
 export const HDR_DEFAULTS: Readonly<HdrOptions> = {
   curve: 'knee', knee: KNEE_DEFAULT, exposure: 1, aa: 'msaa', samples: 4,
 }
@@ -239,14 +239,17 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
   applySamples()
   applyShader()
 
+  /** 輸出趟畫到畫布；畫完還原呼叫前的渲染目標 */
   function present(): void {
     const autoReset = renderer.info.autoReset
+    const previous = renderer.getRenderTarget()
     renderer.info.autoReset = false
     try {
       renderer.setRenderTarget(null)
       renderer.render(outputScene, outputCamera)
     } finally {
       renderer.info.autoReset = autoReset
+      renderer.setRenderTarget(previous)
     }
   }
 
@@ -256,8 +259,10 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
     outputScene,
     outputCamera,
     draw(scene, camera) {
+      const previous = renderer.getRenderTarget()
       renderer.setRenderTarget(target)
       renderer.render(scene, camera)
+      renderer.setRenderTarget(previous)
       present()
     },
     present,

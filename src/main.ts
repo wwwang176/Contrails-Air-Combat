@@ -2266,8 +2266,8 @@ ctx.setQuality(startQuality)
 menu.renderQuality(startQuality)
 // 抗鋸齒在 `createScene` 就讀過並套用了，這裡只是把按鈕標成同一個值
 menu.renderAntialias(readAntialias())
-// 標的是存著的設定，不是這次實際生效的：裝置不支援時「開」按不下去，存著的「開」也不會生效
-menu.renderEffects(readEffects(), hdrSupported())
+// 標的是這次實際生效的值：裝置不支援時存著的「開」不會生效，按鈕標「關」、「開」按不下去
+menu.renderEffects(ctx.hdr !== null, hdrSupported())
 menu.renderVolume(readVolume())
 menu.renderAimAssist(aimAssist.enabled)
 menu.renderMouseSensitivity(input.mouseSensitivity)

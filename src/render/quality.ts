@@ -150,7 +150,7 @@ export function saveAntialias(on: boolean): void {
 /**
  * 「畫面效果」：場景畫進半浮點畫面、再套色調曲線輸出（`render/hdrFrame.ts`）。
  *
- * 【換它要重新載入】開著時 context 不帶畫布抗鋸齒、三個 chunk 在第一次編譯前改寫
+ * 【換它要重新載入】開著時 context 不帶畫布抗鋸齒、兩個 chunk 在第一次編譯前改寫
  * （`render/hdrChunks.ts`），兩件都只能在建 renderer 時決定。
  */
 export const EFFECTS_LEVELS: readonly { labelKey: MessageKey; value: boolean }[] = [

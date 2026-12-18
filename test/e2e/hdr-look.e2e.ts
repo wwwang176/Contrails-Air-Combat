@@ -15,7 +15,7 @@
  * 爆炸逐格表（`/tools/blast.html` 的 `__blastProbe.sheet`，固定 dt 推進）也是關、開各一張：
  * 膝蓋曲線只動超過 0.8 的亮度，爆炸的火球是畫面上最亮的地方。
  */
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { chromium, type Browser } from 'playwright'
 
 const URL = 'http://localhost:5190/'
@@ -47,7 +47,6 @@ async function shootSet(browser: Browser, effects: boolean, curves: string[]): P
   await page.keyboard.press('Space')            // 跳過開場運鏡（它的黑邊會蓋住畫面）
   await page.waitForTimeout(1000)
   await page.addStyleTag({ content: '#hud, #hud-mask { display: none !important }' })
-  await page.keyboard.press('F3')
   const hdr = await page.evaluate(() => (window as unknown as Hooks)['__hdr']!())
   console.log(`effects=${effects}`, JSON.stringify(hdr))
   await page.evaluate(() => (window as unknown as Hooks)['__gfx']!({
@@ -112,6 +111,47 @@ async function blastSheets(browser: Browser, effects: boolean): Promise<void> {
   await page.close()
 }
 
+/**
+ * 膝蓋曲線在 GPU 上真的照式子走：關與開（膝蓋）逐像素比。關的畫面 sRGB 231 以下的像素
+ * 應只差 0～1 階（半浮點往返）；240 以上的像素開著時應該比較暗。印出通過或失敗。
+ */
+async function checkKnee(browser: Browser): Promise<void> {
+  const page = await browser.newPage()
+  for (const name of ['horizon', 'sun', 'ground']) {
+    const off = `data:image/png;base64,${readFileSync(`${SHOTS}${name}-off.png`).toString('base64')}`
+    const on = `data:image/png;base64,${readFileSync(`${SHOTS}${name}-on-knee.png`).toString('base64')}`
+    const r = await page.evaluate(async ([a, b]) => {
+      const pixels = async (src: string): Promise<Uint8ClampedArray> => {
+        const img = new Image()
+        img.src = src
+        await img.decode()
+        const c = document.createElement('canvas')
+        c.width = img.width
+        c.height = img.height
+        const g = c.getContext('2d')!
+        g.drawImage(img, 0, 0)
+        return g.getImageData(0, 0, c.width, c.height).data
+      }
+      const pa = await pixels(a!)
+      const pb = await pixels(b!)
+      let low = 0, lowOk = 0, high = 0, highDarker = 0
+      for (let i = 0; i < pa.length; i += 4) {
+        const m = Math.max(pa[i]!, pa[i + 1]!, pa[i + 2]!)
+        const d = Math.max(Math.abs(pa[i]! - pb[i]!), Math.abs(pa[i + 1]! - pb[i + 1]!), Math.abs(pa[i + 2]! - pb[i + 2]!))
+        if (m < 232) { low++; if (d <= 1) lowOk++ }
+        if (m >= 240) { high++; if (Math.max(pb[i]!, pb[i + 1]!, pb[i + 2]!) < m) highDarker++ }
+      }
+      return { low, lowOk, high, highDarker }
+    }, [off, on])
+    const lowPct = (r.lowOk / r.low) * 100
+    const highPct = r.high === 0 ? Number.NaN : (r.highDarker / r.high) * 100
+    const pass = lowPct > 99.5 && (r.high === 0 || highPct > 80)
+    console.log(`膝蓋曲線 ${name.padEnd(8)} 231 以下差 ≤1 階 ${lowPct.toFixed(2)}%　`
+      + `240 以上變暗 ${highPct.toFixed(1)}%（${r.high} 點）　${pass ? '通過' : '失敗'}`)
+  }
+  await page.close()
+}
+
 async function main(): Promise<void> {
   const browser = await chromium.launch({
     headless: false,
@@ -121,6 +161,7 @@ async function main(): Promise<void> {
     void TIMES
     await shootSet(browser, false, [])
     await shootSet(browser, true, ['knee', 'neutral', 'aces'])
+    await checkKnee(browser)
     await blastSheets(browser, false)
     await blastSheets(browser, true)
   } finally {

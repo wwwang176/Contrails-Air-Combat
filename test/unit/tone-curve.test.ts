@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { KNEE_DEFAULT, KNEE_GLSL, kneeCurve } from '../../src/render/toneCurve'
+import { KNEE_DEFAULT, kneeCurve } from '../../src/render/toneCurve'
+
+// GPU 端的 `KNEE_GLSL` 在這裡測不到：由 `test/e2e/hdr-look.e2e.ts` 的開／關逐像素比對守
+// （sRGB 231 以下不變、以上被壓暗）
 
 /** sRGB 編碼值 → 線性（three 的 `sRGBTransferEOTF`） */
 function decode(v: number): number {
@@ -35,8 +38,4 @@ describe('膝蓋曲線', () => {
     expect(kneeCurve(decode(1.15), 0.8)).toBeCloseTo(0.989, 3)
   })
 
-  it('GLSL 版用同一條式子', () => {
-    expect(KNEE_GLSL).toContain('vec3 hdrKnee(')
-    expect(KNEE_GLSL).toContain('exp(')
-  })
 })

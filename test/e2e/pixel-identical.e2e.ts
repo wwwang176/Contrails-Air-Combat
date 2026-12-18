@@ -103,7 +103,8 @@ async function main(): Promise<void> {
 
     // HUD 是 DOM 疊層，內容隨戰況。`hidden` 屬性每幀被主迴圈重寫，只有 CSS
     // 蓋得住
-    await page.addStyleTag({ content: '#hud { display: none !important }' })
+    // `#hud-mask` 是另一張 HUD 畫布（敵我標記、黑視），`__still` 不重畫它
+    await page.addStyleTag({ content: '#hud, #hud-mask { display: none !important }' })
     await page.keyboard.press('F3')            // 收掉效能疊層
 
     // 只留天空、海與島。飛機的出生位置、粒子的亂數不可重現，所以關掉。
@@ -132,7 +133,8 @@ async function main(): Promise<void> {
       // 兩幀：一幀讓 `__still` 寫下的姿態進到畫面，一幀確定畫面已經穩定
       await page.waitForTimeout(120)
       const tag = alt === 3000 ? '' : `-a${alt}`
-      await page.screenshot({ path: `${SHOTS}${PREFIX}-y${yaw}-p${pitch}${tag}.png` })
+      // 只拍 3D 畫布：其他 DOM 疊層（開場字幕、提示）不在比較範圍
+      await page.locator('#scene').screenshot({ path: `${SHOTS}${PREFIX}-y${yaw}-p${pitch}${tag}.png` })
       n++
     }
     for (const yaw of YAWS) {
