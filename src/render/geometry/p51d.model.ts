@@ -29,6 +29,7 @@ export const P51D_MODEL: GlbAircraft = {
 
   bodyColor: 0x9aa7b4,
   accentColor: 0x2f3a46,
+  bareMetal: true,
   // 貼圖由 tools/livery/p51d.py 畫。平尾（part wing2）搬到主翼後緣與機身之間的空位
   livery: {
     url: '/textures/p51d.png', scale: 88, planZ: 1.75, sideY: 0.25,

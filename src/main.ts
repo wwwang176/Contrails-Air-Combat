@@ -27,6 +27,7 @@ import { createScene } from './render/scene'
 import { hdrSupported, type HdrOptions } from './render/hdrFrame'
 import { hdrPeakStats } from './render/hdrProbe'
 import { GLOW_GAIN, syncGlowGains, type GlowKind } from './render/glowGain'
+import { REFLECTION, enableReflection, reflectionState, refreshReflection } from './render/environment'
 import {
   fieldInnerFor, readAntialias, readEffects, readQuality, saveAntialias, saveEffects, saveQuality,
 } from './render/quality'
@@ -2498,6 +2499,22 @@ if (initialRecoveryFailure !== null) {
 ;(window as unknown as Record<string, unknown>)['__glow'] = (kind?: GlowKind, linear?: number) => {
   if (kind !== undefined && linear !== undefined) GLOW_GAIN[kind].value = linear ** (1 / 2.4)
   return Object.fromEntries(Object.entries(GLOW_GAIN).map(([k, u]) => [k, u.value]))
+}
+
+/**
+ * 環境反射（**量測出口**）：給強度就改、立刻套用；`on` 整個關掉或開回來（金屬一起）。
+ * 回傳目前的值。畫面效果關著時沒有反射
+ */
+;(window as unknown as Record<string, unknown>)['__env'] = (
+  next?: Partial<typeof REFLECTION> & { on?: boolean },
+) => {
+  if (next !== undefined) {
+    const { on, ...strength } = next
+    Object.assign(REFLECTION, strength)
+    if (on === undefined) refreshReflection()
+    else enableReflection(on)
+  }
+  return { ...REFLECTION, ...reflectionState() }
 }
 
 /**

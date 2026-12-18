@@ -10,6 +10,14 @@ import { PROP_DISC_RENDER_ORDER, type HullMetrics } from './assembly'
 import { assetUrl } from '../../core/asset'
 import { countBlades, createPropBlurMaterial } from '../propBlur'
 import { applyLiveryUv, liveryMoveFor, type LiveryLayout } from './livery'
+import { registerReflective } from '../environment'
+import { smoothNormals } from './smoothNormals'
+
+/**
+ * 外殼法線平滑的折角門檻，度。機身截面相鄰兩面的夾角在這以下（圓弧）平滑；翼根、
+ * 前後緣、尾翼與機身的接合比它尖，保留硬邊
+ */
+const CREASE_DEG = 50
 
 /**
  * 由 GLB 載入的機種外型。
@@ -61,6 +69,11 @@ export interface GlbAircraft {
    * 任務卡用 `MissionBattle.liveries` 以機種 id 指名變體；沒指名的任務、遭遇戰與機庫用 `livery.url`。
    */
   liveryVariants?: Readonly<Record<string, string>>
+  /**
+   * 金屬原色（沒上漆的鋁皮）。畫面效果開著時機身與窗框反射天空像金屬；塗裝裡漆上去的
+   * 那幾塊（防眩、紅帶、標誌、辨識帶）照顏色判定維持霧面，見 `environment.ts` 的 `bareMetalMask`
+   */
+  bareMetal?: boolean
   /**
    * GLB 裡的材質名 → 遊戲材質。
    *
@@ -207,8 +220,14 @@ export async function parseGlbTemplate(
     color: def.bodyColor, flatShading: true, roughness: 0.75, side: DoubleSide,
   })
   const inner = new MeshStandardMaterial({ color: 0x191d1a, roughness: 0.95, side: DoubleSide })
+  // 外面看得到的漆面與玻璃反射天空；座艙內裝不反射
+  registerReflective(body, def.bareMetal === true ? 'metal' : 'paint')
+  registerReflective(accent, 'paint')
+  registerReflective(frame, def.bareMetal === true ? 'metal' : 'paint')
+  registerReflective(glass, 'glass')
   const mats = { body, accent, glass, cockpit, frame, inner }
   const owned: { dispose(): void }[] = [body, accent, glass, cockpit, frame, inner]
+  const SMOOTHED = new Set<Material>([body, accent, frame, glass])
 
   const group = new Group()
   const hull = new Group()
@@ -298,6 +317,16 @@ export async function parseGlbTemplate(
     const part = list[0]!.userData['part']
     if (typeof part === 'string') mesh.userData['part'] = part
     hull.add(mesh)
+  }
+
+  // 外殼的法線在緩折處平滑（合併之後做，合併進來的各塊之間也平滑）。平面著色時用不到法線，
+  // 畫面效果開著才關掉平面著色，見 `environment.ts`
+  for (const m of hull.children as Mesh[]) {
+    if (!m.isMesh || !SMOOTHED.has(m.material as Material)) continue
+    const smooth = smoothNormals(m.geometry, CREASE_DEG)
+    m.geometry.dispose()
+    owned.splice(owned.indexOf(m.geometry), 1, smooth)
+    m.geometry = smooth
   }
 
   // ── 螺旋槳：每一具搬到一個以自己轉軸為原點的 Group 底下 ─────────────

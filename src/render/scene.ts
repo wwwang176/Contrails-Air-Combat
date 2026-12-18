@@ -11,6 +11,7 @@ import {
 import { installHdrChunks } from './hdrChunks'
 import { HDR_DEFAULTS, createHdrFrame, hdrSupported, type HdrFrame } from './hdrFrame'
 import { syncGlowGains } from './glowGain'
+import { createEnvironment } from './environment'
 import { applyLightPalette, createLights, type Lights } from './lighting'
 import { applySkyPalette, createSky } from './sky'
 import { createFog } from './fog'
@@ -122,6 +123,8 @@ export function createScene(
   const hdr = effects ? createHdrFrame(renderer, { aa: readAntialias() ? HDR_DEFAULTS.aa : 'none' }) : null
   // 增益是模組層級的共用 uniform：沒開畫面效果時也寫一次 1
   syncGlowGains(hdr !== null && hdr.options.bloom)
+  // 環境反射只在畫面效果開著時有：關著時材質沒有環境圖
+  const environment = effects ? createEnvironment(renderer) : null
   // 【要排在建地形之前】海面的逐面量表需要一個 renderer 才畫得出來，而
   // 沒登記時近海會退回逐片段自己算（畫面相同，只是比較慢）
   setOceanRenderer(renderer)
@@ -180,6 +183,7 @@ export function createScene(
     paletteSkyColorAt(0, p, FOG_SCRATCH)
     fog.color.copy(FOG_SCRATCH)
     fog.density = p.fogDensity
+    environment?.update(p)
   }
 
   // 【一律走同一條路徑】正午那一組的每個欄位都直接引用模組層的常數，所以
