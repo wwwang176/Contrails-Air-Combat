@@ -80,6 +80,97 @@ async function blasts(browser: Browser, tod: keyof typeof TOD): Promise<void> {
   await page.close()
 }
 
+const KINDS = ['fire', 'muzzle', 'tracer', 'spark'] as const
+type Peak = { pixels: number; over: number[] }
+
+/**
+ * 這一格定格畫面上，把每一類的增益各自單獨拉到線性 10 倍，超過線性 1 的像素多了幾個。
+ * 某一類在畫面裡而數字是 0 = 那一類沒接上
+ */
+async function bumps(page: Page, kinds: readonly string[] = KINDS): Promise<Record<string, number>> {
+  const over = async (): Promise<number> => {
+    await page.waitForTimeout(150)
+    return ((await hook(page, '__hdrPeak', [1])) as Peak).over[0]!
+  }
+  await hook(page, '__hdr', { bloom: true })
+  const base = await over()
+  const out: Record<string, number> = { base }
+  for (const k of kinds) {
+    await hook(page, '__glow', k, 10)
+    out[k] = (await over()) - base
+    await hook(page, '__hdr', { bloom: true })
+  }
+  return out
+}
+
+/** 增益讀回：光暈關全是 1，開回到預設 */
+async function readback(page: Page): Promise<void> {
+  await hook(page, '__hdr', { bloom: false })
+  const off = await hook(page, '__glow')
+  await hook(page, '__hdr', { bloom: true })
+  const on = await hook(page, '__glow')
+  const allOne = Object.values(off as Record<string, number>).every((v) => v === 1)
+  console.log(`增益讀回  光暈關 ${JSON.stringify(off)} ${allOne ? '通過' : '失敗'}  光暈開 ${JSON.stringify(on)}`)
+  if (!allOne) process.exitCode = 1
+}
+
+/** 爆炸定格（火、火星）與空戰定格（槍焰、曳光彈，或 `only === 'spark'` 時只找命中的火花），逐類拉高增益 */
+async function perKind(browser: Browser, only: string | undefined): Promise<void> {
+  const errors: string[] = []
+  let page: Page
+  if (only !== 'spark') {
+    page = await enter(browser, 'sea', 'noon', errors)
+    await readback(page)
+    await hook(page, '__gfx', { aircraft: false, tracers: false, vortex: false, propDisc: false })
+    await page.keyboard.press('KeyG')
+    await page.waitForTimeout(500)
+    await hook(page, '__godcam', 0, 50, 120, 0, -18)
+    await page.waitForTimeout(1500)
+    await hook(page, '__bombs', 6, 20, false, 0, 0)
+    await page.waitForTimeout(60)
+    await hook(page, '__still', 0, -18, 50, 12.5, 0, 120)
+    console.log('逐類  海面爆炸 60 ms', JSON.stringify(await bumps(page)))
+    // 火星：`__bombs` 的 `full` 走完整的落地表現才噴；往外飛，幾百毫秒才離開火球
+    for (const [i, wait] of [150, 300, 600].entries()) {
+      const x = 400 + i * 400
+      await hook(page, '__resume')
+      await hook(page, '__godcam', x, 50, 120, 0, -18)
+      await page.waitForTimeout(1500)
+      await hook(page, '__bombs', 1, 0, false, x, 0, true)
+      await page.waitForTimeout(wait)
+      await hook(page, '__still', 0, -18, 50, 12.5, x, 120)
+      console.log(`逐類  完整落地表現 ${wait} ms`, JSON.stringify(await bumps(page)))
+      await page.locator('#scene').screenshot({ path: `${SHOTS}perkind-spark-${wait}.png` })
+    }
+    await page.close()
+  }
+
+  // 空戰：玩家交給 AI 飛，每 300 ms 原地定格一次，要找的類別各自抓到一次為止。
+  // `spark` 參數只找命中的火花（`sparks.ts`），要等很久
+  page = await enter(browser, 'archipelago', 'noon', errors)
+  await page.keyboard.press('KeyI')
+  await page.waitForTimeout(3000)
+  const seen = new Set<string>()
+  const want = only === 'spark' ? ['spark'] : ['muzzle', 'tracer']
+  for (let i = 0; i < 400 && seen.size < want.length; i++) {
+    await hook(page, '__freeze')
+    const b = await bumps(page, want)
+    for (const k of want) {
+      if ((b[k] ?? 0) > 0 && !seen.has(k)) {
+        seen.add(k)
+        console.log(`逐類  空戰 ${k}（第 ${i} 次定格）`, JSON.stringify(b))
+        await page.locator('#scene').screenshot({ path: `${SHOTS}perkind-air-${k}.png` })
+      }
+    }
+    await hook(page, '__resume')
+    await page.waitForTimeout(300)
+  }
+  if (seen.size < want.length) console.log(`逐類  空戰：400 次定格只抓到 ${[...seen].join('、') || '無'}`)
+  console.log(`逐類：主控台錯誤 ${errors.length} 則`)
+  for (const e of errors) console.log('  ', e)
+  await page.close()
+}
+
 /** 受光面：光暈開關各拍一張，差異另外逐像素比 */
 async function lit(browser: Browser): Promise<void> {
   const sets: [keyof typeof TERRAIN, [number, number, number, string][]][] = [
@@ -107,7 +198,10 @@ async function main(): Promise<void> {
     headless: false,
     args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
   })
+  const only = process.argv[2]
   try {
+    if (only === undefined || only === 'kinds' || only === 'spark') await perKind(browser, only)
+    if (only === 'kinds' || only === 'spark') return
     await blasts(browser, 'noon')
     await blasts(browser, 'night')
     await lit(browser)

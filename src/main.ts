@@ -2475,6 +2475,9 @@ if (initialRecoveryFailure !== null) {
 /** `__still` 之後讓模擬接著跑（**量測出口**）。同一頁要定格好幾次時，每次之間先叫它 */
 ;(window as unknown as Record<string, unknown>)['__resume'] = () => { setPausedState(false) }
 
+/** 模擬原地停下、鏡頭不動（**量測出口**）：槍焰、曳光彈這種隨機出現的東西，看到了就停 */
+;(window as unknown as Record<string, unknown>)['__freeze'] = () => { setPausedState(true) }
+
 /**
  * 畫面效果的**量測出口**：換曲線、膝點、曝光、抗鋸齒，回傳實際生效的設定（多重取樣
  * 不支援時會退到 FXAA）。畫面效果沒開時回 null。`aa: 'msaa'` 要連 `samples` 一起給。
@@ -2663,9 +2666,12 @@ Object.assign(window, createSceneryInspection({
  * 打一片彈幕：`n` 顆落在 (`cx`, `cz`) 附近 `spread` 公尺內，走的是與炸彈
  * 落地**逐字相同**的那一支 `emitBlast(LAND_BLAST)`。省略座標時以地面目標
  * 的形心為準。
+ *
+ * `full`：改走選單短片的 `reelBomb`，連閃光、碎片、火星、地面火一起（陸上配方，
+ * 落在水面也噴火星）。只有 `emitBlast` 的那一路不噴火星
  */
 ;(window as unknown as Record<string, unknown>)['__bombs'] = (
-  n = 48, spread = 700, fires = false, cx?: number, cz?: number,
+  n = 48, spread = 700, fires = false, cx?: number, cz?: number, full = false,
 ) => {
   if (fires) {
     for (const t of world.groundTargets) {
@@ -2682,7 +2688,8 @@ Object.assign(window, createSceneryInspection({
   for (let k = 0; k < n; k++) {
     const bx = ox + (hash01(k * 7919 + 1) * 2 - 1) * spread
     const bz = oz + (hash01(k * 7919 + 2) * 2 - 1) * spread
-    emitBlast(BLAST_POOLS, LAND_BLAST, bx, world.groundAt(bx, bz), bz, k * 97, 0, 0, 0)
+    if (full) blastPresentation.reelBomb(bx, world.groundAt(bx, bz), bz, false, terrain, elapsed)
+    else emitBlast(BLAST_POOLS, LAND_BLAST, bx, world.groundAt(bx, bz), bz, k * 97, 0, 0, 0)
   }
   return {
     at: { x: +ox.toFixed(0), z: +oz.toFixed(0) },

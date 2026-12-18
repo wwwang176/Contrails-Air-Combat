@@ -1,6 +1,6 @@
 /**
  * **畫面效果的著色器檢查**：開、關各進一場內陸遭遇戰，用 `__bombs` 在鏡頭旁炸出煙，
- * 上帝視角穿過去。記錄暖機之後與穿過煙之後的 `renderer.info.programs.length`，以及主控台
+ * 上帝視角穿過去。比對進到戰鬥畫面那一刻與穿過煙之後的 `renderer.info.programs.length`，以及主控台
  * 有沒有 `Shader Error`。穿煙時拍一張，看鏡頭內的煙（掛進主場景那一路）有沒有畫出來。
  * **不由 vitest 執行**（副檔名 `.e2e.ts`）。
  *
@@ -29,15 +29,18 @@ async function run(browser: Browser, effects: boolean): Promise<void> {
   // 群島：彈著在海面上，地面高度是 0，鏡頭降得進煙裡
   await page.locator('#sk-option-list button').nth(0).click()
   await page.click('#skirmish [data-act="fight"]')
+  const info = (): Promise<{ programs: number; names: string[] }> =>
+    page.evaluate(() => (window as unknown as Hooks)['__renderInfo']!() as { programs: number; names: string[] })
   await page.waitForTimeout(6000)
   await page.keyboard.press('Space')
   await page.waitForTimeout(1500)
   // 教學卡會把遊戲停住
   await page.locator('button:has-text("了解")').click({ timeout: 3000 }).catch(() => {})
   await page.waitForTimeout(500)
-  const info =(): Promise<{ programs: number }> =>
-    page.evaluate(() => (window as unknown as Hooks)['__renderInfo']!() as { programs: number })
-  const before = (await info()).programs
+  // 基準在開場跑完之後取：海面、地形、植被、尾流的 program 在戰鬥頭幾幀才編（兩種模式都是），
+  // 這裡守的是投彈才出現的爆炸、火、火花、光暈材質有沒有被暖機帶到
+  const start = await info()
+  const before = start.programs
   await page.keyboard.press('KeyG')
   await page.waitForTimeout(500)
   const tag = effects ? 'on' : 'off'
@@ -57,10 +60,17 @@ async function run(browser: Browser, effects: boolean): Promise<void> {
   await page.evaluate(() => (window as unknown as Hooks)['__bombs']!(16, 10, false, 0, 0))
   await page.waitForTimeout(500)
   await page.locator('#scene').screenshot({ path: `${SHOTS}smoke-${tag}-inside.png` })
-  const after = (await info()).programs
+  const end = await info()
+  const after = end.programs
+  const added = end.names.slice(start.names.length)
   const hdr = await page.evaluate(() => (window as unknown as Hooks)['__hdr']!())
-  console.log(`effects=${effects}  programs 暖機後 ${before} → 穿煙後 ${after}  __hdr=${JSON.stringify(hdr)}`)
+  const shaderErrors = errors.filter((e) => e.includes('Shader Error') || e.includes('THREE.WebGLProgram'))
+  const ok = after === before && shaderErrors.length === 0
+  console.log(`effects=${effects}  programs 暖機後 ${before} → 穿煙後 ${after}  Shader Error ${shaderErrors.length}`
+    + `  ${ok ? '通過' : '失敗'}  __hdr=${JSON.stringify(hdr)}`)
+  if (added.length > 0) console.log('  後來才編的：', added.join(', '))
   for (const e of errors) console.log('  ', e.slice(0, 300))
+  if (!ok) process.exitCode = 1
   await page.close()
 }
 
