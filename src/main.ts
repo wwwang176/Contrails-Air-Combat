@@ -25,6 +25,7 @@ import { createPerfOverlay } from './core/perf'
 import { createRangeProbe } from './hud/rangeProbe'
 import { createScene } from './render/scene'
 import { hdrSupported, type HdrOptions } from './render/hdrFrame'
+import { hdrPeakStats } from './render/hdrProbe'
 import {
   fieldInnerFor, readAntialias, readEffects, readQuality, saveAntialias, saveEffects, saveQuality,
 } from './render/quality'
@@ -2478,6 +2479,18 @@ if (initialRecoveryFailure !== null) {
   if (ctx.hdr === null) return null
   if (next !== undefined) ctx.hdr.setOptions(next)
   return { ...ctx.hdr.options }
+}
+
+/**
+ * 半浮點畫面此刻的亮度統計（**量測出口**）：讀回上一幀畫好的整張畫面，回傳各線性亮度門檻
+ * 以上的像素數與最亮值（`hdrProbe.ts`）。畫面效果沒開時回 null。
+ */
+;(window as unknown as Record<string, unknown>)['__hdrPeak'] = (thresholds: number[] = [1, 1.5, 2.05, 4]) => {
+  if (ctx.hdr === null) return null
+  const t = ctx.hdr.target
+  const data = new Uint16Array(t.width * t.height * 4)
+  ctx.renderer.readRenderTargetPixels(t, 0, 0, t.width, t.height, data)
+  return hdrPeakStats(data, thresholds)
 }
 
 /**
