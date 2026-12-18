@@ -7,7 +7,7 @@
  * npx vite-node test/e2e/hdr-cost.e2e.ts        # 終端機二
  * ```
  *
- * 兩組數字：
+ * 三組數字：
  *
  * - **同頁換抗鋸齒**：畫面效果開著，`__hdr` 輪流切 4× 多重取樣、2× 多重取樣、FXAA、不做，
  *   一輪四種、三輪取中位。同一頁、同一個鏡頭，戰況漂移由輪流抵銷。
@@ -15,6 +15,7 @@
  *   rAF 停住，不互相搶 GPU），三輪取中位。
  *   關的那一頁的畫布多重取樣 resolve 發生在合成階段，不在量到的時間裡；開的那一頁
  *   resolve 是自己的一次 blit，算在裡面。
+ * - **同頁換光暈**：4× 多重取樣下 `__hdr({ bloom })` 輪流關、開，三輪取中位。
  *
  * 【用上帝視角的活畫面】`__still` 定格時查詢不會回來；鏡頭用 `__godcam` 釘住。
  * 【解析度照負責人的設定】2560 寬（視窗 1707 × DPR 1.5）、畫質「清晰」（pixel ratio 1.5）。
@@ -156,6 +157,18 @@ async function measure(browser: Browser, terrain: number, pose: readonly number[
     }
   }
   for (const [label] of AA_MODES) console.log(`  開 ${label.padEnd(8)} ${fmt(aa.get(label)!)}`)
+
+  await on.evaluate(() => (window as unknown as Hooks)['__hdr']!({ aa: 'msaa', samples: 4 }))
+  const bloom: Record<'關' | '開', number[]> = { 關: [], 開: [] }
+  for (let r = 0; r < REPS; r++) {
+    for (const b of [false, true]) {
+      await on.evaluate((v) => (window as unknown as Hooks)['__hdr']!({ bloom: v }), b)
+      await on.waitForTimeout(500)
+      bloom[b ? '開' : '關'].push(await sample(on))
+    }
+  }
+  console.log(`  4× 光暈關  ${fmt(bloom['關'])}`)
+  console.log(`  4× 光暈開  ${fmt(bloom['開'])}`)
   await off.close()
   await on.close()
 }

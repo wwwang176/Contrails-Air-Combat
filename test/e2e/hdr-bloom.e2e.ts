@@ -8,11 +8,13 @@
  *
  * 同一格定格畫面用 `__hdr({ bloom })` 切換光暈開關（增益跟著切），所以開關兩張是同一格。
  *
- * - 爆炸：「海面」戰場投彈，投彈後 30／100／300／600 ms 各定格一次，光暈關／開各拍一張
- * - 受光面：勒熱夫正午雪地、正午群島，光暈開關的差異像素數（應在雜訊內）
+ * - 逐類增益：同一格定格畫面只拉高一類的增益，數超過線性 1 的像素多了幾個；增益讀回
+ * - 爆炸：「海面」戰場投彈，投彈後 30／100／300／600 ms 各定格一次，光暈關／開各拍一張；48 顆另拍
+ * - 受光面：勒熱夫正午雪地、正午群島、德 M4 冬晨、陽光下的飛機，光暈關／開各一張（差異應在雜訊內）
+ * - 連續幀：爆炸工具頁固定 dt 的頭 200 ms
  * - 每一頁的主控台錯誤（Shader Error 會在這裡）
  */
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { chromium, type Browser, type Page } from 'playwright'
 
 const URL = 'http://localhost:5190/'
@@ -25,7 +27,9 @@ const TOD = { dawn: 0, noon: 1, dusk: 2, night: 3, storm: 4 } as const
 const hook = (page: Page, name: string, ...args: unknown[]): Promise<unknown> =>
   page.evaluate(([n, a]) => (window as unknown as Hooks)[n as string]!(...(a as unknown[])), [name, args] as const)
 
-async function enter(browser: Browser, terrain: keyof typeof TERRAIN, tod: keyof typeof TOD, errors: string[]): Promise<Page> {
+type Setup = { terrain: keyof typeof TERRAIN; tod: keyof typeof TOD } | { campaign: string; mission: string }
+
+async function enter(browser: Browser, setup: Setup, errors: string[]): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1 })
   page.on('console', (m) => {
     if (m.type() === 'error' && !m.text().includes('404')) errors.push(m.text().slice(0, 300))
@@ -34,12 +38,19 @@ async function enter(browser: Browser, terrain: keyof typeof TERRAIN, tod: keyof
   await page.addInitScript(() => { localStorage.setItem('gfx.effects', '1') })
   await page.goto(URL)
   await page.click('[data-act="start"]')
-  await page.click('[data-act="skirmish"]')
-  await page.click('#sk-terrain button')
-  await page.locator('#sk-option-list button').nth(TERRAIN[terrain]).click()
-  await page.click('#sk-tod button')
-  await page.locator('#sk-option-list button').nth(TOD[tod]).click()
-  await page.click('#skirmish [data-act="fight"]')
+  if ('terrain' in setup) {
+    await page.click('[data-act="skirmish"]')
+    await page.click('#sk-terrain button')
+    await page.locator('#sk-option-list button').nth(TERRAIN[setup.terrain]).click()
+    await page.click('#sk-tod button')
+    await page.locator('#sk-option-list button').nth(TOD[setup.tod]).click()
+    await page.click('#skirmish [data-act="fight"]')
+  } else {
+    await page.click('[data-act="mission"]')
+    await page.click(`.campaign-card[data-campaign="${setup.campaign}"]`)
+    await page.click(`[data-mission="${setup.mission}"]`)
+    await page.click('#brief-go')
+  }
   await page.waitForTimeout(6000)
   await page.keyboard.press('Space')
   await page.waitForTimeout(1500)
@@ -58,24 +69,30 @@ async function pair(page: Page, name: string): Promise<void> {
   }
 }
 
-async function blasts(browser: Browser, tod: keyof typeof TOD): Promise<void> {
+/**
+ * `n` 顆落在 20 m 內。48 顆的鏡頭拉遠一倍（彈著散得比 6 顆開）；上限 `bloomCap` 有作用的話，
+ * 48 顆的光暈不會比 6 顆大到洗白畫面
+ */
+async function blasts(browser: Browser, tod: keyof typeof TOD, n = 6): Promise<void> {
   const errors: string[] = []
-  const page = await enter(browser, 'sea', tod, errors)
+  const page = await enter(browser, { terrain: 'sea', tod }, errors)
   await hook(page, '__gfx', { aircraft: false, tracers: false, vortex: false, propDisc: false })
   await page.keyboard.press('KeyG')
   await page.waitForTimeout(500)
-  for (const [i, wait] of [30, 100, 300, 600].entries()) {
+  const far = n > 6 ? 2 : 1
+  const waits = n > 6 ? [30, 100] : [30, 100, 300, 600]
+  for (const [i, wait] of waits.entries()) {
     const x = i * 400
     await hook(page, '__resume')
     await hook(page, '__hdr', { bloom: true })
-    await hook(page, '__godcam', x, 50, 120, 0, -18)
+    await hook(page, '__godcam', x, 50 * far, 120 * far, 0, -18)
     await page.waitForTimeout(1500)
-    await hook(page, '__bombs', 6, 20, false, x, 0)
+    await hook(page, '__bombs', n, 20, false, x, 0)
     await page.waitForTimeout(wait)
-    await hook(page, '__still', 0, -18, 50, 12.5, x, 120)
-    await pair(page, `blast-${tod}-${wait}`)
+    await hook(page, '__still', 0, -18, 50 * far, 12.5, x, 120 * far)
+    await pair(page, `blast${n > 6 ? n : ''}-${tod}-${wait}`)
   }
-  console.log(`爆炸 ${tod}：主控台錯誤 ${errors.length} 則`)
+  console.log(`爆炸 ${n} 顆 ${tod}：主控台錯誤 ${errors.length} 則`)
   for (const e of errors) console.log('  ', e)
   await page.close()
 }
@@ -119,7 +136,7 @@ async function perKind(browser: Browser, only: string | undefined): Promise<void
   const errors: string[] = []
   let page: Page
   if (only !== 'spark') {
-    page = await enter(browser, 'sea', 'noon', errors)
+    page = await enter(browser, { terrain: 'sea', tod: 'noon' }, errors)
     await readback(page)
     await hook(page, '__gfx', { aircraft: false, tracers: false, vortex: false, propDisc: false })
     await page.keyboard.press('KeyG')
@@ -147,7 +164,7 @@ async function perKind(browser: Browser, only: string | undefined): Promise<void
 
   // 空戰：玩家交給 AI 飛，每 300 ms 原地定格一次，要找的類別各自抓到一次為止。
   // `spark` 參數只找命中的火花（`sparks.ts`），要等很久
-  page = await enter(browser, 'archipelago', 'noon', errors)
+  page = await enter(browser, { terrain: 'archipelago', tod: 'noon' }, errors)
   await page.keyboard.press('KeyI')
   await page.waitForTimeout(3000)
   const seen = new Set<string>()
@@ -173,23 +190,59 @@ async function perKind(browser: Browser, only: string | undefined): Promise<void
 
 /** 受光面：光暈開關各拍一張，差異另外逐像素比 */
 async function lit(browser: Browser): Promise<void> {
-  const sets: [keyof typeof TERRAIN, [number, number, number, string][]][] = [
-    ['rzhev', [[0, -35, 500, 'snow']]],
-    ['archipelago', [[0, -10, 1500, 'noon-horizon']]],
+  // 德 M4 冬晨的方位與 `hdr-peak` 相同：251° 朝太陽、71° 背太陽
+  const sets: [Setup, [number, number, number, string][]][] = [
+    [{ terrain: 'rzhev', tod: 'noon' }, [[0, -35, 500, 'snow']]],
+    [{ terrain: 'archipelago', tod: 'noon' }, [[0, -10, 1500, 'noon-horizon']]],
+    [{ campaign: 'germany', mission: 'germany-m4' }, [[251, -20, 500, 'winter-sun'], [71, -30, 500, 'winter-away']]],
   ]
-  for (const [terrain, poses] of sets) {
+  for (const [setup, poses] of sets) {
     const errors: string[] = []
-    const page = await enter(browser, terrain, 'noon', errors)
+    const page = await enter(browser, setup, errors)
     await hook(page, '__gfx', { aircraft: false, particles: false, tracers: false, blastSparks: false, vortex: false, propDisc: false })
     for (const [yaw, pitch, alt, name] of poses) {
       await hook(page, '__still', yaw, pitch, alt, 12.5)
       await page.waitForTimeout(500)
       await pair(page, name)
     }
-    console.log(`受光面 ${terrain}：主控台錯誤 ${errors.length} 則`)
+    console.log(`受光面 ${JSON.stringify(setup)}：主控台錯誤 ${errors.length} 則`)
     for (const e of errors) console.log('  ', e)
     await page.close()
   }
+
+  // 陽光下的飛機：玩家交給 AI 飛，原地定格；發光效果關掉，只看機身
+  const errors: string[] = []
+  const page = await enter(browser, { terrain: 'archipelago', tod: 'noon' }, errors)
+  await page.keyboard.press('KeyI')
+  await page.waitForTimeout(4000)
+  await hook(page, '__freeze')
+  await hook(page, '__gfx', { particles: false, tracers: false, blastSparks: false })
+  await pair(page, 'aircraft-sun')
+  console.log(`陽光下的飛機：主控台錯誤 ${errors.length} 則`)
+  for (const e of errors) console.log('  ', e)
+  await page.close()
+}
+
+/**
+ * 連續幀：爆炸工具頁以固定 1/60 s 推進，拍火球頭 200 ms 的 12 幀（畫面效果開，光暈與增益在內）。
+ * 看光暈有沒有一幀亮一幀暗
+ */
+async function consecutive(browser: Browser): Promise<void> {
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1 })
+  await page.goto(`${URL}tools/blast.html?effects=1`)
+  await page.waitForTimeout(4000)
+  for (const [y, name] of [[1, 'land'], [4, 'land4']] as const) {
+    const url = await page.evaluate((yy) => {
+      const p = (window as unknown as Record<string, {
+        setYield(v: number): void; setTextured(v: boolean): void; setGlow(v: boolean): void
+        sheet(k: string, s: string, f: number, dt: number, c: number, w: number, h: number): string
+      }>)['__blastProbe']!
+      p.setTextured(true); p.setGlow(true); p.setYield(yy)
+      return p.sheet('land', 'chunks', 12, 1 / 60, 4, 400, 225)
+    }, y)
+    writeFileSync(`${SHOTS}frames-${name}.png`, Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'))
+  }
+  await page.close()
 }
 
 async function main(): Promise<void> {
@@ -198,13 +251,17 @@ async function main(): Promise<void> {
     headless: false,
     args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
   })
+  // 參數：kinds（逐類增益）、spark（空戰找命中火花）、look（截圖），省略 = kinds + look
   const only = process.argv[2]
   try {
     if (only === undefined || only === 'kinds' || only === 'spark') await perKind(browser, only)
-    if (only === 'kinds' || only === 'spark') return
-    await blasts(browser, 'noon')
-    await blasts(browser, 'night')
-    await lit(browser)
+    if (only === undefined || only === 'look') {
+      await blasts(browser, 'noon')
+      await blasts(browser, 'night')
+      await blasts(browser, 'noon', 48)
+      await lit(browser)
+      await consecutive(browser)
+    }
   } finally {
     await browser.close()
   }
