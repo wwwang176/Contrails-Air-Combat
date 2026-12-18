@@ -78,6 +78,7 @@ import { createShipModels } from './render/ships'
 import { shipModelTop } from './render/shipAssets'
 import { createGroundModels, GROUND_TURRET_NAME } from './render/groundTargets'
 import { createSearchlights, makeGlareTexture } from './render/searchlights'
+import { spawnFlare } from './world/flares'
 import { createGroundBattle } from './render/groundBattle'
 import { BATTLE_FOG } from './render/heightFog'
 import { settleGroundTargets } from './world/groundTargets'
@@ -2566,6 +2567,20 @@ if (initialRecoveryFailure !== null) {
       player.team === 'blue' ? 0 : 1, 0, 0)
   }
   return world.burstEvents.count
+}
+
+/**
+ * 在鏡頭前方 `dist` m 點 `n` 枚照明彈（**量測出口**），左右散開 `spread` m。回傳池裡的枚數
+ */
+;(window as unknown as Record<string, unknown>)['__flare'] = (n = 3, dist = 1500, spread = 400) => {
+  const c = ctx.camera.position
+  const f = new Vector3(0, 0, -1).applyQuaternion(ctx.camera.quaternion)
+  const r = new Vector3(1, 0, 0).applyQuaternion(ctx.camera.quaternion)
+  for (let k = 0; k < n; k++) {
+    const a = n > 1 ? (k / (n - 1) - 0.5) * 2 * spread : 0
+    spawnFlare(world.flares, c.x + f.x * dist + r.x * a, c.y + f.y * dist, c.z + f.z * dist + r.z * a, k * 1.1)
+  }
+  return world.flares.count
 }
 
 /**

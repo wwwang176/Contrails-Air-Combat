@@ -17,13 +17,14 @@
  * 所以 `GLOW_DEFAULTS` 用線性表示，寫進 uniform 時開 2.4 次方根。
  */
 
-export type GlowKind = 'fire' | 'muzzle' | 'tracer' | 'spark'
+export type GlowKind = 'fire' | 'muzzle' | 'tracer' | 'spark' | 'flare'
 
 export const GLOW_GAIN: Record<GlowKind, { value: number }> = {
   fire: { value: 1 },
   muzzle: { value: 1 },
   tracer: { value: 1 },
   spark: { value: 1 },
+  flare: { value: 1 },
 }
 
 /** 線性增益。火要整顆過曝、光暈很強；曳光彈只要一點小光暈 */
@@ -32,6 +33,7 @@ export const GLOW_DEFAULTS: Record<GlowKind, number> = {
   muzzle: 5,
   tracer: 8,
   spark: 5,
+  flare: 20,
 }
 
 /** 編碼值。最亮的通道在這個範圍內由 0 漸進到 1 */
@@ -44,6 +46,7 @@ export const GLOW_UNIFORM: Record<GlowKind, string> = {
   muzzle: 'uGlowMuzzle',
   tracer: 'uGlowTracer',
   spark: 'uGlowSpark',
+  flare: 'uGlowFlare',
 }
 
 /** 接在片段著色器 `main` 最後的乘數。uniform 的宣告由呼叫端放 */

@@ -2,6 +2,7 @@ import {
   AdditiveBlending, Group, PointLight, Sprite, SpriteMaterial, type Texture,
 } from 'three'
 import { FLARE_BURN, FLARE_LANES, type Flares } from '../world/flares'
+import { injectGlowGain } from './glowGain'
 
 /**
  * # 照明彈的光
@@ -86,6 +87,9 @@ export function createFlareLights(glow: Texture): FlareLights {
   const material = new SpriteMaterial({
     map: glow, color: FLARE_COLOR, blending: AdditiveBlending, transparent: true, depthWrite: false,
   })
+  // 光暈開著時推亮光團的中心，推過光暈的門檻
+  material.onBeforeCompile = (shader) => injectGlowGain(shader, 'flare')
+  material.customProgramCacheKey = () => 'flare-glow'
   const sprites: Sprite[] = []
 
   return {
