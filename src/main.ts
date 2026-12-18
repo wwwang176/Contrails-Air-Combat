@@ -26,6 +26,7 @@ import { createRangeProbe } from './hud/rangeProbe'
 import { createScene } from './render/scene'
 import { hdrSupported, type HdrOptions } from './render/hdrFrame'
 import { hdrPeakStats } from './render/hdrProbe'
+import { GLOW_GAIN, syncGlowGains, type GlowKind } from './render/glowGain'
 import {
   fieldInnerFor, readAntialias, readEffects, readQuality, saveAntialias, saveEffects, saveQuality,
 } from './render/quality'
@@ -2480,8 +2481,20 @@ if (initialRecoveryFailure !== null) {
  */
 ;(window as unknown as Record<string, unknown>)['__hdr'] = (next?: Partial<HdrOptions>) => {
   if (ctx.hdr === null) return null
-  if (next !== undefined) ctx.hdr.setOptions(next)
+  if (next !== undefined) {
+    ctx.hdr.setOptions(next)
+    syncGlowGains(ctx.hdr.options.bloom)
+  }
   return { ...ctx.hdr.options }
+}
+
+/**
+ * 發光增益（**量測出口**）：不給參數回四類目前寫進 uniform 的值（編碼值倍率）；給
+ * `(類別, 線性增益)` 只改那一類，逐類驗證接線用。改過的值在下一次 `__hdr(…)` 時被蓋回預設。
+ */
+;(window as unknown as Record<string, unknown>)['__glow'] = (kind?: GlowKind, linear?: number) => {
+  if (kind !== undefined && linear !== undefined) GLOW_GAIN[kind].value = linear ** (1 / 2.4)
+  return Object.fromEntries(Object.entries(GLOW_GAIN).map(([k, u]) => [k, u.value]))
 }
 
 /**

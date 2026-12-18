@@ -1,8 +1,10 @@
 import {
   BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh,
   ShaderMaterial, Vector3,
+  type IUniform,
 } from 'three'
 import { coneDirection } from './scatter'
+import { injectGlowGain } from './glowGain'
 import { hash01 } from '../core/hash'
 
 /**
@@ -212,13 +214,19 @@ export function createBlastSparks(capacity = SPARK_BURST_CAPACITY): BlastSparks 
   geometry.setAttribute('aBirth', birth)
   geometry.instanceCount = capacity
 
-  const material = new ShaderMaterial({
-    vertexShader: VERT,
+  // `FRAG` 直接寫 `vColor`（當編碼值用），增益接在它後面
+  const shader = {
     fragmentShader: FRAG,
     uniforms: {
       uTime: { value: 0 },
       uDrag: { value: SPARK_BURST_DRAG },
-    },
+    } as Record<string, IUniform>,
+  }
+  injectGlowGain(shader, 'spark')
+  const material = new ShaderMaterial({
+    vertexShader: VERT,
+    fragmentShader: shader.fragmentShader,
+    uniforms: shader.uniforms,
   })
   const object = new Mesh(geometry, material)
   object.name = 'blastSparks'

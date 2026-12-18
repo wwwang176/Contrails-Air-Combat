@@ -6,6 +6,7 @@ import { MAX_MOUNTS, mountDirection, type Battery } from '../weapons/types'
 import { MAX_TURRETS, turretMuzzle, wobbleBasis, type Turret } from '../weapons/turret'
 import { BARREL_SPACING, TURRET_FLASH_SECONDS } from '../world/turrets'
 import { FLASH_SECONDS } from '../weapons/muzzleFlash'
+import { injectGlowGain } from './glowGain'
 
 /**
  * 槍焰的長度，m。
@@ -119,10 +120,13 @@ export function crossFlare(): BufferGeometry {
 
 /** 固定槍、機載砲塔與地面連射武器共用的加法槍焰材質。 */
 export function createMuzzleMaterial(): MeshBasicMaterial {
-  return new MeshBasicMaterial({
+  const material = new MeshBasicMaterial({
     color: 0xffffff, transparent: true, opacity: 0.95, fog: false,
     depthWrite: false, blending: AdditiveBlending, side: DoubleSide, forceSinglePass: true,
   })
+  material.onBeforeCompile = (s): void => { injectGlowGain(s, 'muzzle') }
+  material.customProgramCacheKey = () => 'muzzle-glow'
+  return material
 }
 
 const UNIT_Z = new Vector3(0, 0, 1)

@@ -3,6 +3,7 @@ import {
   Quaternion, Vector2, Vector3,
 } from 'three'
 import { PROJECTILE_CAPACITY, type Projectiles } from '../world/Projectiles'
+import { injectGlowGain } from './glowGain'
 
 /**
  * 曳光彈的視覺長度，m。
@@ -132,6 +133,7 @@ export function createTracers(capacity: number = PROJECTILE_CAPACITY, widthScale
       .replace('#include <common>', '#include <common>\n  varying float vTracerDim;')
       // 放粗幾倍就淡幾倍
       .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.a *= vTracerDim;')
+    injectGlowGain(shader, 'tracer')
   }
   // 【倍率要進快取鍵】兩種粗細共用一支程式的話，後建的那一份會拿到先建的著色器
   material.customProgramCacheKey = () => `tracer-min-width-${widthScale}`

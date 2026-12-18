@@ -103,6 +103,7 @@ export function createFireball(capacity: number = FIREBALL_CAPACITY): Particles 
     alphaFrom: 1,
     color: fireballColor,
     fog: FIRE_FOG,
+    glow: 'fire',
   })
 }
 

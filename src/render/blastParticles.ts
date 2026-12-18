@@ -181,6 +181,7 @@ export function createFireGlow(
     alphaFrom,
     color: fireGlowColor,
     fog: FIRE_FOG,
+    glow: 'fire',
   })
 }
 

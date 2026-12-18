@@ -4,6 +4,7 @@ import {
 } from 'three'
 import { IMPACT_STRIDE, type ImpactEvents } from '../world/events'
 import { coneDirection } from './scatter'
+import { injectGlowGain } from './glowGain'
 
 /** 一次命中噴幾顆。少於 4 讀不出「噴開」，多於 16 在密集命中時變成一團。 */
 export const SPARKS_PER_HIT = 8
@@ -124,6 +125,8 @@ export function createSparks(capacity: number = SPARK_CAPACITY): Sparks {
     color: 0xffffff, transparent: true, opacity: 0.9,
     depthWrite: false, blending: AdditiveBlending,
   })
+  material.onBeforeCompile = (s): void => { injectGlowGain(s, 'spark') }
+  material.customProgramCacheKey = () => 'impact-sparks-glow'
 
   const object = new InstancedMesh(geometry, material, capacity)
   object.instanceMatrix.setUsage(DynamicDrawUsage)

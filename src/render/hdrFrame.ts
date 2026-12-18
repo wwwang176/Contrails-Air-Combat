@@ -5,6 +5,7 @@ import {
 } from 'three'
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
 import { KNEE_DEFAULT, KNEE_GLSL } from './toneCurve'
+import { createBloom, type BloomParams } from './bloom'
 
 /**
  * # 畫面效果：半浮點畫面與輸出趟
@@ -44,6 +45,16 @@ export interface HdrOptions {
   aa: HdrAntialias
   /** `aa === 'msaa'` 時想要的取樣數；實際取裝置支援、不超過它的最大值 */
   samples: number
+  /** 光暈（`bloom.ts`）。關掉時輸出趟不讀光暈、發光增益也回到 1（`glowGain.ts`，由呼叫端同步） */
+  bloom: boolean
+  /** 線性亮度門檻。受光面最亮約 1.5（雪地），要在它之上 */
+  bloomThreshold: number
+  /** 門檻的軟膝半寬（線性亮度） */
+  bloomKnee: number
+  /** 每個像素的亮度上限（線性） */
+  bloomCap: number
+  /** 光暈加回畫面的倍率 */
+  bloomStrength: number
 }
 
 export interface HdrFrame {
@@ -61,7 +72,13 @@ export interface HdrFrame {
   /** 輸出趟的場景與相機：暖機時編譯用 */
   readonly outputScene: Scene
   readonly outputCamera: Camera
+  /** 光暈的材質：暖機時編譯用 */
+  readonly bloomMaterials: readonly ShaderMaterial[]
   dispose(): void
+}
+
+function bloomParams(o: HdrOptions): BloomParams {
+  return { threshold: o.bloomThreshold, knee: o.bloomKnee, cap: o.bloomCap }
 }
 
 /**
@@ -111,13 +128,19 @@ uniform sampler2D tDiffuse;
 uniform vec2 resolution;
 uniform float uExposure;
 uniform float uKnee;
+uniform sampler2D tBloom;
+uniform float uBloomStrength;
 varying vec2 vUv;
 ${ShaderChunk.tonemapping_pars_fragment}
 ${KNEE_GLSL}
 ${fxaa ? fxaaFunctions(FXAAShader.fragmentShader) : ''}
 void main() {
   vec4 encoded = ${fxaa ? 'ApplyFXAA( tDiffuse, resolution, vUv )' : 'texture2D( tDiffuse, vUv )'};
-  vec3 c = sRGBTransferEOTF( vec4( encoded.rgb, 1.0 ) ).rgb * uExposure;
+  vec3 c = sRGBTransferEOTF( vec4( encoded.rgb, 1.0 ) ).rgb;
+  #if HDR_BLOOM
+    c += uBloomStrength * texture2D( tBloom, vUv ).rgb;
+  #endif
+  c *= uExposure;
   #if HDR_CURVE == ${HDR_CURVES[0].id}
     c = hdrKnee( c, uKnee );
   #elif HDR_CURVE == ${HDR_CURVES[1].id}
@@ -135,6 +158,7 @@ void main() {
 /** 預設設定。設定頁的「抗鋸齒 開」對應這裡的 `aa`，「關」由呼叫端給 `'none'` */
 export const HDR_DEFAULTS: Readonly<HdrOptions> = {
   curve: 'knee', knee: KNEE_DEFAULT, exposure: 1, aa: 'msaa', samples: 4,
+  bloom: true, bloomThreshold: 2, bloomKnee: 0.5, bloomCap: 16, bloomStrength: 0.05,
 }
 
 /**
@@ -172,6 +196,8 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
   target.texture.magFilter = LinearFilter
   target.texture.generateMipmaps = false
 
+  const bloom = createBloom(renderer, bloomParams(options))
+
   const resolution = new Vector2(1, 1)
   const material = new ShaderMaterial({
     uniforms: {
@@ -179,6 +205,8 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       resolution: { value: resolution },
       uExposure: { value: options.exposure },
       uKnee: { value: options.knee },
+      tBloom: { value: bloom.texture },
+      uBloomStrength: { value: options.bloomStrength },
       // `tonemapping_pars_fragment` 的曲線函式自己乘它；曝光已經由 uExposure 乘過
       toneMappingExposure: { value: 1 },
     },
@@ -230,17 +258,23 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
   function applyShader(): void {
     const fxaa = options.aa === 'fxaa'
     material.fragmentShader = hdrOutputFragment(fxaa)
-    material.defines = { HDR_CURVE: HDR_CURVES.find((c) => c.name === options.curve)!.id }
+    material.defines = {
+      HDR_CURVE: HDR_CURVES.find((c) => c.name === options.curve)!.id,
+      HDR_BLOOM: options.bloom ? 1 : 0,
+    }
     material.uniforms['uExposure']!.value = options.exposure
     material.uniforms['uKnee']!.value = options.knee
+    material.uniforms['uBloomStrength']!.value = options.bloomStrength
+    bloom.setParams(bloomParams(options))
     material.needsUpdate = true
   }
 
   applySamples()
   applyShader()
 
-  /** 輸出趟畫到畫布；畫完還原呼叫前的渲染目標 */
+  /** 光暈（開著時）＋輸出趟畫到畫布；畫完還原呼叫前的渲染目標 */
   function present(): void {
+    if (options.bloom) bloom.render(target.texture)
     const autoReset = renderer.info.autoReset
     const previous = renderer.getRenderTarget()
     renderer.info.autoReset = false
@@ -271,16 +305,19 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       const h = Math.max(1, Math.round(height))
       if (target.width !== w || target.height !== h) target.setSize(w, h)
       resolution.set(1 / w, 1 / h)
+      bloom.setSize(w, h)
     },
     setOptions(next) {
       Object.assign(options, next)
       applySamples()
       applyShader()
     },
+    bloomMaterials: bloom.materials,
     dispose() {
       target.dispose()
       material.dispose()
       quadGeometry.dispose()
+      bloom.dispose()
     },
   }
 }

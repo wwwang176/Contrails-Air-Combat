@@ -10,6 +10,7 @@ import {
 } from 'three'
 import { installHdrChunks } from './hdrChunks'
 import { HDR_DEFAULTS, createHdrFrame, hdrSupported, type HdrFrame } from './hdrFrame'
+import { syncGlowGains } from './glowGain'
 import { applyLightPalette, createLights, type Lights } from './lighting'
 import { applySkyPalette, createSky } from './sky'
 import { createFog } from './fog'
@@ -119,6 +120,8 @@ export function createScene(
   // 之後要重新載入才生效，見 `render/quality.ts` 與 `ui/menu.ts` 的設定列
   const renderer = new WebGLRenderer({ canvas, antialias: effects ? false : readAntialias() })
   const hdr = effects ? createHdrFrame(renderer, { aa: readAntialias() ? HDR_DEFAULTS.aa : 'none' }) : null
+  // 增益是模組層級的共用 uniform：沒開畫面效果時也寫一次 1
+  syncGlowGains(hdr !== null && hdr.options.bloom)
   // 【要排在建地形之前】海面的逐面量表需要一個 renderer 才畫得出來，而
   // 沒登記時近海會退回逐片段自己算（畫面相同，只是比較慢）
   setOceanRenderer(renderer)

@@ -1,0 +1,311 @@
+import {
+  HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial,
+  Vector2, WebGLRenderTarget,
+  type Texture, type WebGLRenderer,
+} from 'three'
+
+/**
+ * # 光暈
+ *
+ * 從半浮點畫面挑出比門檻亮的部分，逐級縮小再逐級放大累加，結果（線性）由輸出趟在曲線之前
+ * 加回去。
+ *
+ * ```
+ * 畫面（全解析度、sRGB 編碼值）
+ *   ─預濾─► down[0]（半解析度、線性、已扣門檻）─縮小─► down[1] … down[n−1]
+ *   up[n−1] = down[n−1] × w[n−1]
+ *   up[i]   = down[i] × w[i] ＋ 帳篷濾波(up[i+1])     （由小往大）
+ *   輸出趟讀 up[0]
+ * ```
+ *
+ * 【預濾在全解析度取樣】13 點下取樣（Jimenez 2014），每一點先扣門檻再平均。曳光彈只有一兩個
+ * 像素寬，先縮小再挑亮點會被平均到門檻以下。
+ *
+ * 【每個像素的亮度先夾在上限】加法混色在編碼值上相加，解碼取 2.4 次方：亮度隨重疊張數暴增
+ * （彈數 6 → 48，最亮從 50 到 293）。沒有上限時光暈大小跟著張數跑，整個畫面洗白。
+ *
+ * 【預濾用亮度加權平均（Karis）】火球塊用 alphaHash，雜點每幀在動；單一亮點照原值平均進來，
+ * 光暈會閃爍。
+ *
+ * 【render 不配置記憶體、畫完還原渲染目標與 `info.autoReset`】與 `hdrFrame.present` 同一套。
+ */
+
+/** 預濾到第一級之後還要縮小幾次。第一級是畫面的一半 */
+export const BLOOM_LEVELS = 6
+
+/** 各級疊回去的權重，由第一級（最小的模糊）到最後一級 */
+export const BLOOM_WEIGHTS = [1.0, 0.6, 0.3, 0.15, 0.07, 0.03]
+
+/** 各級的寬高：第一級是 `ceil(w/2) × ceil(h/2)`，之後逐級減半，最小 1 */
+export function bloomMipSizes(width: number, height: number, levels: number): [number, number][] {
+  const out: [number, number][] = []
+  let w = width
+  let h = height
+  for (let i = 0; i < levels; i++) {
+    w = Math.max(1, Math.ceil(w / 2))
+    h = Math.max(1, Math.ceil(h / 2))
+    out.push([w, h])
+  }
+  return out
+}
+
+const VERTEX = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4( position.xy, 0.0, 1.0 );
+}
+`
+
+/** 13 點下取樣的取樣點（來源像素為單位）。分成中央一組與四角四組 */
+const TAPS = /* glsl */ `
+  vec3 a = tap( vec2( -2.0, -2.0 ) );
+  vec3 b = tap( vec2(  0.0, -2.0 ) );
+  vec3 c = tap( vec2(  2.0, -2.0 ) );
+  vec3 d = tap( vec2( -1.0, -1.0 ) );
+  vec3 e = tap( vec2(  1.0, -1.0 ) );
+  vec3 f = tap( vec2( -2.0,  0.0 ) );
+  vec3 g = tap( vec2(  0.0,  0.0 ) );
+  vec3 h = tap( vec2(  2.0,  0.0 ) );
+  vec3 i = tap( vec2( -1.0,  1.0 ) );
+  vec3 j = tap( vec2(  1.0,  1.0 ) );
+  vec3 k = tap( vec2( -2.0,  2.0 ) );
+  vec3 l = tap( vec2(  0.0,  2.0 ) );
+  vec3 m = tap( vec2(  2.0,  2.0 ) );
+  vec3 g0 = ( d + e + i + j ) * 0.25;
+  vec3 g1 = ( a + b + f + g ) * 0.25;
+  vec3 g2 = ( b + c + g + h ) * 0.25;
+  vec3 g3 = ( f + g + k + l ) * 0.25;
+  vec3 g4 = ( g + h + l + m ) * 0.25;
+`
+
+const LUMA = 'vec3( 0.2126, 0.7152, 0.0722 )'
+
+/** 全解析度的編碼值 → 第一級：解碼、夾上限、扣門檻（軟膝）、Karis 加權平均 */
+const PREFILTER_FRAGMENT = /* glsl */ `
+uniform sampler2D tSource;
+uniform vec2 uTexel;
+uniform float uThreshold;
+uniform float uKnee;
+uniform float uCap;
+varying vec2 vUv;
+
+vec3 pick( vec3 encoded ) {
+  vec3 c = sRGBTransferEOTF( vec4( max( encoded, vec3( 0.0 ) ), 1.0 ) ).rgb;
+  float y = dot( c, ${LUMA} );
+  if ( y > uCap ) {
+    c *= uCap / y;
+    y = uCap;
+  }
+  float soft = clamp( y - uThreshold + uKnee, 0.0, 2.0 * uKnee );
+  soft = soft * soft / ( 4.0 * uKnee + 1e-5 );
+  return c * ( max( soft, y - uThreshold ) / max( y, 1e-5 ) );
+}
+
+vec3 tap( vec2 o ) {
+  return pick( texture2D( tSource, vUv + o * uTexel ).rgb );
+}
+
+float karis( vec3 c ) {
+  return 1.0 / ( 1.0 + dot( c, ${LUMA} ) );
+}
+
+void main() {
+  ${TAPS}
+  float w0 = 0.5 * karis( g0 );
+  float w1 = 0.125 * karis( g1 );
+  float w2 = 0.125 * karis( g2 );
+  float w3 = 0.125 * karis( g3 );
+  float w4 = 0.125 * karis( g4 );
+  vec3 sum = g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4;
+  gl_FragColor = vec4( sum / ( w0 + w1 + w2 + w3 + w4 ), 1.0 );
+}
+`
+
+/** 第 i 級 → 第 i+1 級：13 點下取樣，固定權重 */
+const DOWN_FRAGMENT = /* glsl */ `
+uniform sampler2D tSource;
+uniform vec2 uTexel;
+varying vec2 vUv;
+
+vec3 tap( vec2 o ) {
+  return texture2D( tSource, vUv + o * uTexel ).rgb;
+}
+
+void main() {
+  ${TAPS}
+  gl_FragColor = vec4( g0 * 0.5 + ( g1 + g2 + g3 + g4 ) * 0.125, 1.0 );
+}
+`
+
+/** up[i] = down[i] × uWeight ＋ 帳篷濾波(up[i+1])。最小一級 uHasPrev = 0 */
+const UP_FRAGMENT = /* glsl */ `
+uniform sampler2D tDown;
+uniform sampler2D tPrev;
+uniform vec2 uPrevTexel;
+uniform float uWeight;
+uniform float uHasPrev;
+varying vec2 vUv;
+
+void main() {
+  vec3 c = texture2D( tDown, vUv ).rgb * uWeight;
+  if ( uHasPrev > 0.5 ) {
+    vec2 t = uPrevTexel;
+    vec3 s = texture2D( tPrev, vUv + vec2( -t.x, -t.y ) ).rgb
+      + texture2D( tPrev, vUv + vec2( 0.0, -t.y ) ).rgb * 2.0
+      + texture2D( tPrev, vUv + vec2( t.x, -t.y ) ).rgb
+      + texture2D( tPrev, vUv + vec2( -t.x, 0.0 ) ).rgb * 2.0
+      + texture2D( tPrev, vUv ).rgb * 4.0
+      + texture2D( tPrev, vUv + vec2( t.x, 0.0 ) ).rgb * 2.0
+      + texture2D( tPrev, vUv + vec2( -t.x, t.y ) ).rgb
+      + texture2D( tPrev, vUv + vec2( 0.0, t.y ) ).rgb * 2.0
+      + texture2D( tPrev, vUv + vec2( t.x, t.y ) ).rgb;
+    c += s * ( 1.0 / 16.0 );
+  }
+  gl_FragColor = vec4( c, 1.0 );
+}
+`
+
+export interface BloomParams {
+  /** 線性亮度門檻 */
+  threshold: number
+  /** 軟膝的半寬（線性亮度） */
+  knee: number
+  /** 每個像素的亮度上限（線性） */
+  cap: number
+}
+
+export interface Bloom {
+  /** 光暈結果（線性），輸出趟讀它 */
+  readonly texture: Texture
+  /** 依畫面（`source`，sRGB 編碼值）算一次光暈 */
+  render(source: Texture): void
+  /** 畫面的寬高（像素） */
+  setSize(width: number, height: number): void
+  setParams(params: BloomParams): void
+  /** 暖機用：三支材質 */
+  readonly materials: readonly ShaderMaterial[]
+  dispose(): void
+}
+
+function mipTarget(): WebGLRenderTarget {
+  const t = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, stencilBuffer: false })
+  t.texture.minFilter = LinearFilter
+  t.texture.magFilter = LinearFilter
+  t.texture.generateMipmaps = false
+  return t
+}
+
+export function createBloom(renderer: WebGLRenderer, params: BloomParams): Bloom {
+  const down = Array.from({ length: BLOOM_LEVELS }, mipTarget)
+  const up = Array.from({ length: BLOOM_LEVELS }, mipTarget)
+  down.forEach((t, i) => { t.texture.name = `bloom-down-${i}` })
+  up.forEach((t, i) => { t.texture.name = `bloom-up-${i}` })
+
+  const sourceTexel = new Vector2(1, 1)
+  const prefilter = new ShaderMaterial({
+    uniforms: {
+      tSource: { value: null },
+      uTexel: { value: sourceTexel },
+      uThreshold: { value: params.threshold },
+      uKnee: { value: params.knee },
+      uCap: { value: params.cap },
+    },
+    vertexShader: VERTEX,
+    fragmentShader: PREFILTER_FRAGMENT,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  })
+  /** 每一級各自的來源像素大小，建好不再配置 */
+  const levelTexel = down.map(() => new Vector2(1, 1))
+  const downMaterial = new ShaderMaterial({
+    uniforms: { tSource: { value: null }, uTexel: { value: levelTexel[0] } },
+    vertexShader: VERTEX,
+    fragmentShader: DOWN_FRAGMENT,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  })
+  const upMaterial = new ShaderMaterial({
+    uniforms: {
+      tDown: { value: null },
+      tPrev: { value: null },
+      uPrevTexel: { value: levelTexel[0] },
+      uWeight: { value: 1 },
+      uHasPrev: { value: 0 },
+    },
+    vertexShader: VERTEX,
+    fragmentShader: UP_FRAGMENT,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  })
+
+  const geometry = new PlaneGeometry(2, 2)
+  const quad = new Mesh(geometry, prefilter)
+  quad.frustumCulled = false
+  const scene = new Scene()
+  scene.add(quad)
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
+
+  function pass(material: ShaderMaterial, target: WebGLRenderTarget): void {
+    quad.material = material
+    renderer.setRenderTarget(target)
+    renderer.render(scene, camera)
+  }
+
+  return {
+    texture: up[0]!.texture,
+    materials: [prefilter, downMaterial, upMaterial],
+    render(source) {
+      const previous = renderer.getRenderTarget()
+      const autoReset = renderer.info.autoReset
+      renderer.info.autoReset = false
+      try {
+        prefilter.uniforms['tSource']!.value = source
+        pass(prefilter, down[0]!)
+        for (let i = 1; i < BLOOM_LEVELS; i++) {
+          downMaterial.uniforms['tSource']!.value = down[i - 1]!.texture
+          downMaterial.uniforms['uTexel']!.value = levelTexel[i - 1]
+          pass(downMaterial, down[i]!)
+        }
+        for (let i = BLOOM_LEVELS - 1; i >= 0; i--) {
+          const last = i === BLOOM_LEVELS - 1
+          upMaterial.uniforms['tDown']!.value = down[i]!.texture
+          upMaterial.uniforms['tPrev']!.value = last ? null : up[i + 1]!.texture
+          upMaterial.uniforms['uPrevTexel']!.value = levelTexel[last ? i : i + 1]
+          upMaterial.uniforms['uWeight']!.value = BLOOM_WEIGHTS[i]!
+          upMaterial.uniforms['uHasPrev']!.value = last ? 0 : 1
+          pass(upMaterial, up[i]!)
+        }
+      } finally {
+        renderer.info.autoReset = autoReset
+        renderer.setRenderTarget(previous)
+      }
+    },
+    setSize(width, height) {
+      sourceTexel.set(1 / Math.max(1, width), 1 / Math.max(1, height))
+      const sizes = bloomMipSizes(width, height, BLOOM_LEVELS)
+      sizes.forEach(([w, h], i) => {
+        if (down[i]!.width !== w || down[i]!.height !== h) {
+          down[i]!.setSize(w, h)
+          up[i]!.setSize(w, h)
+        }
+        levelTexel[i]!.set(1 / w, 1 / h)
+      })
+    },
+    setParams(next) {
+      prefilter.uniforms['uThreshold']!.value = next.threshold
+      prefilter.uniforms['uKnee']!.value = next.knee
+      prefilter.uniforms['uCap']!.value = next.cap
+    },
+    dispose() {
+      for (const t of [...down, ...up]) t.dispose()
+      prefilter.dispose()
+      downMaterial.dispose()
+      upMaterial.dispose()
+      geometry.dispose()
+    },
+  }
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
-import { HDR_CURVES, fxaaFunctions, hdrOutputFragment, pickSamples } from '../../src/render/hdrFrame'
+import { HDR_CURVES, HDR_DEFAULTS, fxaaFunctions, hdrOutputFragment, pickSamples } from '../../src/render/hdrFrame'
 
 describe('半浮點畫面的取樣數', () => {
   it('取不超過想要的最大支援值', () => {
@@ -41,5 +41,30 @@ describe('輸出趟的片段著色器', () => {
   it('每條曲線都有對應的分支', () => {
     const src = hdrOutputFragment(false)
     for (const c of HDR_CURVES) expect(src).toContain(`HDR_CURVE == ${c.id}`)
+  })
+
+  /** 光暈是光：解碼成線性之後、曝光與曲線之前加。HDR_BLOOM 為 0 時那一段不編進去 */
+  it('光暈在 HDR_BLOOM 分支裡、加在解碼之後曝光之前', () => {
+    for (const fxaa of [false, true]) {
+      const src = hdrOutputFragment(fxaa)
+      const decode = src.indexOf('sRGBTransferEOTF( vec4( encoded.rgb')
+      const branch = src.indexOf('#if HDR_BLOOM')
+      const add = src.indexOf('texture2D( tBloom, vUv )')
+      const exposure = src.indexOf('c *= uExposure')
+      const curve = src.indexOf('#if HDR_CURVE')
+      expect(decode).toBeGreaterThan(0)
+      expect(branch).toBeGreaterThan(decode)
+      expect(add).toBeGreaterThan(branch)
+      expect(exposure).toBeGreaterThan(add)
+      expect(curve).toBeGreaterThan(exposure)
+    }
+  })
+})
+
+describe('預設值', () => {
+  it('光暈預設開，門檻在受光面最亮的 1.5 之上', () => {
+    expect(HDR_DEFAULTS.bloom).toBe(true)
+    expect(HDR_DEFAULTS.bloomThreshold).toBeGreaterThan(1.5)
+    expect(HDR_DEFAULTS.bloomCap).toBeGreaterThan(HDR_DEFAULTS.bloomThreshold)
   })
 })
