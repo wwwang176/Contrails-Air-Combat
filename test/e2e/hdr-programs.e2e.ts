@@ -40,20 +40,23 @@ async function run(browser: Browser, effects: boolean): Promise<void> {
   const before = (await info()).programs
   await page.keyboard.press('KeyG')
   await page.waitForTimeout(500)
-  const bombs = await page.evaluate(() => (window as unknown as Hooks)['__bombs']!(12, 25, true, 0, 0)) as {
-    at: { x: number; z: number }
-  }
-  console.log('  __bombs', JSON.stringify(bombs))
-  await page.waitForTimeout(1500)
   const tag = effects ? 'on' : 'off'
-  let shot = 0
-  // [高度, 俯仰]：先在上方俯瞰彈著區，再降進煙裡
-  for (const [y, pitch] of [[120, -70], [40, -45], [12, -10], [5, 0]] as const) {
-    await page.evaluate(([x, yy, z, p]) => (window as unknown as Hooks)['__godcam']!(x, yy, z, 0, p),
-      [bombs.at.x, y, bombs.at.z, pitch])
-    await page.waitForTimeout(700)
-    await page.locator('#scene').screenshot({ path: `${SHOTS}smoke-${tag}-${shot++}.png` })
-  }
+  const godcam = (x: number, y: number, z: number, pitch: number): Promise<unknown> =>
+    page.evaluate(([a, b, c, p]) => (window as unknown as Hooks)['__godcam']!(a, b, c, 0, p), [x, y, z, pitch])
+  // 爆炸的煙只維持幾秒：鏡頭先擺好再投彈。原點的海面上，地面高度是 0
+  // 一、遠看：南方 150 m、高 40 m，朝北（−Z）看彈著區
+  await godcam(0, 40, 150, -12)
+  await page.waitForTimeout(600)
+  const bombs = await page.evaluate(() => (window as unknown as Hooks)['__bombs']!(16, 15, false, 0, 0))
+  console.log('  __bombs', JSON.stringify(bombs))
+  await page.waitForTimeout(500)
+  await page.locator('#scene').screenshot({ path: `${SHOTS}smoke-${tag}-far.png` })
+  // 二、鏡頭進煙裡：投第二輪、鏡頭放在彈著中心
+  await godcam(0, 8, 0, 0)
+  await page.waitForTimeout(300)
+  await page.evaluate(() => (window as unknown as Hooks)['__bombs']!(16, 10, false, 0, 0))
+  await page.waitForTimeout(500)
+  await page.locator('#scene').screenshot({ path: `${SHOTS}smoke-${tag}-inside.png` })
   const after = (await info()).programs
   const hdr = await page.evaluate(() => (window as unknown as Hooks)['__hdr']!())
   console.log(`effects=${effects}  programs 暖機後 ${before} → 穿煙後 ${after}  __hdr=${JSON.stringify(hdr)}`)
