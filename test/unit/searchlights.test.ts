@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Mesh, ShaderMaterial, Sprite, SpriteMaterial, Texture, Vector3 } from 'three'
 import {
-  aimAngles, BEAM_LENGTH, beamRadiusAt, createSearchlights, glareStrength, SEARCHLIGHT_RANGE,
+  aimAngles, BEAM_LENGTH, beamFade, beamRadiusAt, createSearchlights, glareStrength, SEARCHLIGHT_RANGE,
   VEIL_OPACITY, type SearchTarget,
 } from '../../src/render/searchlights'
 import { createGroundTarget } from '../../src/world/groundTargets'
@@ -98,7 +98,17 @@ describe('探照燈', () => {
     expect(beams[1]!.visible).toBe(true)
   })
 
-  it('光束長 BEAM_LENGTH、跟著座走、尾端的頂點色淡到 0', () => {
+  it('光束沿軸淡出：燈座 1、末端 0，著色器用的是同一條式子', () => {
+    expect(beamFade(0)).toBe(1)
+    expect(beamFade(BEAM_LENGTH / 2)).toBeCloseTo(0.5, 6)
+    expect(beamFade(BEAM_LENGTH)).toBe(0)
+    const s = createSearchlights([createGroundTarget(0, 'searchlight', 'red', 0, 0, 0)], new Texture())
+    const frag = ((s.object.children[0] as Mesh).material as ShaderMaterial).fragmentShader
+    expect(frag).toContain('clamp( 1.0 - a / len, 0.0, 1.0 )')
+    expect(((s.object.children[0] as Mesh).material as ShaderMaterial).uniforms['len']!.value).toBe(BEAM_LENGTH)
+  })
+
+  it('光束長 BEAM_LENGTH、跟著座走', () => {
     const base = createGroundTarget(0, 'searchlight', 'red', 300, -7000, 0)
     const s = createSearchlights([base], new Texture())
     const m = s.object.children[0] as Mesh
@@ -108,13 +118,6 @@ describe('探照燈', () => {
     expect(bb.max.y - bb.min.y).toBeCloseTo(BEAM_LENGTH, 3)
     expect(m.position.x).toBe(300)
     expect(m.position.z).toBe(-7000)
-    const pos = m.geometry.getAttribute('position')
-    const col = m.geometry.getAttribute('color')
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i)
-      if (y < 1) expect(col.getX(i)).toBeCloseTo(1, 6)
-      if (y > BEAM_LENGTH - 1) expect(col.getX(i)).toBeCloseTo(0, 6)
-    }
   })
 
   it('鎖定之後微晃：方向隨時間變，但一直在飛機的一度之內', () => {

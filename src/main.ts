@@ -77,7 +77,7 @@ import { createFlareLights } from './render/flares'
 import { createShipModels } from './render/ships'
 import { shipModelTop } from './render/shipAssets'
 import { createGroundModels, GROUND_TURRET_NAME } from './render/groundTargets'
-import { createSearchlights, makeGlareTexture } from './render/searchlights'
+import { BEAM_LOOK, createSearchlights, makeGlareTexture } from './render/searchlights'
 import { spawnFlare } from './world/flares'
 import { createGroundBattle } from './render/groundBattle'
 import { BATTLE_FOG } from './render/heightFog'
@@ -2581,6 +2581,26 @@ if (initialRecoveryFailure !== null) {
     spawnFlare(world.flares, c.x + f.x * dist + r.x * a, c.y + f.y * dist, c.z + f.z * dist + r.z * a, k * 1.1)
   }
   return world.flares.count
+}
+
+/** 把玩家的飛機搬到 (x, y, z)，速度不變（**量測出口**）。回傳新位置 */
+;(window as unknown as Record<string, unknown>)['__teleport'] = (x: number, y: number, z: number) => {
+  player.aircraft.state.position.set(x, y, z)
+  return player.aircraft.state.position.toArray()
+}
+
+/**
+ * 探照燈光束（**量測出口**）：給參數就改 `BEAM_LOOK`，下一幀生效。回傳目前的值與各座燈的位置
+ */
+;(window as unknown as Record<string, unknown>)['__beam'] = (
+  next?: Partial<Record<keyof typeof BEAM_LOOK, number>>,
+) => {
+  for (const [k, v] of Object.entries(next ?? {})) BEAM_LOOK[k as keyof typeof BEAM_LOOK].value = v
+  return {
+    ...Object.fromEntries(Object.entries(BEAM_LOOK).map(([k, u]) => [k, u.value])),
+    sites: world.groundTargets.filter((t) => t.unit.id === 'searchlight')
+      .map((t) => ({ x: t.position.x, y: t.position.y, z: t.position.z, alive: t.alive })),
+  }
 }
 
 /**
