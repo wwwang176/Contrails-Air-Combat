@@ -87,7 +87,15 @@ three 0.180 畫進一般渲染目標時，輸出色彩空間**固定是線性**�
 - **輸出趟**：一張全螢幕四邊形，`toneMapped: false`，**曲線函式自己帶一份**（從 three 的
   chunk 抄出、換名字）。`renderer.toneMapping` 永遠保持 `NoToneMapping`：設了它，關的時候
   畫回畫布的材質也會被套曲線（`WebGLPrograms.js:165`）。
-- **鏡頭內的煙**：開的時候改疊在半浮點畫面上，再一起進輸出趟。
+- **鏡頭內的煙**：開的時候把它的兩個物件（投影煙、體積煙）**掛進主場景**，`renderOrder`
+  排在所有東西之後，與場景同一次 `render()` 畫完，再一起進輸出趟。
+  - 不能像現在一樣第二次 `render()` 疊上去：three 每畫完一次 MSAA 目標就 resolve，接著把
+    多重取樣的顏色附件 invalidate（`WebGLTextures.js` 的 `updateMultisampleRenderTarget`），
+    第二次畫的時候底下的場景內容是未定義的。
+  - 不能改到輸出趟之後疊在畫布上：投影煙的頂點帶真實深度、開著深度測試
+    （`cameraSmokeProjection.ts:32`、`:77`），要被近處的東西擋住。
+  - 掛進主場景成立，是因為兩支著色器的 `gl_Position` 直接寫，不用相機矩陣
+    （`cameraSmoke.ts:25`、`cameraSmokeProjection.ts:38`），用哪一台相機畫都一樣。
 - **熱路徑不配置**：畫面與四邊形開場建一次，視窗尺寸或畫質檔變了才 `setSize`。
 - **之後的光暈**：在輸出趟之前、解碼成線性之後挑亮點。混色改到線性空間是另一個決定，不在
   這一步。

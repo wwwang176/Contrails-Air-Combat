@@ -45,6 +45,8 @@ SPEC：`docs/superpowers/specs/2026-12-18-hdr-tonemap-design.md`。分支 `feat/
 
 - `pickSamples(supported: readonly number[], want: number): number`：取 `≤ want` 的最大支援值，
   沒有就 0。純函式、測試。
+- 建好目標（與換取樣數）之後綁一次、查 `checkFramebufferStatus`；多重取樣不完整就退到 FXAA、
+  取樣 0 再查一次。取樣清單只說格式支援，不保證顏色＋深度這個組合完整。
 - `createHdrFrame(renderer)`：
   - `WebGLRenderTarget`，`HalfFloatType`、`depthBuffer: true`、`samples` 依 `pickSamples`。
   - 輸出材質：`ShaderMaterial`、`toneMapped: false`、不 include `colorspace_fragment`。片段：
@@ -63,8 +65,10 @@ SPEC：`docs/superpowers/specs/2026-12-18-hdr-tonemap-design.md`。分支 `feat/
 ### 4. 設定與場景（`quality.ts`、`scene.ts`）
 
 - `readEffects()`／`saveEffects()`：鍵 `gfx.effects`，讀寫包 try，預設 `false`。
-- `createScene`：
-  - 生效與否 = `readEffects() && hdrSupported()`。`hdrSupported()` 在另一張離屏畫布上建
+- `createScene(canvas, timeOfDay, { effects })`：`effects` 由呼叫端給、預設 false。**只有遊戲
+  本體（`main.ts`）傳 `readEffects()`**；工具頁也用 `createScene`，它們直接畫到畫布，讀到全域
+  設定的話 chunk 會裝上卻沒有輸出趟（霧色被編兩次、畫布沒有抗鋸齒）。
+  - 生效與否 = `effects && hdrSupported()`。`hdrSupported()` 在另一張離屏畫布上建
     WebGL2 context，查 `EXT_color_buffer_float`，查完 `WEBGL_lose_context` 釋放 —— 遊戲的
     context 建立時就要知道 `antialias` 給什麼，查不能等它建好。
   - 生效：context `antialias: false`、`installHdrChunks()`、建 `hdrFrame`；`resize` 一併
@@ -76,8 +80,9 @@ SPEC：`docs/superpowers/specs/2026-12-18-hdr-tonemap-design.md`。分支 `feat/
 
 ### 5. 畫到畫布的五個地方改走 `ctx.draw`
 
-- `main.ts:1825`、`:2378`：`ctx.draw(ctx.scene, ctx.camera, (r) => cameraSmoke.render(r))`。
-  `after` 用模組層建一次的函式，不每幀建閉包。
+- `main.ts:1825`、`:2378`：關的時候照舊 `renderer.render` 再 `cameraSmoke.render`；開的時候
+  開場就 `cameraSmoke.attach(ctx.scene)`（兩個物件掛進主場景、`renderOrder` 排最後），
+  `cameraSmoke.render` 變成不做事，只呼叫 `ctx.draw(ctx.scene, ctx.camera)`（見 SPEC「鏡頭內的煙」）。
 - `main.ts:2388`、`app/hangarFrame.ts:15`、`app/menuBackgroundFrame.ts:73`：`ctx.draw(scene, camera)`。
 
 ### 6. 暖機（`battleWarmup.ts`、`cameraSmoke.ts`）
@@ -93,11 +98,14 @@ SPEC：`docs/superpowers/specs/2026-12-18-hdr-tonemap-design.md`。分支 `feat/
 
 - `index.html` 加一列（在抗鋸齒下面），`settings.effects`：中文「畫面效果」、英文
   「Visual effects」。選項沿用 `common.on`／`common.off`。
+- `menu.ts` 組裝新欄位的元素傳給 `createMenuSettings`；`test/e2e/menu-pages.fixture.ts` 的 hook
+  一併改名。
 - `menuSettings`：草稿／已生效兩份；`applySettings` 兩項任一有變就先問重載；`commitReload`
   最後呼叫 `hooks.onReload(aa, effects)`（取代 `onAntialias`）。`main.ts` 存兩項再重載。
 - 裝置不支援時這一列「開」按不下去（`disabled`）。
 - 測試：改既有 `menu-settings.test.ts` 的 `onAntialias` 為 `onReload`；新增「只改畫面效果也要
-  先問」「取消重載時兩項都回到已生效的值」。
+  先問」「取消重載時兩項都回到已生效的值」，以及「只改畫面效果確認」「兩項一起改確認」各斷言
+  `onReload` 的**兩個參數**。
 
 ### 8. 量測與截圖（`test/e2e/hdr-cost.e2e.ts`）
 
@@ -109,8 +117,10 @@ SPEC：`docs/superpowers/specs/2026-12-18-hdr-tonemap-design.md`。分支 `feat/
 
 ### 9. 驗收（SPEC 驗收 1–7）
 
-- `pixel-identical.e2e.ts`：main 兩次量漂移、分支「關」一次。
-- 開與關的靜態場景逐像素比、`blast-sheet` 逐格表並排。
+- `pixel-identical.e2e.ts`：main 兩次量漂移、分支「關」一次。只擷取 `#scene` —— `#hud-mask`
+  畫著暫停前的標記，`__still` 不重畫它，整頁截圖會把場次差異混進來。
+- 開與關的靜態場景逐像素比、`blast-sheet` 逐格表並排。爆炸工具頁接受 `?effects=1`：
+  `createScene` 帶 `effects: true`、逐格擷取改走 `ctx.draw`，逐格表才真的經過半浮點畫面與曲線。
 - 開、關各一場戰鬥穿過煙：主控台沒有 shader error、`programs.length` 暖機後不增加。
 - `npx tsc --noEmit` 對照動工前的基準。
 - 相關單元測試；合併前整套。
