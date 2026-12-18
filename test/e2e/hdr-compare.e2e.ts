@@ -73,7 +73,7 @@ async function enter(browser: Browser, scene: Scene, effects: boolean): Promise<
   await page.click('#sk-tod button')
   await page.locator('#sk-option-list button').nth(TOD[scene.tod]).click()
   const picked = await page.evaluate(() =>
-    [...document.querySelectorAll('#sk-terrain button, #sk-tod button')].map((b) => b.getAttribute('aria-label')).join(' ／ '))
+    Array.from(document.querySelectorAll('#sk-terrain button, #sk-tod button'), (b) => b.getAttribute('aria-label')).join(' ／ '))
   console.log(`  ${scene.name} effects=${effects}：${picked}`)
   await page.click('#skirmish [data-act="fight"]')
   await page.waitForTimeout(6000)
