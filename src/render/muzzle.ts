@@ -188,7 +188,7 @@ export function createMuzzles(aircraftCapacity: number): Muzzles<MuzzleSource> {
   const geometry = crossFlare()
 
   // 【forceSinglePass】透明雙面預設分兩趟、每次繪製重算兩次 shader program。
-  // 加法混色與順序無關，一趟畫出來的像素相同。
+  // 加法與取最大值都與順序無關，一趟畫出來的像素相同。
   // 【不吃霧】槍焰是自己發光的，見 `tracers.ts` 的材質
   const material = createMuzzleMaterial()
 
@@ -264,7 +264,7 @@ export function createMuzzles(aircraftCapacity: number): Muzzles<MuzzleSource> {
           SCALE.set(t, t, t)
           M.compose(POS, ROT, SCALE)
           object.setMatrixAt(slot, M)
-          // 加法混合：顏色淡到黑就等於淡出，不必逐實例透明度
+          // 加法與取最大值都是顏色淡到黑就等於淡出，不必逐實例透明度
           TINT.setRGB(t, t * 0.8, t * 0.45)
           object.setColorAt(slot, TINT)
           wasLive[slot] = 1
@@ -323,7 +323,7 @@ export function createTurretMuzzles(aircraftCapacity: number): Muzzles<TurretMuz
   const geometry = crossFlare()
 
   // 【forceSinglePass】透明雙面預設分兩趟、每次繪製重算兩次 shader program。
-  // 加法混色與順序無關，一趟畫出來的像素相同。
+  // 加法與取最大值都與順序無關，一趟畫出來的像素相同。
   // 【不吃霧】槍焰是自己發光的，見 `tracers.ts` 的材質
   const material = createMuzzleMaterial()
 

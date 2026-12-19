@@ -4,7 +4,9 @@ import {
   Quaternion, Vector3,
 } from 'three'
 import { syncGlowGains } from '../../src/render/glowGain'
-import { createMuzzleMaterial, createMuzzles, MUZZLE_HALF_WIDTH, MUZZLE_LENGTH } from '../../src/render/muzzle'
+import {
+  MUZZLE_HALF_WIDTH, MUZZLE_LENGTH, MUZZLE_MAX, createMuzzleMaterial, createMuzzles,
+} from '../../src/render/muzzle'
 import { World, FLASH_SECONDS, type Combatant } from '../../src/world/World'
 import { Aircraft } from '../../src/aircraft/Aircraft'
 import { P51D } from '../../src/specs/p51d'
@@ -45,33 +47,48 @@ describe('槍焰的混色', () => {
       undefined as never, undefined as never)
   }
 
-  it('光暈開著時取各通道最大值（與曳光彈疊在一起不相加），關著時是加法', () => {
+  it('光暈開著時取各通道最大值（與曳光彈疊在一起不相加），關著或量測出口關掉時是加法', () => {
     const m = createMuzzleMaterial()
-    syncGlowGains(true)
-    render(m)
-    expect(m.blending).toBe(CustomBlending)
-    expect(m.blendEquation).toBe(MaxEquation)
-    expect([m.blendSrc, m.blendDst]).toEqual([OneFactor, OneFactor])
-    syncGlowGains(false)
-    render(m)
-    expect(m.blending).toBe(AdditiveBlending)
-    m.dispose()
+    try {
+      syncGlowGains(true)
+      render(m)
+      expect(m.blending).toBe(CustomBlending)
+      expect(m.blendEquation).toBe(MaxEquation)
+      expect([m.blendSrc, m.blendDst]).toEqual([OneFactor, OneFactor])
+      MUZZLE_MAX.on = false
+      render(m)
+      expect(m.blending).toBe(AdditiveBlending)
+      MUZZLE_MAX.on = true
+      syncGlowGains(false)
+      render(m)
+      expect(m.blending).toBe(AdditiveBlending)
+    } finally {
+      MUZZLE_MAX.on = true
+      syncGlowGains(false)
+      m.dispose()
+    }
   })
 
   it('取最大值時透明度先乘進顏色，排在推亮之後；加法時不乘', () => {
     const m = createMuzzleMaterial()
-    const shader = { uniforms: {} as Record<string, { value: number }>, fragmentShader: 'void main() {\n  gl_FragColor = vec4(1.0);\n}' }
-    m.onBeforeCompile(shader as never, undefined as never)
-    const fs = shader.fragmentShader
-    const premul = fs.indexOf('gl_FragColor.rgb *= gl_FragColor.a')
-    expect(premul).toBeGreaterThan(fs.indexOf('uGlowMuzzle - 1.0'))
-    syncGlowGains(true)
-    render(m)
-    expect(shader.uniforms['uMuzzleMax']!.value).toBe(1)
-    syncGlowGains(false)
-    render(m)
-    expect(shader.uniforms['uMuzzleMax']!.value).toBe(0)
-    m.dispose()
+    try {
+      const shader = { uniforms: {} as Record<string, { value: number }>, fragmentShader: 'void main() {\n  gl_FragColor = vec4(1.0);\n}' }
+      m.onBeforeCompile(shader as never, undefined as never)
+      const fs = shader.fragmentShader
+      const premul = fs.indexOf('gl_FragColor.rgb *= gl_FragColor.a')
+      expect(premul).toBeGreaterThan(fs.indexOf('uGlowMuzzle - 1.0'))
+      // 加法的路徑透明度由混合係數乘，著色器再乘一次會暗一截：只有取最大值時才乘
+      expect(fs).toContain('if ( uMuzzleMax > 0.5 ) gl_FragColor.rgb *= gl_FragColor.a;')
+      syncGlowGains(true)
+      render(m)
+      expect(shader.uniforms['uMuzzleMax']!.value).toBe(1)
+      syncGlowGains(false)
+      render(m)
+      expect(shader.uniforms['uMuzzleMax']!.value).toBe(0)
+    } finally {
+      syncGlowGains(false)
+      m.dispose()
+    }
   })
 })
 
