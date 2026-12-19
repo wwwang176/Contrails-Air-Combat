@@ -75,6 +75,11 @@ export interface GlbAircraft {
    */
   bareMetal?: boolean
   /**
+   * 光面漆。畫面效果開著時機身與窗框換成光面的粗糙度，漆面映出白亮的天空；見 `environment.ts`
+   * 的 `GLOSS_FINISH`。與 `bareMetal` 不同時給
+   */
+  glossPaint?: boolean
+  /**
    * GLB 裡的材質名 → 遊戲材質。
    *
    * 【為什麼要重貼而不是用 GLB 自己的】遊戲的四台共用同一組
@@ -221,9 +226,10 @@ export async function parseGlbTemplate(
   })
   const inner = new MeshStandardMaterial({ color: 0x191d1a, roughness: 0.95, side: DoubleSide })
   // 外面看得到的漆面與玻璃反射天空；座艙內裝不反射
-  registerReflective(body, def.bareMetal === true ? 'metal' : 'paint')
+  const skin = def.bareMetal === true ? 'metal' : def.glossPaint === true ? 'gloss' : 'paint'
+  registerReflective(body, skin)
   registerReflective(accent, 'paint')
-  registerReflective(frame, def.bareMetal === true ? 'metal' : 'paint')
+  registerReflective(frame, skin)
   registerReflective(glass, 'glass')
   const mats = { body, accent, glass, cockpit, frame, inner }
   const owned: { dispose(): void }[] = [body, accent, glass, cockpit, frame, inner]

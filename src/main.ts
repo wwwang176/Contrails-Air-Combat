@@ -28,7 +28,9 @@ import { SPEED_BLUR, createSpeedBlur } from './render/speedBlur'
 import type { HdrOptions } from './render/hdrFrame'
 import { hdrPeakStats } from './render/hdrProbe'
 import { GLOW_GAIN, syncGlowGains, type GlowKind } from './render/glowGain'
-import { REFLECTION, enableReflection, reflectionState, refreshReflection } from './render/environment'
+import {
+  GLOSS_FINISH, METAL_FINISH, REFLECTION, enableReflection, reflectionState, refreshReflection,
+} from './render/environment'
 import {
   effectsRequested, fieldInnerFor, readAntialias, readPostFx, readQuality, saveAntialias, savePostFx, saveQuality,
 } from './render/quality'
@@ -2535,19 +2537,25 @@ if (initialRecoveryFailure !== null) {
 }
 
 /**
- * 環境反射（**量測出口**）：給強度就改、立刻套用；`on` 整個關掉或開回來（金屬一起）。
- * 回傳目前的值。畫面效果關著時沒有反射
+ * 環境反射（**量測出口**）：給強度就改、立刻套用；`on` 整個關掉或開回來（金屬一起）；
+ * `metalness`／`roughness` 改裸金屬，`glossRoughness` 改光面漆。回傳目前的值。畫面效果關著時沒有反射
  */
 ;(window as unknown as Record<string, unknown>)['__env'] = (
-  next?: Partial<typeof REFLECTION> & { on?: boolean },
+  next?: Partial<typeof REFLECTION> & { on?: boolean; metalness?: number; roughness?: number; glossRoughness?: number },
 ) => {
   if (next !== undefined) {
-    const { on, ...strength } = next
+    const { on, metalness, roughness, glossRoughness, ...strength } = next
     Object.assign(REFLECTION, strength)
+    if (metalness !== undefined) METAL_FINISH.metalness = metalness
+    if (roughness !== undefined) METAL_FINISH.roughness.value = roughness
+    if (glossRoughness !== undefined) GLOSS_FINISH.roughness = glossRoughness
     if (on === undefined) refreshReflection()
     else enableReflection(on)
   }
-  return { ...REFLECTION, ...reflectionState() }
+  return {
+    ...REFLECTION, metalness: METAL_FINISH.metalness, roughness: METAL_FINISH.roughness.value,
+    glossRoughness: GLOSS_FINISH.roughness, ...reflectionState(),
+  }
 }
 
 /**
@@ -2581,6 +2589,12 @@ if (initialRecoveryFailure !== null) {
     spawnFlare(world.flares, c.x + f.x * dist + r.x * a, c.y + f.y * dist, c.z + f.z * dist + r.z * a, k * 1.1)
   }
   return world.flares.count
+}
+
+/** 第一架活著的 `specId` 機種的位置（**量測出口**），沒有就回 null */
+;(window as unknown as Record<string, unknown>)['__find'] = (specId: string) => {
+  const c = world.combatants.find((k) => k.alive && k.aircraft.spec.id === specId)
+  return c === undefined ? null : c.aircraft.state.position.toArray()
 }
 
 /** 把玩家的飛機搬到 (x, y, z)，速度不變（**量測出口**）。回傳新位置 */

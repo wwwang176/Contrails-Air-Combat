@@ -32,9 +32,10 @@ export const ENV_GROUND_BAND = 0.12
 
 /**
  * 反射強度（`envMapIntensity`）。玻璃是半透明的，反射會被不透明度壓掉一部分。
- * `metal`：金屬原色的機種（P-51D、B-17G）的機身，見 `bareMetalMask`
+ * `metal`：金屬原色的機種（P-51D、B-17G）的機身，見 `bareMetalMask`。
+ * `gloss`：光面漆的機種（F6F-5 的 ANA 623 光面海藍），見 `GLOSS_FINISH`
  */
-export const REFLECTION = { paint: 1, glass: 2, metal: 1 }
+export const REFLECTION = { paint: 1, glass: 2, metal: 1, gloss: 1 }
 
 export type ReflectKind = keyof typeof REFLECTION
 
@@ -53,7 +54,10 @@ export function envColorAt(dirY: number, p: DayPalette, out: Color): Color {
 
 const ROW = /* @__PURE__ */ new Color()
 
-/** 填滿等距長方圖（RGBA，第 0 列是正下方）。同一列每一格相同 */
+/**
+ * 填滿等距長方圖（RGBA，第 0 列是正下方）。同一列每一格相同。沒有太陽：太陽的高光由
+ * 方向光負責，圖裡再放一顆是同一個高光疊兩次
+ */
 export function fillEnvironment(p: DayPalette, data: Float32Array): void {
   for (let row = 0; row < ENV_HEIGHT; row++) {
     envColorAt(Math.sin(((row + 0.5) / ENV_HEIGHT - 0.5) * Math.PI), p, ROW)
@@ -74,13 +78,23 @@ export function fillEnvironment(p: DayPalette, data: Float32Array): void {
  */
 export const BARE_METAL = {
   sat: [0.17, 0.23], dark: [0.32, 0.4], bright: [0.8, 0.86],
-  /**
-   * 金屬度與粗糙度。飛行中的鋁皮有氧化與髒污，不是鏡面：金屬度 1 的話漫射整個消失，
-   * 不在高光方向上的受光面（黃昏被低角度陽光照到的機腹）變成近乎全黑
-   */
-  metalness: 0.6,
-  roughness: 0.45,
 } as const
+
+/**
+ * 裸金屬的金屬度與粗糙度（`__env` 可即時改）。服役中的鋁皮有氧化與髒污，比戰後展示機的
+ * 拋光鋁暗，但不是霧面。金屬度 1 的話漫射整個消失，不在高光方向上的受光面（黃昏被低角度
+ * 陽光照到的機腹）變成近乎全黑。粗糙度是著色器共用的 uniform
+ */
+export const METAL_FINISH = {
+  metalness: 0.75,
+  roughness: { value: 0.4 },
+}
+
+/**
+ * 光面漆：有環境圖時把材質的粗糙度換成這個值，金屬度維持 0。藍漆面上映出白亮的天空；
+ * 當成金屬的話天空被漆色染成藍色，看起來是藍色金屬
+ */
+export const GLOSS_FINISH = { roughness: 0.3 }
 
 const smooth = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
@@ -102,6 +116,7 @@ export function bareMetalMask(r: number, g: number, b: number): number {
 const f = (v: number): string => v.toFixed(3)
 
 const BARE_METAL_GLSL = /* glsl */ `
+uniform float uMetalRoughness;
 float bareMetal( vec3 c ) {
   vec3 s = sqrt( max( c, 0.0 ) );
   float mx = max( s.r, max( s.g, s.b ) );
@@ -119,12 +134,12 @@ const MAIN = 'void main() {'
 
 /**
  * metalness 是 0 的材質（漆面、玻璃、畫面效果關著時的一切）三行都不改值：遮罩是 0、
- * `mix` 權重 0 是原值。粗糙度照遮罩混、不乘金屬度：金屬的部分拿到完整的金屬粗糙度
+ * `mix` 權重 0 是原值。粗糙度照遮罩混、不乘金屬度：金屬的部分拿到完整的 `uMetalRoughness`
  */
 const METAL_APPLY = /* glsl */ `
 	float metalMask = metalnessFactor > 0.0 ? bareMetal( diffuseColor.rgb ) : 0.0;
 	metalnessFactor = metalMask * metalnessFactor;
-	roughnessFactor = mix( roughnessFactor, ${f(BARE_METAL.roughness)}, metalMask );
+	roughnessFactor = mix( roughnessFactor, uMetalRoughness, metalMask );
 `
 
 /**
@@ -146,20 +161,24 @@ export function specularOnlyMaps(fragment: string): string {
 }
 
 /** 所有實例共用同一支函式：程式快取鍵含函式原文，同設定的材質共用程式 */
-function specularOnly(shader: { fragmentShader: string }): void {
+function specularOnly(shader: { fragmentShader: string; uniforms: Record<string, unknown> }): void {
   shader.fragmentShader = specularOnlyMaps(shader.fragmentShader)
+  shader.uniforms['uMetalRoughness'] = METAL_FINISH.roughness
 }
 
-/** 登記的材質 → 種類與它原本是不是平面著色 */
-const REFLECTIVE = new Map<MeshStandardMaterial, { kind: ReflectKind; flat: boolean }>()
+/** 登記的材質 → 種類、原本是不是平面著色、原本的粗糙度 */
+interface Entry { kind: ReflectKind; flat: boolean; roughness: number }
+const REFLECTIVE = new Map<MeshStandardMaterial, Entry>()
 let current: Texture | null = null
 
-function apply(m: MeshStandardMaterial, kind: ReflectKind, flat: boolean): void {
+function apply(m: MeshStandardMaterial, { kind, flat, roughness }: Entry): void {
   const had = m.envMap !== null
   m.envMap = current
   m.envMapIntensity = REFLECTION[kind]
   // 金屬沒有環境圖時只剩直射光的高光、整片發黑：跟著環境圖一起開關
-  if (kind === 'metal') m.metalness = current === null ? 0 : BARE_METAL.metalness
+  if (kind === 'metal') m.metalness = current === null ? 0 : METAL_FINISH.metalness
+  // 光面漆沒有環境圖時只有一個小而亮的高光點，看起來像塑膠：跟著環境圖一起換
+  if (kind === 'gloss') m.roughness = current === null ? roughness : GLOSS_FINISH.roughness
   // 反射時吃平滑過的法線（`smoothNormals`），否則低模一面一面各自映一塊天空
   m.flatShading = current === null ? flat : false
   // 有沒有環境圖、平不平面著色都是不同的程式；同樣有圖換成另一張不必重編
@@ -175,16 +194,16 @@ export function registerReflective(m: MeshStandardMaterial, kind: ReflectKind): 
     throw new Error('environment：材質已經有 onBeforeCompile')
   }
   m.onBeforeCompile = specularOnly
-  const entry = { kind, flat: m.flatShading }
+  const entry = { kind, flat: m.flatShading, roughness: m.roughness }
   REFLECTIVE.set(m, entry)
   m.addEventListener('dispose', () => { REFLECTIVE.delete(m) })
-  apply(m, entry.kind, entry.flat)
+  apply(m, entry)
 }
 
 /** 換環境圖（`null`：不反射） */
 export function setEnvironmentMap(tex: Texture | null): void {
   current = tex
-  for (const [m, { kind, flat }] of REFLECTIVE) apply(m, kind, flat)
+  for (const [m, entry] of REFLECTIVE) apply(m, entry)
 }
 
 /** 登記了幾個材質、現在有沒有環境圖（量測出口用） */

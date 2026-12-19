@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { Color, MeshStandardMaterial, SRGBColorSpace, ShaderChunk, ShaderLib, Texture } from 'three'
 import {
-  BARE_METAL, ENV_GROUND_BAND, ENV_HEIGHT, ENV_WIDTH, REFLECTION, bareMetalMask, envColorAt, fillEnvironment,
+  ENV_GROUND_BAND, ENV_HEIGHT, ENV_WIDTH, GLOSS_FINISH, METAL_FINISH, REFLECTION, bareMetalMask, envColorAt,
+  fillEnvironment,
   enableReflection, publishEnvironment, registerReflective, setEnvironmentMap, specularOnlyMaps,
 } from '../../src/render/environment'
 import { DAY_PALETTES, paletteSkyColorAt } from '../../src/render/timeOfDay'
@@ -121,9 +122,23 @@ describe('反射材質登記', () => {
     setEnvironmentMap(null)
     expect(m.metalness).toBe(0)
     setEnvironmentMap(new Texture())
-    expect(m.metalness).toBe(BARE_METAL.metalness)
+    expect(m.metalness).toBe(METAL_FINISH.metalness)
     expect(m.envMapIntensity).toBe(REFLECTION.metal)
     setEnvironmentMap(null)
+    expect(m.metalness).toBe(0)
+  })
+
+  it('光面漆：有環境圖時換成光面的粗糙度，沒有時回到材質原本的值；金屬度一直是 0', () => {
+    // 原本的粗糙度與光面的不同，還原那一步才驗得到東西
+    const own = GLOSS_FINISH.roughness + 0.25
+    const m = new MeshStandardMaterial({ roughness: own })
+    registerReflective(m, 'gloss')
+    setEnvironmentMap(new Texture())
+    expect(m.roughness).toBe(GLOSS_FINISH.roughness)
+    expect(m.metalness).toBe(0)
+    expect(m.envMapIntensity).toBe(REFLECTION.gloss)
+    setEnvironmentMap(null)
+    expect(m.roughness).toBe(own)
     expect(m.metalness).toBe(0)
   })
 
@@ -153,15 +168,18 @@ describe('反射材質登記', () => {
   it('登記的材質編譯真正的標準著色器時：沒有環境圖漫射、有反射與金屬遮罩', () => {
     const m = new MeshStandardMaterial()
     registerReflective(m, 'paint')
-    const shader = { fragmentShader: ShaderLib.standard.fragmentShader }
+    const shader = { fragmentShader: ShaderLib.standard.fragmentShader, uniforms: {} as Record<string, unknown> }
     m.onBeforeCompile(shader as never, undefined as never)
     expect(shader.fragmentShader).not.toContain('getIBLIrradiance')
     expect(shader.fragmentShader).toContain('getIBLRadiance')
     expect(shader.fragmentShader).toContain('bareMetal( diffuseColor.rgb )')
     // 粗糙度照遮罩混、不照金屬度混：金屬的部分拿到完整的金屬粗糙度
-    expect(shader.fragmentShader).toContain('metalMask );')
+    expect(shader.fragmentShader).toContain('mix( roughnessFactor, uMetalRoughness, metalMask )')
     // 金屬度 0 的材質（漆、玻璃、反射關著時的一切）遮罩是 0：灰色迷彩漆不會被換成金屬的粗糙度
     expect(shader.fragmentShader).toContain('metalMask = metalnessFactor > 0.0 ? bareMetal( diffuseColor.rgb ) : 0.0')
+    // 金屬的粗糙度是所有材質共用的那一個 uniform 物件，`__env` 改了立刻生效
+    expect(shader.fragmentShader).toContain('uniform float uMetalRoughness;')
+    expect(shader.uniforms['uMetalRoughness']).toBe(METAL_FINISH.roughness)
   })
 
   it('材質已經有 onBeforeCompile 就丟', () => {

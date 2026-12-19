@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { BufferGeometry, Material, Mesh, MeshStandardMaterial, Object3D, Texture, Vector3 } from 'three'
-import { setEnvironmentMap } from '../../src/render/environment'
+import { GLOSS_FINISH, setEnvironmentMap } from '../../src/render/environment'
 import { buildAircraft } from '../../src/render/geometry/buildAircraft'
 import { glbTemplate, parseGlbTemplate } from '../../src/render/geometry/glb'
 import { P51D_MODEL } from '../../src/render/geometry/p51d.model'
@@ -43,6 +43,26 @@ describe('環境反射的登記', () => {
       setEnvironmentMap(null)
     }
     expect(mats('p51d').every((m) => m.envMap === null && m.metalness === 0)).toBe(true)
+  })
+
+  it('光面漆的機種（F6F-5）有環境圖時機身換成光面的粗糙度、不是金屬；迷彩機不換', () => {
+    const before = mats('f6f5').map((m) => m.roughness)
+    const bf = mats('bf109k4').map((m) => m.roughness)
+    setEnvironmentMap(new Texture())
+    try {
+      const f6f = mats('f6f5')
+      // 機身與窗框原本是 0.75（glb.ts）；F6F 沒有窗框零件，只剩機身
+      const skin = f6f.filter((_, i) => before[i] === 0.75)
+      expect(skin.length).toBeGreaterThan(0)
+      expect(skin.every((m) => m.roughness === GLOSS_FINISH.roughness)).toBe(true)
+      const changed = f6f.filter((m, i) => m.roughness !== before[i])
+      expect(changed).toEqual(skin)
+      expect(f6f.every((m) => m.metalness === 0)).toBe(true)
+      expect(mats('bf109k4').map((m) => m.roughness)).toEqual(bf)
+    } finally {
+      setEnvironmentMap(null)
+    }
+    expect(mats('f6f5').map((m) => m.roughness)).toEqual(before)
   })
 })
 
