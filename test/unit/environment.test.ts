@@ -157,7 +157,11 @@ describe('反射材質登記', () => {
     m.onBeforeCompile(shader as never, undefined as never)
     expect(shader.fragmentShader).not.toContain('getIBLIrradiance')
     expect(shader.fragmentShader).toContain('getIBLRadiance')
-    expect(shader.fragmentShader).toContain('metalnessFactor = bareMetal')
+    expect(shader.fragmentShader).toContain('bareMetal( diffuseColor.rgb )')
+    // 粗糙度照遮罩混、不照金屬度混：金屬的部分拿到完整的金屬粗糙度
+    expect(shader.fragmentShader).toContain('metalMask );')
+    // 金屬度 0 的材質（漆、玻璃、反射關著時的一切）遮罩是 0：灰色迷彩漆不會被換成金屬的粗糙度
+    expect(shader.fragmentShader).toContain('metalMask = metalnessFactor > 0.0 ? bareMetal( diffuseColor.rgb ) : 0.0')
   })
 
   it('材質已經有 onBeforeCompile 就丟', () => {
@@ -171,7 +175,7 @@ describe('反射材質登記', () => {
     const out = specularOnlyMaps(src)
     const at = out.indexOf('#include <metalnessmap_fragment>')
     expect(at).toBeGreaterThanOrEqual(0)
-    expect(out.indexOf('metalnessFactor = bareMetal')).toBeGreaterThan(at)
+    expect(out.indexOf('bareMetal( diffuseColor.rgb )')).toBeGreaterThan(at)
     expect(() => specularOnlyMaps('#include <lights_fragment_maps>')).toThrow()
   })
 })

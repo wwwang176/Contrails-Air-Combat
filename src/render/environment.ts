@@ -118,12 +118,13 @@ const METALNESS_INCLUDE = '#include <metalnessmap_fragment>'
 const MAIN = 'void main() {'
 
 /**
- * metalness 是 0 的材質（漆面、玻璃、畫面效果關著時的一切）兩行都不改值：遮罩乘 0 是 0、
- * `mix` 權重 0 是原值
+ * metalness 是 0 的材質（漆面、玻璃、畫面效果關著時的一切）三行都不改值：遮罩是 0、
+ * `mix` 權重 0 是原值。粗糙度照遮罩混、不乘金屬度：金屬的部分拿到完整的金屬粗糙度
  */
 const METAL_APPLY = /* glsl */ `
-	metalnessFactor = bareMetal( diffuseColor.rgb ) * metalnessFactor;
-	roughnessFactor = mix( roughnessFactor, ${f(BARE_METAL.roughness)}, metalnessFactor );
+	float metalMask = metalnessFactor > 0.0 ? bareMetal( diffuseColor.rgb ) : 0.0;
+	metalnessFactor = metalMask * metalnessFactor;
+	roughnessFactor = mix( roughnessFactor, ${f(BARE_METAL.roughness)}, metalMask );
 `
 
 /**
