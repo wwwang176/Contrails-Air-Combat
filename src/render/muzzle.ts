@@ -1,12 +1,12 @@
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage,
-  InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, DynamicDrawUsage,
+  InstancedMesh, Matrix4, MaxEquation, MeshBasicMaterial, OneFactor, Quaternion, Vector3,
 } from 'three'
 import { MAX_MOUNTS, mountDirection, type Battery } from '../weapons/types'
 import { MAX_TURRETS, turretMuzzle, wobbleBasis, type Turret } from '../weapons/turret'
 import { BARREL_SPACING, TURRET_FLASH_SECONDS } from '../world/turrets'
 import { FLASH_SECONDS } from '../weapons/muzzleFlash'
-import { injectGlowGain } from './glowGain'
+import { GLOW_GAIN, injectGlowGain } from './glowGain'
 
 /**
  * 槍焰的長度，m。
@@ -118,14 +118,45 @@ export function crossFlare(): BufferGeometry {
   return g
 }
 
-/** 固定槍、機載砲塔與地面連射武器共用的加法槍焰材質。 */
+/** 光暈開著時要不要取最大值（量測出口 `__muzzle` 可關，同一格比較加法） */
+export const MUZZLE_MAX = { on: true }
+
+/**
+ * 固定槍、機載砲塔與地面連射武器共用的槍焰材質。
+ *
+ * - 光暈關著：加法混合
+ * - 光暈開著（槍焰的推亮倍率大於 1）：混合取各通道最大值，與曳光彈相同。加法的話十字的兩片、
+ *   槍焰與剛出膛的曳光彈疊在一起亮度相加，槍口的光暈成一大團；取最大值後只看最亮的那一層。
+ *   最大值混合不吃混合係數，透明度要先乘進顏色
+ *
+ * 模式在每次繪製前照推亮倍率切換；混合模式不進著色器，切換不重編程式
+ */
 export function createMuzzleMaterial(): MeshBasicMaterial {
   const material = new MeshBasicMaterial({
     color: 0xffffff, transparent: true, opacity: 0.95, fog: false,
     depthWrite: false, blending: AdditiveBlending, side: DoubleSide, forceSinglePass: true,
   })
-  material.onBeforeCompile = (s): void => { injectGlowGain(s, 'muzzle') }
-  material.customProgramCacheKey = () => 'muzzle-glow'
+  material.blendEquation = MaxEquation
+  material.blendEquationAlpha = MaxEquation
+  material.blendSrc = OneFactor
+  material.blendDst = OneFactor
+  const max = { value: 0 }
+  material.onBeforeRender = (): void => {
+    const on = MUZZLE_MAX.on && GLOW_GAIN.muzzle.value > 1
+    max.value = on ? 1 : 0
+    material.blending = on ? CustomBlending : AdditiveBlending
+  }
+  material.onBeforeCompile = (s): void => {
+    injectGlowGain(s, 'muzzle')
+    // 透明度乘進顏色排在推亮之後：推亮的漸進要讀沒乘過的亮度
+    s.uniforms['uMuzzleMax'] = max
+    const src = s.fragmentShader
+    const main = src.search(/void\s+main\s*\(/)
+    const end = src.lastIndexOf('}')
+    s.fragmentShader = `${src.slice(0, main)}uniform float uMuzzleMax;\n${src.slice(main, end)}`
+      + `  if ( uMuzzleMax > 0.5 ) gl_FragColor.rgb *= gl_FragColor.a;\n${src.slice(end)}`
+  }
+  material.customProgramCacheKey = () => 'muzzle-glow-max'
   return material
 }
 

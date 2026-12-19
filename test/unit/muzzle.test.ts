@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three'
-import { createMuzzles, MUZZLE_HALF_WIDTH, MUZZLE_LENGTH } from '../../src/render/muzzle'
+import {
+  AdditiveBlending, CustomBlending, InstancedMesh, Matrix4, MaxEquation, type MeshBasicMaterial, OneFactor,
+  Quaternion, Vector3,
+} from 'three'
+import { syncGlowGains } from '../../src/render/glowGain'
+import { createMuzzleMaterial, createMuzzles, MUZZLE_HALF_WIDTH, MUZZLE_LENGTH } from '../../src/render/muzzle'
 import { World, FLASH_SECONDS, type Combatant } from '../../src/world/World'
 import { Aircraft } from '../../src/aircraft/Aircraft'
 import { P51D } from '../../src/specs/p51d'
@@ -34,6 +38,42 @@ function instance(mesh: InstancedMesh, i: number) {
   m.decompose(position, quaternion, scale)
   return { position, quaternion, scale }
 }
+
+describe('槍焰的混色', () => {
+  const render = (m: MeshBasicMaterial): void => {
+    m.onBeforeRender(undefined as never, undefined as never, undefined as never, undefined as never,
+      undefined as never, undefined as never)
+  }
+
+  it('光暈開著時取各通道最大值（與曳光彈疊在一起不相加），關著時是加法', () => {
+    const m = createMuzzleMaterial()
+    syncGlowGains(true)
+    render(m)
+    expect(m.blending).toBe(CustomBlending)
+    expect(m.blendEquation).toBe(MaxEquation)
+    expect([m.blendSrc, m.blendDst]).toEqual([OneFactor, OneFactor])
+    syncGlowGains(false)
+    render(m)
+    expect(m.blending).toBe(AdditiveBlending)
+    m.dispose()
+  })
+
+  it('取最大值時透明度先乘進顏色，排在推亮之後；加法時不乘', () => {
+    const m = createMuzzleMaterial()
+    const shader = { uniforms: {} as Record<string, { value: number }>, fragmentShader: 'void main() {\n  gl_FragColor = vec4(1.0);\n}' }
+    m.onBeforeCompile(shader as never, undefined as never)
+    const fs = shader.fragmentShader
+    const premul = fs.indexOf('gl_FragColor.rgb *= gl_FragColor.a')
+    expect(premul).toBeGreaterThan(fs.indexOf('uGlowMuzzle - 1.0'))
+    syncGlowGains(true)
+    render(m)
+    expect(shader.uniforms['uMuzzleMax']!.value).toBe(1)
+    syncGlowGains(false)
+    render(m)
+    expect(shader.uniforms['uMuzzleMax']!.value).toBe(0)
+    m.dispose()
+  })
+})
 
 describe('createMuzzles', () => {
   it('整池只有一個 InstancedMesh —— 1 個 draw call', () => {
