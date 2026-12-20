@@ -47,6 +47,8 @@ describe('hdrPeakStats', () => {
       H[1]!, H[1]!, H[1]!, H[0.5]!,
       H[1]!, H[1]!, H[1]!, H[1]!,
       H[1]!, H[1]!, H[1]!, H[2]!,
+      // 半精度裡 1 底下最近的值（1 − 2^-11）是 MSAA 解析的進位誤差，不算記號
+      H[1]!, H[1]!, H[1]!, 0x3bff,
     ])
     expect(hdrPeakStats(data, [1]).marked).toBe(2)
   })

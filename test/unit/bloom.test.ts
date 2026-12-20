@@ -63,8 +63,12 @@ describe('有記號的像素：小光暈', () => {
   it('縮小時 alpha 跟著一起平均，放大時照自己那一組權重加回', () => {
     const bloom = createBloom({} as WebGLRenderer, { ...PARAMS, tightWeights: [1, 0, 0, 0, 0, 0] })
     try {
-      const [, down, up] = bloom.materials
+      const [prefilter, down, up] = bloom.materials
+      // 預濾與縮小都整個 vec4 寫出去、縮小讀整個 vec4：alpha 寫死成 1 的話每個像素都多一份小光暈，
+      // 讀的時候丟掉的話小光暈只剩第一級
+      expect(prefilter!.fragmentShader).toContain('gl_FragColor = g0 * 0.5 + ( g1 + g2 + g3 + g4 ) * 0.125;')
       expect(down!.fragmentShader).toContain('gl_FragColor = g0 * 0.5 + ( g1 + g2 + g3 + g4 ) * 0.125;')
+      expect(down!.fragmentShader).toContain('return texture2D( tSource, vUv + o * uTexel );')
       expect(up!.fragmentShader).toContain('vec3 c = d.rgb * uWeight + vec3( d.a * uTightWeight );')
     } finally { bloom.dispose() }
   })
