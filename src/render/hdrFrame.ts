@@ -316,7 +316,7 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       HDR_BLUR: options.speedBlur ? 1 : 0,
       HDR_AUTO_EXPOSURE: options.autoExposure ? 1 : 0,
     }
-    // 重新開起來時直接取實測值：關著那段時間的舊值不算
+    // 設定一改就直接取實測值：關著那段時間的舊值不算，光暈開關也會改變測到的亮度
     exposure.snap()
     material.uniforms['uExposure']!.value = options.exposure
     material.uniforms['uKnee']!.value = options.knee
@@ -382,7 +382,7 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       u['uBlurAmount']!.value = amount
       ;(u['uBlurMask']!.value as Vector4).copy(mask)
     },
-    bloomMaterials: [...bloom.materials, ...exposure.materials],
+    bloomMaterials: bloom.materials,
     exposure,
     dispose() {
       target.dispose()

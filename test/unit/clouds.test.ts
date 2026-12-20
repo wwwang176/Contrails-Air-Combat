@@ -174,8 +174,13 @@ describe('雲的逆光', () => {
     expect(shader.vertexShader).toContain('vCloudCenter = (modelViewMatrix * vec4(aCloud.xyz, 1.0)).xyz;')
     expect(shader.vertexShader).toContain('vCloudView = mvPosition.xyz;')
     const fs = shader.fragmentShader
-    expect(fs).toContain('vec2 cloudOff = vCloudView.xy / -vCloudView.z - vCloudCenter.xy / -vCloudCenter.z;')
-    expect(fs).toMatch(/float cloudThin = smoothstep\([\d.]+, [\d.]+,\s+length\(cloudOff\) \* -vCloudCenter\.z \/ vCloudRadius \+ [\d.]+ \* \(1\.0 - cloudTexA\)\);/)
+    // 雲心到視線的垂直距離：雲心在鏡頭平面後面也不變號
+    expect(fs).toContain('float cloudR = length(cross(normalize(vCloudView), vCloudCenter)) / vCloudRadius;')
+    expect(fs).toMatch(/float cloudThin = smoothstep\([\d.]+, [\d.]+,\s+cloudR \+ [\d.]+ \* \(1\.0 - cloudTexA\)\);/)
+    // 太陽本體亮度當門：雷雨（0）沒有逆光
+    expect(fs).toMatch(/float cloudBack = pow\(max\(vCloudSun, 0\.0\), uCloudBacklit\.y\)\s+\* clamp\(uCloudSunDisc \/ [\d.]+, 0\.0, 1\.0\);/)
+    expect(fs).toContain('outgoingLight *= 1.0 - uCloudBacklit.z * cloudBack * (1.0 - cloudThin);')
+    expect(shader.vertexShader).toContain('vCloudRadius = aCloud.w;')
     // 雲塊照片的透明度在乘上逐塊淡出之前取
     expect(fs.indexOf('float cloudTexA = diffuseColor.a;')).toBeGreaterThan(fs.indexOf('#include <map_fragment>'))
     expect(fs).toContain('outgoingLight += uCloudSunColor * (')
@@ -185,8 +190,11 @@ describe('雲的逆光', () => {
   it('每團雲塊記著它那朵雲的中心（雲底往上半個雲頂高）與半徑', () => {
     const clouds = createClouds(new Texture(), 64)
     const c = { x: 100, y: 1000, z: -50, radius: 60 }
-    clouds.set([c], new Color(1, 1, 1))
     const a = clouds.mesh.geometry.getAttribute('aCloud')
+    const before = (a as unknown as { version: number }).version
+    clouds.set([c], new Color(1, 1, 1))
+    // 換了一批雲要重新上傳，否則 GPU 上還是上一批的中心
+    expect((a as unknown as { version: number }).version).toBeGreaterThan(before)
     for (let n = 0; n < clouds.mesh.count; n++) {
       expect([a.getX(n), a.getY(n), a.getZ(n), a.getW(n)])
         .toEqual([c.x, c.y + 0.5 * CLOUD_DOME * c.radius, c.z, c.radius])

@@ -145,6 +145,7 @@ describe('applySkyPalette', () => {
     expect(DAY_PALETTES.storm.sunDisc).toBe(0)
     const fs = (createSky().material as ShaderMaterial).fragmentShader
     expect(fs).toContain('if (sunDisc > 0.0) {')
+    expect(fs).toContain('col += sunColor * sunDisc * (disc + aureole);')
   })
 
   /**

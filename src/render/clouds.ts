@@ -140,9 +140,9 @@ const CLOUD_SUN_REF = 2.2
 /**
  * 逆光：看的方向越接近太陽，整朵雲薄的外圍加上 `rim` 倍的日光（線性，過得了光暈門檻），
  * 厚的中間暗 `dark`。外圍是從鏡頭看過去離雲心 `edgeFrom`～`edgeTo` 倍半徑（雲塊撒在 0.75 倍
- * 半徑內、本身約一倍半徑寬，輪廓約在 1.2 倍）。看單團雲塊照片的透明度不行：雲裡面每團雲塊
- * 的邊都會亮，整朵雲變成大理石紋；只看離雲心多遠，暗的中間又是一個正圓，所以雲塊照片透明的
- * 地方再往外推 `shape` 倍半徑。`power` 是夾角的次方，越大越只在太陽附近；太陽本體亮度
+ * 半徑內、本身約一倍半徑寬，輪廓約在 1.2 倍）。外圍 = 離雲心的距離 ＋ 雲塊照片的透明度 ×
+ * `shape` 倍半徑：只有前者，暗的中間是一個正圓；只有後者，雲裡面每團雲塊的邊都會亮，整朵雲
+ * 變成大理石紋。`power` 是夾角的次方，越大越只在太陽附近；太陽本體亮度
  * 到 `discRef` 時全強、0（雷雨）時沒有
  */
 export const CLOUD_BACKLIT = { rim: 3, power: 6, dark: 0.25, edgeFrom: 0.3, edgeTo: 1.15, shape: 0.4, discRef: 10 }
@@ -376,11 +376,12 @@ export function injectCloudPuff(shader: { vertexShader: string; fragmentShader: 
   // 逆光（CLOUD_BACKLIT）排在霧與色彩轉換之前：遠處的銀邊照樣融進霧裡
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <opaque_fragment>',
-    `// 外圍：這個像素與雲心在畫面上的角距離，換回雲心那個深度上的公尺、除以半徑。雲塊照片
-       // 透明的地方再往外推一點，明暗的交界跟著雲塊的形狀走，不是一個正圓
-       vec2 cloudOff = vCloudView.xy / -vCloudView.z - vCloudCenter.xy / -vCloudCenter.z;
+    `// 外圍：雲心到這個像素視線的垂直距離（公尺）除以半徑。雲塊照片透明的地方再往外推一點，
+       // 明暗的交界跟著雲塊的形狀走，不是一個正圓。不用畫面座標：雲心在鏡頭平面後面時除以
+       // 深度會變號，貼著雲飛的那一幀銀邊會整片變暗
+       float cloudR = length(cross(normalize(vCloudView), vCloudCenter)) / vCloudRadius;
        float cloudThin = smoothstep(${b.edgeFrom.toFixed(3)}, ${b.edgeTo.toFixed(3)},
-         length(cloudOff) * -vCloudCenter.z / vCloudRadius + ${b.shape.toFixed(3)} * (1.0 - cloudTexA));
+         cloudR + ${b.shape.toFixed(3)} * (1.0 - cloudTexA));
        float cloudBack = pow(max(vCloudSun, 0.0), uCloudBacklit.y)
          * clamp(uCloudSunDisc / ${b.discRef.toFixed(3)}, 0.0, 1.0);
        outgoingLight *= 1.0 - uCloudBacklit.z * cloudBack * (1.0 - cloudThin);

@@ -2515,11 +2515,17 @@ if (initialRecoveryFailure !== null) {
   terrain.settle?.()
   // 速度模糊的中心是上一個鏡頭投影的：換了鏡頭還留著的話，定格畫面會帶一層不定的拖影
   speedBlur.clear()
+  // 自動曝光從這一個畫面重來、停住：倍率剛好是 1，跟前面拍過哪些姿勢、等了多久無關
+  ctx.hdr?.exposure.snap()
+  ctx.hdr?.exposure.hold(true)
   return { yawDeg, pitchDeg, altitude, time, x, z, fov }
 }
 
 /** `__still` 之後讓模擬接著跑（**量測出口**）。同一頁要定格好幾次時，每次之間先叫它 */
-;(window as unknown as Record<string, unknown>)['__resume'] = () => { setPausedState(false) }
+;(window as unknown as Record<string, unknown>)['__resume'] = () => {
+  setPausedState(false)
+  ctx.hdr?.exposure.hold(false)
+}
 
 /** 模擬原地停下、鏡頭不動（**量測出口**）：槍焰、曳光彈這種隨機出現的東西，看到了就停 */
 ;(window as unknown as Record<string, unknown>)['__freeze'] = () => { setPausedState(true) }

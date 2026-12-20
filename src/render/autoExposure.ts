@@ -122,10 +122,13 @@ void main() {
   }
   float now = sum / max( weight, 1e-5 );
   vec3 prev = texelFetch( tPrev, ivec2( 0 ), 0 ).rgb;
+  // 上一幀的值不合法（context 恢復後貼圖歸零、非有限值）也直接取實測值：長期平均從 0 爬回來
+  // 要好幾十秒，那段時間倍率一直釘在下限
+  bool fresh = uSnap > 0.5 || !( prev.r > 0.0 && prev.b > 0.0 && prev.r < 1e4 && prev.b < 1e4 );
   // 比適應到的亮：往下調曝光，快；比較暗：往上調，慢
   float rate = now > prev.r ? uRates.x : uRates.y;
-  float adapted = uSnap > 0.5 ? now : mix( prev.r, now, rate );
-  float baseline = uSnap > 0.5 ? now : mix( prev.b, now, uRates.z );
+  float adapted = fresh ? now : mix( prev.r, now, rate );
+  float baseline = fresh ? now : mix( prev.b, now, uRates.z );
   // uExposure = (strength, min, max)
   float factor = clamp( pow( baseline / max( adapted, 1e-4 ), uExposure.x ), uExposure.y, uExposure.z );
   gl_FragColor = vec4( adapted, factor, baseline, 1.0 );
@@ -133,12 +136,17 @@ void main() {
 `
 
 export interface AutoExposure {
-  /** 這一幀的結果：1 × 1，r = 適應到的亮度、g = 曝光倍率。每次 `update` 之後換一張 */
+  /** 這一幀的結果：1 × 1，r = 適應到的亮度、g = 曝光倍率、b = 長期平均。每次 `update` 之後換一張 */
   readonly texture: Texture
   /** 量這一幀、往前適應 `dt` 秒。`bloom` 是光暈結果（線性），光暈關著時給 null */
   update(scene: Texture, bloom: Texture | null, bloomStrength: number, dt: number): void
   /** 下一次 `update` 直接取實測值，不慢慢適應 */
   snap(): void
+  /**
+   * 停住適應（`dt` 當 0）。定格畫面用：snap 之後倍率剛好是 1、之後每幀逐位元不變，同一個定格
+   * 拍兩次是同一張圖
+   */
+  hold(on: boolean): void
   /** 讀回這一幀的 [適應到的亮度, 曝光倍率, 長期平均]（**量測出口**用，會等 GPU） */
   read(): [number, number, number]
   setSize(width: number, height: number): void
@@ -171,6 +179,7 @@ export function createAutoExposure(
   /** 這一幀寫哪一張；另一張是上一幀的 */
   let write = 0
   let snapNext = true
+  let held = false
 
   const meterMaterial = new ShaderMaterial({
     uniforms: {
@@ -227,12 +236,12 @@ export function createAutoExposure(
       try {
         write = 1 - write
         meterMaterial.uniforms['tScene']!.value = sceneTexture
-        // 光暈關著時借上一幀的適應結果當貼圖、乘 0：同一個取樣器一定要綁東西
-        meterMaterial.uniforms['tBloom']!.value = bloom ?? adapt[1 - write]!.texture
+        // 光暈關著時那一項乘 0（null 由 three 綁空貼圖）
+        meterMaterial.uniforms['tBloom']!.value = bloom
         meterMaterial.uniforms['uBloomStrength']!.value = bloom === null ? 0 : bloomStrength
         meterMaterial.uniforms['uCenter']!.value = params.center
         pass(meterMaterial, meter)
-        adaptRates(dt, params, rates)
+        adaptRates(held ? 0 : dt, params, rates)
         exposure.value.set(params.strength, params.min, params.max)
         adaptMaterial.uniforms['tPrev']!.value = adapt[1 - write]!.texture
         adaptMaterial.uniforms['uSnap']!.value = snapNext ? 1 : 0
@@ -244,6 +253,7 @@ export function createAutoExposure(
       }
     },
     snap() { snapNext = true },
+    hold(on) { held = on },
     read() {
       const data = new Float32Array(4)
       renderer.readRenderTargetPixels(adapt[write]!, 0, 0, 1, 1, data)
