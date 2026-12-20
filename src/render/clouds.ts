@@ -154,6 +154,12 @@ export const CLOUD_BACKLIT_UNIFORM = {
   value: new Vector3(CLOUD_BACKLIT.rim, CLOUD_BACKLIT.power, CLOUD_BACKLIT.dark),
 }
 
+/**
+ * 1 = 這一次畫在 8 位元畫面上（沒有畫面效果）：雲邊的亮度等比例壓回 1 以內。所有雲共用，
+ * 建 renderer 時（`scene.ts`）寫一次
+ */
+export const CLOUD_LDR_UNIFORM = { value: 0 }
+
 /** 天空的太陽（`sky.ts` 的 uniform）：方向（單位向量、指向太陽）、顏色、本體亮度 */
 export interface CloudSun {
   readonly dir: { value: Vector3 }
@@ -351,6 +357,7 @@ export function injectCloudPuff(shader: { vertexShader: string; fragmentShader: 
        uniform vec3 uCloudSunColor;
        uniform float uCloudSunDisc;
        uniform vec3 uCloudBacklit;
+       uniform float uCloudLdr;
        varying float vCloudSun;
        varying vec3 vCloudCenter;
        varying vec3 vCloudView;
@@ -386,6 +393,8 @@ export function injectCloudPuff(shader: { vertexShader: string; fragmentShader: 
          * clamp(uCloudSunDisc / ${b.discRef.toFixed(3)}, 0.0, 1.0);
        outgoingLight *= 1.0 - uCloudBacklit.z * cloudBack * (1.0 - cloudThin);
        outgoingLight += uCloudSunColor * (uCloudBacklit.x * cloudBack * cloudThin);
+       // 沒有半浮點畫面時超過 1 會逐通道裁掉，橘色的銀邊偏成黃綠：等比例壓回 1 以內
+       outgoingLight /= mix(1.0, max(1.0, max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b))), uCloudLdr);
        #include <opaque_fragment>`,
   )
 }
@@ -447,6 +456,7 @@ export function createClouds(
     s.uniforms['uCloudSunColor'] = sun.color
     s.uniforms['uCloudSunDisc'] = sun.disc
     s.uniforms['uCloudBacklit'] = CLOUD_BACKLIT_UNIFORM
+    s.uniforms['uCloudLdr'] = CLOUD_LDR_UNIFORM
   }
   material.customProgramCacheKey = () => 'clouds'
   // 【深度那一遍是實心物件】不透明的那一批在所有半透明物件之前畫：雲核心後面的煙、同一朵雲

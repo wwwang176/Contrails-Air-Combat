@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Color, ShaderLib, Texture, Vector3, type MeshBasicMaterial } from 'three'
 import {
-  CLOUD_ATLAS_SIDE, CLOUD_BACKLIT_UNIFORM, CLOUD_DOME, CLOUD_TILES, CLOUD_PUFFS_MAX, CLOUD_PUFFS_MIN, cloudColorOf, cloudPuff, cloudPuffCount, createClouds,
+  CLOUD_ATLAS_SIDE, CLOUD_BACKLIT_UNIFORM, CLOUD_DOME, CLOUD_LDR_UNIFORM, CLOUD_TILES, CLOUD_PUFFS_MAX, CLOUD_PUFFS_MIN, cloudColorOf, cloudPuff, cloudPuffCount, createClouds,
   injectCloudPuff, scatterClouds, type CloudPuff,
 } from '../../src/render/clouds'
 import { DAY_PALETTES } from '../../src/render/timeOfDay'
@@ -185,6 +185,11 @@ describe('雲的逆光', () => {
     expect(fs.indexOf('float cloudTexA = diffuseColor.a;')).toBeGreaterThan(fs.indexOf('#include <map_fragment>'))
     expect(fs).toContain('outgoingLight += uCloudSunColor * (')
     expect(fs.indexOf('outgoingLight += uCloudSunColor')).toBeLessThan(fs.indexOf('#include <opaque_fragment>'))
+    // 8 位元畫面：加完銀邊之後等比例壓回 1 以內（逐通道裁會偏色）
+    const ldr = fs.indexOf(
+      'outgoingLight /= mix(1.0, max(1.0, max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b))), uCloudLdr);')
+    expect(ldr).toBeGreaterThan(fs.indexOf('outgoingLight += uCloudSunColor'))
+    expect(ldr).toBeLessThan(fs.indexOf('#include <opaque_fragment>'))
   })
 
   it('每團雲塊記著它那朵雲的中心（雲底往上半個雲頂高）與半徑', () => {
@@ -218,6 +223,7 @@ describe('雲的逆光', () => {
     expect(s.uniforms['uCloudSunColor']).toBe(sun.color)
     expect(s.uniforms['uCloudSunDisc']).toBe(sun.disc)
     expect(s.uniforms['uCloudBacklit']).toBe(CLOUD_BACKLIT_UNIFORM)
+    expect(s.uniforms['uCloudLdr']).toBe(CLOUD_LDR_UNIFORM)
     withSun.dispose()
     const without = createClouds(new Texture(), 4)
     expect((compile(without).uniforms['uCloudSunDisc'] as { value: number }).value).toBe(0)

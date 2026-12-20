@@ -11,6 +11,7 @@ import {
 import { installHdrChunks } from './hdrChunks'
 import { HDR_DEFAULTS, createHdrFrame, hdrSupported, type HdrFrame } from './hdrFrame'
 import { syncGlowGains } from './glowGain'
+import { CLOUD_LDR_UNIFORM } from './clouds'
 import { createEnvironment, enableReflection } from './environment'
 import { applyLightPalette, createLights, type Lights } from './lighting'
 import { applySkyPalette, createSky } from './sky'
@@ -128,6 +129,7 @@ export function createScene(
     : null
   // 增益是模組層級的共用 uniform：沒開畫面效果時也寫一次 1
   syncGlowGains(hdr !== null && hdr.options.bloom)
+  CLOUD_LDR_UNIFORM.value = hdr === null ? 1 : 0
   // 環境反射只在畫面效果開著時有：關著時材質沒有環境圖
   const environment = effects ? createEnvironment(renderer) : null
   enableReflection(fx.reflection)
