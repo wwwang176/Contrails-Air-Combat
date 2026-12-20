@@ -7,6 +7,7 @@ import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
 import { BLUR_TAPS, SPEED_BLUR_GLSL } from './speedBlur'
 import { KNEE_DEFAULT, KNEE_GLSL } from './toneCurve'
 import { BLOOM_TIGHT_WEIGHTS, BLOOM_WEIGHTS, createBloom, type BloomParams } from './bloom'
+import { createAutoExposure, type AutoExposure } from './autoExposure'
 
 /**
  * # 畫面效果：半浮點畫面與輸出趟
@@ -62,6 +63,8 @@ export interface HdrOptions {
   bloomTightWeights: readonly number[]
   /** 速度模糊（`speedBlur.ts`）。開著時每幀由 `setBlur` 給這一幀的強度 */
   speedBlur: boolean
+  /** 自動曝光（`autoExposure.ts`）：看亮處整體暗一點、轉回暗處慢慢亮回來。乘在 `exposure` 上 */
+  autoExposure: boolean
 }
 
 export interface HdrFrame {
@@ -86,6 +89,8 @@ export interface HdrFrame {
   readonly outputCamera: Camera
   /** 光暈的材質：暖機時編譯用 */
   readonly bloomMaterials: readonly ShaderMaterial[]
+  /** 自動曝光（量測出口讀它的結果、改它的參數） */
+  readonly exposure: AutoExposure
   dispose(): void
 }
 
@@ -145,6 +150,7 @@ uniform float uExposure;
 uniform float uKnee;
 uniform sampler2D tBloom;
 uniform float uBloomStrength;
+uniform sampler2D tAdapt;
 varying vec2 vUv;
 ${ShaderChunk.tonemapping_pars_fragment}
 ${KNEE_GLSL}
@@ -174,6 +180,10 @@ void main() {
     c += uBloomStrength * texture2D( tBloom, vUv ).rgb;
   #endif
   c *= uExposure;
+  #if HDR_AUTO_EXPOSURE
+    // 自動曝光的倍率（autoExposure.ts 的 g）
+    c *= texelFetch( tAdapt, ivec2( 0 ), 0 ).g;
+  #endif
   #if HDR_CURVE == ${HDR_CURVES[0].id}
     c = hdrKnee( c, uKnee );
   #elif HDR_CURVE == ${HDR_CURVES[1].id}
@@ -193,6 +203,7 @@ export const HDR_DEFAULTS: Readonly<HdrOptions> = {
   curve: 'knee', knee: KNEE_DEFAULT, exposure: 1, aa: 'msaa', samples: 4,
   bloom: true, bloomThreshold: 2, bloomKnee: 0.5, bloomCap: 16, bloomStrength: 1,
   bloomWeights: BLOOM_WEIGHTS, bloomTightWeights: BLOOM_TIGHT_WEIGHTS, speedBlur: true,
+  autoExposure: true,
 }
 
 /**
@@ -231,6 +242,9 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
   target.texture.generateMipmaps = false
 
   const bloom = createBloom(renderer, bloomParams(options))
+  const exposure = createAutoExposure(renderer)
+  /** 上一次 `present` 的時間（ms）；自動曝光照兩幀之間的牆鐘時間適應 */
+  let lastPresent = -1
 
   const resolution = new Vector2(1, 1)
   const material = new ShaderMaterial({
@@ -241,6 +255,7 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       uKnee: { value: options.knee },
       tBloom: { value: bloom.texture },
       uBloomStrength: { value: options.bloomStrength },
+      tAdapt: { value: exposure.texture },
       // `tonemapping_pars_fragment` 的曲線函式自己乘它；曝光已經由 uExposure 乘過
       toneMappingExposure: { value: 1 },
       uBlurCenter: { value: new Vector2(0.5, 0.5) },
@@ -299,7 +314,10 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       HDR_CURVE: HDR_CURVES.find((c) => c.name === options.curve)!.id,
       HDR_BLOOM: options.bloom ? 1 : 0,
       HDR_BLUR: options.speedBlur ? 1 : 0,
+      HDR_AUTO_EXPOSURE: options.autoExposure ? 1 : 0,
     }
+    // 重新開起來時直接取實測值：關著那段時間的舊值不算
+    exposure.snap()
     material.uniforms['uExposure']!.value = options.exposure
     material.uniforms['uKnee']!.value = options.knee
     material.uniforms['uBloomStrength']!.value = options.bloomStrength
@@ -313,6 +331,13 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
   /** 光暈（開著時）＋輸出趟畫到畫布；畫完還原呼叫前的渲染目標 */
   function present(): void {
     if (options.bloom) bloom.render(target.texture)
+    const now = performance.now()
+    if (options.autoExposure) {
+      const dt = lastPresent < 0 ? 0 : (now - lastPresent) / 1000
+      exposure.update(target.texture, options.bloom ? bloom.texture : null, options.bloomStrength, dt)
+      material.uniforms['tAdapt']!.value = exposure.texture
+    }
+    lastPresent = now
     const autoReset = renderer.info.autoReset
     const previous = renderer.getRenderTarget()
     renderer.info.autoReset = false
@@ -344,6 +369,7 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       if (target.width !== w || target.height !== h) target.setSize(w, h)
       resolution.set(1 / w, 1 / h)
       bloom.setSize(w, h)
+      exposure.setSize(w, h)
     },
     setOptions(next) {
       Object.assign(options, next)
@@ -356,12 +382,14 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       u['uBlurAmount']!.value = amount
       ;(u['uBlurMask']!.value as Vector4).copy(mask)
     },
-    bloomMaterials: bloom.materials,
+    bloomMaterials: [...bloom.materials, ...exposure.materials],
+    exposure,
     dispose() {
       target.dispose()
       material.dispose()
       quadGeometry.dispose()
       bloom.dispose()
+      exposure.dispose()
     },
   }
 }

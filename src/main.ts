@@ -29,6 +29,7 @@ import { createRangeProbe } from './hud/rangeProbe'
 import { createScene } from './render/scene'
 import { SPEED_BLUR, createSpeedBlur } from './render/speedBlur'
 import type { HdrOptions } from './render/hdrFrame'
+import type { AutoExposureParams } from './render/autoExposure'
 import { hdrPeakStats } from './render/hdrProbe'
 import { GLOW_GAIN, syncGlowGains, type GlowKind } from './render/glowGain'
 import {
@@ -1443,6 +1444,8 @@ function buildBattleTerrain(): void {
     ? pendingMission.battle.timeOfDay ?? 'noon'
     : setup.timeOfDay
   applyTimeOfDay(ctx, terrain, timeOfDay, terrainKind)
+  // 換了一個場景：自動曝光直接取這一場的亮度，不從上一幕慢慢適應過來
+  ctx.hdr?.exposure.snap()
   // 子彈打進地面的顏色跟著地圖：雪原噴雪粉夾泥土，其他噴土
   dirt.setSurface(dirtSurfaceOf(terrainKind))
   sceneWeather.reset(timeOfDay)
@@ -2112,6 +2115,7 @@ const NO_SHIPS: readonly Ship[] = []
 function setMenuTimeOfDay(tod: TimeOfDay): void {
   menuTimeOfDay = tod
   applyTimeOfDay(ctx, terrain, tod, terrainKind)
+  ctx.hdr?.exposure.snap()
   syncFireSmokeLighting()
   sceneWeather.set(tod)
 }
@@ -2559,6 +2563,17 @@ if (initialRecoveryFailure !== null) {
     aureole: (u['sunAureole']!.value as Vector4).toArray(),
     dir: (u['sunDir']!.value as Vector3).toArray(),
   }
+}
+
+/**
+ * 自動曝光（**量測出口**）：給參數就地改（`autoExposure.ts` 的 `AUTO_EXPOSURE` 各欄），回傳此刻
+ * 適應到的亮度與曝光倍率。畫面效果沒開時回 null；關掉用 `__hdr({ autoExposure: false })`
+ */
+;(window as unknown as Record<string, unknown>)['__exposure'] = (next?: Partial<AutoExposureParams>) => {
+  if (ctx.hdr === null) return null
+  if (next !== undefined) Object.assign(ctx.hdr.exposure.params, next)
+  const [adapted, factor, baseline] = ctx.hdr.exposure.read()
+  return { ...ctx.hdr.exposure.params, adapted, factor, baseline, on: ctx.hdr.options.autoExposure }
 }
 
 /** 槍焰在光暈開著時取最大值（**量測出口**）：給 false 改回加法，同一格比較。回傳目前的值 */
