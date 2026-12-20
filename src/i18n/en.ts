@@ -323,6 +323,8 @@ export const en: Record<MessageKey, string> = {
   'settings.quality.smooth': 'Smooth',
   'settings.quality.fast': 'Fast',
   'settings.quality.custom': 'Custom',
+  'settings.aa.msaa': 'MSAA',
+  'settings.aa.fxaa': 'FXAA',
   'settings.res.highest': 'Highest',
   'settings.res.high': 'High',
   'settings.res.medium': 'Medium',

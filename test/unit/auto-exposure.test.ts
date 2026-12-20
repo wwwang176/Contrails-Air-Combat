@@ -139,11 +139,11 @@ describe('createAutoExposure', () => {
 })
 
 describe('HDR 畫面的 present 接自動曝光', () => {
-  function frame(initial: Partial<HdrOptions> = {}) {
+  function frame(initial: Partial<HdrOptions> = {}, samples: Int32Array | null = null) {
     let target: unknown = null
     const gl = {
       RENDERBUFFER: 1, RGBA16F: 2, SAMPLES: 3, FRAMEBUFFER: 4, FRAMEBUFFER_COMPLETE: 5,
-      getInternalformatParameter: () => null, checkFramebufferStatus: () => 5,
+      getInternalformatParameter: () => samples, checkFramebufferStatus: () => 5,
     }
     const renderer = {
       info: { autoReset: true },
@@ -196,6 +196,20 @@ describe('HDR 畫面的 present 接自動曝光', () => {
       meter.uniforms['tScene']!.value = null
       hdr.present()
       expect(meter.uniforms['tScene']!.value).toBe(null)
+    } finally { hdr.dispose() }
+  })
+
+  it('抗鋸齒換到 FXAA、關再換回多重取樣：取樣數回到想要的值', () => {
+    const { hdr } = frame({ aa: 'msaa', samples: 4 }, new Int32Array([8, 4, 2]))
+    try {
+      expect(hdr.target.samples).toBe(4)
+      for (const aa of ['fxaa', 'none'] as const) {
+        hdr.setOptions({ aa })
+        expect(hdr.target.samples).toBe(0)
+        hdr.setOptions({ aa: 'msaa' })
+        expect(hdr.options.aa).toBe('msaa')
+        expect(hdr.target.samples).toBe(4)
+      }
     } finally { hdr.dispose() }
   })
 })

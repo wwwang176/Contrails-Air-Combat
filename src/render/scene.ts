@@ -9,7 +9,7 @@ import {
   type Object3D,
 } from 'three'
 import { installHdrChunks } from './hdrChunks'
-import { HDR_DEFAULTS, createHdrFrame, hdrSupported, type HdrFrame } from './hdrFrame'
+import { createHdrFrame, hdrSupported, type HdrFrame } from './hdrFrame'
 import { syncGlowGains } from './glowGain'
 import { CLOUD_LDR_UNIFORM } from './clouds'
 import { createEnvironment, enableReflection } from './environment'
@@ -118,14 +118,13 @@ export function createScene(
   // 自己做，畫布本身不帶
   const effects = (options.effects ?? false) && hdrSupported()
   if (effects) installHdrChunks()
-  // 【抗鋸齒只能在這裡決定】它是建立 context 的參數，事後換不了 —— 設定改了
-  // 之後要重新載入才生效，見 `render/quality.ts` 與 `ui/menu.ts` 的設定列
-  const renderer = new WebGLRenderer({ canvas, antialias: effects ? false : readAntialias() })
+  // 【沒有畫面效果時多重取樣只能在這裡決定】它是建立 context 的參數，事後換不了 ——
+  // 設定改了之後要重新載入才生效，見 `render/quality.ts` 的 `antialiasNeedsReload`
+  const aa = readAntialias()
+  const renderer = new WebGLRenderer({ canvas, antialias: !effects && aa === 'msaa' })
   const fx = readPostFx()
   const hdr = effects
-    ? createHdrFrame(renderer, {
-      aa: readAntialias() ? HDR_DEFAULTS.aa : 'none', bloom: fx.bloom, speedBlur: fx.speedBlur,
-    })
+    ? createHdrFrame(renderer, { aa, bloom: fx.bloom, speedBlur: fx.speedBlur })
     : null
   // 增益是模組層級的共用 uniform：沒開畫面效果時也寫一次 1
   syncGlowGains(hdr !== null && hdr.options.bloom)

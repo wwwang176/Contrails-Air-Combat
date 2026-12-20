@@ -1,8 +1,9 @@
 import { LANGS, LANG_NAME, withLang, type Lang, type MessageKey } from '../i18n'
 import { applyStaticText } from '../i18n/dom'
 import {
-  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_POST_FX, DEFAULT_QUALITY, GRAPHICS_PRESETS, POST_FX_LEVELS, QUALITY_LEVELS, presetAvailable, presetGraphics, presetOf, qualityAvailable,
-  type PostFx, type PresetName,
+  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_POST_FX, DEFAULT_QUALITY, GRAPHICS_PRESETS, POST_FX_LEVELS, QUALITY_LEVELS,
+  antialiasNeedsReload, presetAvailable, presetGraphics, presetOf, qualityAvailable,
+  type Antialias, type PostFx, type PresetName,
 } from '../render/quality'
 import { DEFAULT_VOLUME_DB, VOLUME_LEVELS } from '../audio/volume'
 import { AIM_ASSIST_LEVELS, DEFAULT_AIM_ASSIST } from '../input/aimAssistPreferences'
@@ -21,12 +22,15 @@ export interface MenuSettingsHooks {
    */
   onQuality(pixelRatio: number): void
   /**
-   * 設定裡換了抗鋸齒，而且玩家**已經在警告框上確認過**。
+   * 設定裡換了要重新載入的抗鋸齒（`antialiasNeedsReload`），而且玩家**已經在警告框上
+   * 確認過**。
    *
-   * 【呼叫端要存檔並重新載入】它在建立 WebGL context 時決定，換不了。選單只在
-   * 玩家按下「儲存並重新載入」之後才送這個事件，所以呼叫端不必再問一次。
+   * 【呼叫端要存檔並重新載入】沒有畫面效果時多重取樣在建立 WebGL context 時決定，
+   * 換不了。選單只在玩家按下「儲存並重新載入」之後才送這個事件，所以呼叫端不必再問一次。
    */
-  onReload(antialias: boolean): void
+  onReload(antialias: Antialias): void
+  /** 設定裡按了確定、抗鋸齒有變而且不必重新載入。呼叫端負責套用與記住 */
+  onAntialias(antialias: Antialias): void
   /**
    * 設定裡按了確定、畫面效果的三個細項（光暈、反光、速度模糊）有變。呼叫端負責套用與記住；
    * 三項都不必重新載入
@@ -158,7 +162,7 @@ export function createMenuSettings(
       { labelKey: 'settings.quality.custom', value: 'custom', sil: '', disabled: current !== 'custom' },
     ], current, (v) => {
       if (v === 'custom') return
-      const g = presetGraphics(v, dpr)
+      const g = presetGraphics(v, dpr, effectsAvailable)
       draftQuality = g.pixelRatio
       draftAa = g.antialias
       // 【畫不了畫面效果時不動細項】三列按不下去，玩家看不到也改不回存檔
@@ -171,8 +175,11 @@ export function createMenuSettings(
         disabled: !qualityAvailable(lv.pixelRatio, window.devicePixelRatio),
       })),
       draftQuality, (v) => { draftQuality = v; drawSettingRows() })
+    // 【FXAA 做在畫面效果的輸出趟裡】沒有畫面效果時按不下去
     optRow(el.antialias,
-      ANTIALIAS_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '' })),
+      ANTIALIAS_LEVELS.map((lv) => ({
+        labelKey: lv.labelKey, value: lv.value, sil: '', disabled: lv.value === 'fxaa' && !effectsAvailable,
+      })),
       draftAa, (v) => { draftAa = v; drawSettingRows() })
     // 【裝置畫不了畫面效果時按不下去】三項都畫在半浮點畫面上，沒有它就沒有作用
     for (const k of ['bloom', 'reflection', 'speedBlur'] as const) {
@@ -214,7 +221,7 @@ export function createMenuSettings(
   }
 
   /**
-   * 按下恢復預設值：只改草稿，按確定才套用（抗鋸齒有變一樣先問重新載入）。
+   * 按下恢復預設值：只改草稿，按確定才套用（要重新載入的抗鋸齒一樣先問）。
    * 語言不在內：恢復預設不該把介面換成玩家看不懂的語言。
    */
   function resetSettings(): void {
@@ -244,8 +251,9 @@ export function createMenuSettings(
    * 在毫無預期之下丟掉進行中的戰鬥。
    */
   function applySettings(): void {
-    if (draftAa !== appliedAa) { openOverlay(reloadAsk); return }
+    if (antialiasNeedsReload(appliedAa, draftAa, effectsAvailable)) { openOverlay(reloadAsk); return }
     if (draftQuality !== appliedQuality) hooks.onQuality(draftQuality)
+    if (draftAa !== appliedAa) hooks.onAntialias(draftAa)
     if (fxChanged()) hooks.onPostFx({ ...draftFx })
     if (draftVolume !== appliedVolume) hooks.onVolume(draftVolume)
     if (draftAssist !== appliedAssist) hooks.onAimAssist(draftAssist)
@@ -287,9 +295,9 @@ export function createMenuSettings(
     drawSettingRows()
   }
 
-  function renderAntialias(on: boolean): void {
-    appliedAa = on
-    draftAa = on
+  function renderAntialias(aa: Antialias): void {
+    appliedAa = aa
+    draftAa = aa
     drawSettingRows()
   }
 

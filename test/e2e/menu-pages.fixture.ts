@@ -30,6 +30,7 @@ export function mount() {
     onHelp() { events.push(['help']) },
     onQuality(value) { events.push(['quality', value]) },
     onReload(antialias) { events.push(['reload', antialias]) },
+    onAntialias(antialias) { events.push(['aa', antialias]) },
     onPostFx(fx) { events.push(['postFx', fx]) },
     onVolume(value) { events.push(['volume', value]) },
     onAimAssist(value) { events.push(['assist', value]) },

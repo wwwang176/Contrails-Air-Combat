@@ -2260,9 +2260,15 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
   },
   onReload(antialias) {
     // 【選單已經問過了】它只在玩家按下「儲存並重新載入」之後才送這個事件。
-    // 抗鋸齒是建立 context 時決定的，換不了，所以只能整個重來一次
+    // 沒有畫面效果時多重取樣是建立 context 時決定的，換不了，所以只能整個重來一次
     saveAntialias(antialias)
     location.reload()
+  },
+  // 【沒有畫面效果時只存】那時只剩 FXAA 與關互換，兩者畫出來一樣
+  onAntialias(antialias) {
+    saveAntialias(antialias)
+    ctx.hdr?.setOptions({ aa: antialias })
+    menu.renderAntialias(antialias)
   },
   // 【沒有畫面效果時只存不套】這一次沒有半浮點畫面，三項都沒有東西可套
   onPostFx(fx) {
@@ -2532,7 +2538,7 @@ if (initialRecoveryFailure !== null) {
 
 /**
  * 畫面效果的**量測出口**：換曲線、膝點、曝光、抗鋸齒，回傳實際生效的設定（多重取樣
- * 不支援時會退到 FXAA）。畫面效果沒開時回 null。`aa: 'msaa'` 要連 `samples` 一起給。
+ * 不支援時會退到 FXAA）。畫面效果沒開時回 null。
  */
 ;(window as unknown as Record<string, unknown>)['__hdr'] = (next?: Partial<HdrOptions>) => {
   if (ctx.hdr === null) return null

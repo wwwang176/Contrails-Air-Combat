@@ -198,7 +198,7 @@ void main() {
 `
 }
 
-/** 預設設定。設定頁的「抗鋸齒 開」對應這裡的 `aa`，「關」由呼叫端給 `'none'` */
+/** 預設設定。`aa` 由呼叫端照設定頁的抗鋸齒給（`render/quality.ts` 的 `Antialias`） */
 export const HDR_DEFAULTS: Readonly<HdrOptions> = {
   curve: 'knee', knee: KNEE_DEFAULT, exposure: 1, aa: 'msaa', samples: 4,
   bloom: true, bloomThreshold: 2, bloomKnee: 0.5, bloomCap: 16, bloomStrength: 1,
@@ -275,8 +275,8 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
   outputScene.add(quad)
   const outputCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
 
+  /** 只動畫面；`options.samples` 是想要的取樣數，留著給下一次換回多重取樣 */
   function setSamples(samples: number): void {
-    options.samples = samples
     if (target.samples === samples) return
     target.samples = samples
     target.dispose()

@@ -87,22 +87,33 @@ export function qualityAvailable(pixelRatio: number, devicePixelRatio: number): 
 }
 
 /**
- * 抗鋸齒的兩個選項。
+ * 抗鋸齒：多重取樣（細的東西移動時穩定，貴）、FXAA（畫完再抹邊緣，幾乎不花錢，
+ * 但比像素細的東西會閃）、關。
  *
- * 【為什麼只有開與關】`antialias` 是建立 WebGL context 時的參數，WebGL 不讓
- * 呼叫端指定樣本數（這台瀏覽器給 4×）。要 2× 得自己畫到多重取樣的離屏緩衝
- * 再解析，那是另一條路。
- *
- * 【為什麼換它要重新載入】同一個理由：context 建好就換不了，換它等於重建
- * 整個 renderer，而場景、材質、貼圖全掛在舊的 context 上。
+ * 【有畫面效果時三種都即時切換】多重取樣做在半浮點畫面上、FXAA 做在輸出趟裡
+ * （`hdrFrame.ts`）。沒有畫面效果時多重取樣是建立 WebGL context 的參數，換它要重新
+ * 載入（`antialiasNeedsReload`）；那時也沒有輸出趟可以做 FXAA，FXAA 等於關
  */
-export const ANTIALIAS_LEVELS: readonly { labelKey: MessageKey; value: boolean }[] = [
-  { labelKey: 'common.on', value: true },
-  { labelKey: 'common.off', value: false },
+export type Antialias = 'msaa' | 'fxaa' | 'none'
+
+export const ANTIALIAS_LEVELS: readonly { labelKey: MessageKey; value: Antialias }[] = [
+  { labelKey: 'settings.aa.msaa', value: 'msaa' },
+  { labelKey: 'settings.aa.fxaa', value: 'fxaa' },
+  { labelKey: 'common.off', value: 'none' },
 ]
 
-/** 沒有設定過時的抗鋸齒：開啟 */
-export const DEFAULT_ANTIALIAS = true
+/** 沒有設定過時的抗鋸齒 */
+export const DEFAULT_ANTIALIAS: Antialias = 'msaa'
+
+/** 這一次實際畫出來的抗鋸齒。`effects`：有畫面效果 */
+export function effectiveAntialias(aa: Antialias, effects: boolean): Antialias {
+  return !effects && aa === 'fxaa' ? 'none' : aa
+}
+
+/** 從 `from` 換到 `to` 要不要重新載入：只有沒有畫面效果、多重取樣開關有變的時候 */
+export function antialiasNeedsReload(from: Antialias, to: Antialias, effects: boolean): boolean {
+  return !effects && (from === 'msaa') !== (to === 'msaa')
+}
 
 /** 存的是檔位的 pixel ratio。舊版的 `gfx.quality` 存相對比例，意義不同，不讀 */
 const QUALITY_KEY = 'gfx.pixelRatio'
@@ -132,18 +143,23 @@ export function saveQuality(pixelRatio: number): void {
   } catch { /* 存不了就算了，見上面 */ }
 }
 
-export function readAntialias(): boolean {
+/**
+ * 【'1'／'0' 是只有開關兩種時存的】開是多重取樣。不認得的值當成沒設定過
+ */
+export function readAntialias(): Antialias {
   try {
     const v = localStorage.getItem(ANTIALIAS_KEY)
-    return v === null ? DEFAULT_ANTIALIAS : v === '1'
+    if (v === '1') return 'msaa'
+    if (v === '0') return 'none'
+    return ANTIALIAS_LEVELS.find((lv) => lv.value === v)?.value ?? DEFAULT_ANTIALIAS
   } catch {
     return DEFAULT_ANTIALIAS
   }
 }
 
-export function saveAntialias(on: boolean): void {
+export function saveAntialias(aa: Antialias): void {
   try {
-    localStorage.setItem(ANTIALIAS_KEY, on ? '1' : '0')
+    localStorage.setItem(ANTIALIAS_KEY, aa)
   } catch { /* 同上 */ }
 }
 
@@ -202,7 +218,7 @@ export function savePostFx(fx: PostFx): void {
 /** 設定頁上畫面那幾列的值 */
 export interface Graphics {
   pixelRatio: number
-  antialias: boolean
+  antialias: Antialias
   fx: PostFx
 }
 
@@ -210,16 +226,23 @@ export type PresetName = 'ultra' | 'sharp' | 'balanced' | 'smooth' | 'fast'
 
 /**
  * 畫質預設，順序即按鈕順序，由高到低。**不另外存** —— 哪一個預設由各項的值認出來
- * （`presetOf`），對不上就是自訂。三個細項目前每一檔都全開。
+ * （`presetOf`），對不上就是自訂。
+ *
+ * 【GPU 成本隨像素數走】每 1600×900 個像素一幀（Apple M4）：畫面本身約 0.9 ms、光暈
+ * 1.9 ms、多重取樣比 FXAA 多 1.4 ms，FXAA 約 0.1 ms；反光與自動曝光量不出來。所以
+ * 流暢以下換 FXAA、極速再關光暈，反光每一檔都開。
  *
  * 【平衡＝沒設定過的各項】新玩家看到的是「平衡」，不是「自訂」
  */
 export const GRAPHICS_PRESETS: readonly { name: PresetName; labelKey: MessageKey; graphics: Readonly<Graphics> }[] = [
-  { name: 'ultra', labelKey: 'settings.quality.ultra', graphics: { pixelRatio: 2, antialias: true, fx: DEFAULT_POST_FX } },
-  { name: 'sharp', labelKey: 'settings.quality.sharp', graphics: { pixelRatio: 1.5, antialias: true, fx: DEFAULT_POST_FX } },
-  { name: 'balanced', labelKey: 'settings.quality.balanced', graphics: { pixelRatio: 1, antialias: true, fx: DEFAULT_POST_FX } },
-  { name: 'smooth', labelKey: 'settings.quality.smooth', graphics: { pixelRatio: 0.75, antialias: true, fx: DEFAULT_POST_FX } },
-  { name: 'fast', labelKey: 'settings.quality.fast', graphics: { pixelRatio: 0.5, antialias: false, fx: DEFAULT_POST_FX } },
+  { name: 'ultra', labelKey: 'settings.quality.ultra', graphics: { pixelRatio: 2, antialias: 'msaa', fx: DEFAULT_POST_FX } },
+  { name: 'sharp', labelKey: 'settings.quality.sharp', graphics: { pixelRatio: 1.5, antialias: 'msaa', fx: DEFAULT_POST_FX } },
+  { name: 'balanced', labelKey: 'settings.quality.balanced', graphics: { pixelRatio: 1, antialias: 'msaa', fx: DEFAULT_POST_FX } },
+  { name: 'smooth', labelKey: 'settings.quality.smooth', graphics: { pixelRatio: 0.75, antialias: 'fxaa', fx: DEFAULT_POST_FX } },
+  {
+    name: 'fast', labelKey: 'settings.quality.fast',
+    graphics: { pixelRatio: 0.5, antialias: 'fxaa', fx: { ...DEFAULT_POST_FX, bloom: false } },
+  },
 ]
 
 /** 這台螢幕實際畫出來的解析度檔位：不高於 `pixelRatio`、又有作用的最高一檔 */
@@ -233,15 +256,22 @@ function effectiveRatio(pixelRatio: number, devicePixelRatio: number): number {
 /** 兩組設定在這台螢幕上畫出來一樣嗎。畫不了畫面效果（`fxMatters` false）時不比三個細項 */
 function sameGraphics(a: Graphics, b: Graphics, devicePixelRatio: number, fxMatters: boolean): boolean {
   if (effectiveRatio(a.pixelRatio, devicePixelRatio) !== effectiveRatio(b.pixelRatio, devicePixelRatio)) return false
-  if (a.antialias !== b.antialias) return false
+  if (effectiveAntialias(a.antialias, fxMatters) !== effectiveAntialias(b.antialias, fxMatters)) return false
   if (!fxMatters) return true
   return a.fx.bloom === b.fx.bloom && a.fx.reflection === b.fx.reflection && a.fx.speedBlur === b.fx.speedBlur
 }
 
-/** 套上一個預設的各項（新物件）。解析度夾到這台螢幕畫得到的最高檔 */
-export function presetGraphics(name: PresetName, devicePixelRatio: number): Graphics {
+/**
+ * 套上一個預設的各項（新物件）。解析度夾到這台螢幕畫得到的最高檔；沒有畫面效果時
+ * FXAA 換成關（那時 FXAA 那一格按不下去）
+ */
+export function presetGraphics(name: PresetName, devicePixelRatio: number, effectsAvailable: boolean): Graphics {
   const g = GRAPHICS_PRESETS.find((p) => p.name === name)!.graphics
-  return { ...g, pixelRatio: effectiveRatio(g.pixelRatio, devicePixelRatio), fx: { ...g.fx } }
+  return {
+    pixelRatio: effectiveRatio(g.pixelRatio, devicePixelRatio),
+    antialias: effectiveAntialias(g.antialias, effectsAvailable),
+    fx: { ...g.fx },
+  }
 }
 
 /**
@@ -252,7 +282,8 @@ export function presetAvailable(name: PresetName, devicePixelRatio: number, effe
   const i = GRAPHICS_PRESETS.findIndex((p) => p.name === name)
   const lower = GRAPHICS_PRESETS[i + 1]
   return lower === undefined || !sameGraphics(
-    presetGraphics(name, devicePixelRatio), presetGraphics(lower.name, devicePixelRatio), devicePixelRatio, effectsAvailable,
+    presetGraphics(name, devicePixelRatio, effectsAvailable), presetGraphics(lower.name, devicePixelRatio, effectsAvailable),
+    devicePixelRatio, effectsAvailable,
   )
 }
 
@@ -260,7 +291,9 @@ export function presetAvailable(name: PresetName, devicePixelRatio: number, effe
 export function presetOf(g: Graphics, devicePixelRatio: number, effectsAvailable: boolean): PresetName | 'custom' {
   for (const p of GRAPHICS_PRESETS) {
     if (!presetAvailable(p.name, devicePixelRatio, effectsAvailable)) continue
-    if (sameGraphics(g, presetGraphics(p.name, devicePixelRatio), devicePixelRatio, effectsAvailable)) return p.name
+    if (sameGraphics(g, presetGraphics(p.name, devicePixelRatio, effectsAvailable), devicePixelRatio, effectsAvailable)) {
+      return p.name
+    }
   }
   return 'custom'
 }

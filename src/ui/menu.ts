@@ -3,7 +3,7 @@ import type { SkirmishSetup } from '../battle/skirmish'
 import { onLangChange, type Lang } from '../i18n'
 import type { AircraftSpec } from '../specs/types'
 import type { ControlMode, StickRecenter } from '../input/InputState'
-import type { PostFx } from '../render/quality'
+import type { Antialias, PostFx } from '../render/quality'
 import type { Screen, ScreenEvent } from './screens'
 import type { Tutorial } from './tutorials'
 import { createMenuTutorial } from './menuTutorial'
@@ -70,7 +70,7 @@ export interface Menu {
    */
   renderQuality(pixelRatio: number): void
   /** 同上，抗鋸齒目前**已生效**的值 */
-  renderAntialias(on: boolean): void
+  renderAntialias(aa: Antialias): void
   /** 這一次有沒有畫面效果（裝置畫不了時沒有）；沒有的話三個細項按不下去 */
   renderEffectsAvailable(available: boolean): void
   /** 同上，畫面效果三個細項（光暈、反光、速度模糊）目前**已生效**的值 */

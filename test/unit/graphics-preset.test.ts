@@ -23,38 +23,58 @@ describe('畫質預設', () => {
     expect(presetOf(fresh, 2, true)).toBe('balanced')
   })
 
+  it('流暢以下用 FXAA、極速再關光暈；反光每一檔都開', () => {
+    const table = GRAPHICS_PRESETS.map((p) => [p.name, p.graphics.antialias, p.graphics.fx.bloom])
+    expect(table).toEqual([
+      ['ultra', 'msaa', true], ['sharp', 'msaa', true], ['balanced', 'msaa', true],
+      ['smooth', 'fxaa', true], ['fast', 'fxaa', false],
+    ])
+    expect(GRAPHICS_PRESETS.every((p) => p.graphics.fx.reflection)).toBe(true)
+  })
+
   it('每個預設套上去再認，認得回同一個', () => {
-    for (const p of GRAPHICS_PRESETS) expect(presetOf(presetGraphics(p.name, 2), 2, true)).toBe(p.name)
+    for (const fx of [true, false]) {
+      for (const p of GRAPHICS_PRESETS) expect(presetOf(presetGraphics(p.name, 2, fx), 2, fx)).toBe(p.name)
+    }
   })
 
   it('改了一項：對得上別的預設就是那個，對不上就是自訂', () => {
-    const g = presetGraphics('ultra', 2)
+    const g = presetGraphics('ultra', 2, true)
     expect(presetOf({ ...g, pixelRatio: 1 }, 2, true)).toBe('balanced')
-    expect(presetOf({ ...g, antialias: false }, 2, true)).toBe('custom')
+    expect(presetOf({ ...g, antialias: 'none' }, 2, true)).toBe('custom')
+    expect(presetOf({ ...g, antialias: 'fxaa' }, 2, true)).toBe('custom')
     expect(presetOf({ ...g, fx: { ...ALL_ON, speedBlur: false } }, 2, true)).toBe('custom')
   })
 
   it('裝置畫不了畫面效果時，三個細項不影響認哪個預設', () => {
-    const g = presetGraphics('sharp', 2)
+    const g = presetGraphics('sharp', 2, true)
     expect(presetOf({ ...g, fx: ALL_OFF }, 2, false)).toBe('sharp')
     expect(presetOf({ ...g, fx: ALL_OFF }, 2, true)).toBe('custom')
   })
 
+  it('裝置畫不了畫面效果時，預設的 FXAA 套成關；FXAA 與關認成同一個預設', () => {
+    expect(presetGraphics('smooth', 2, false).antialias).toBe('none')
+    expect(presetGraphics('smooth', 2, true).antialias).toBe('fxaa')
+    const g = presetGraphics('fast', 2, true)
+    expect(presetOf({ ...g, antialias: 'none' }, 2, false)).toBe('fast')
+    expect(presetOf({ ...g, antialias: 'none' }, 2, true)).toBe('custom')
+  })
+
   it('套預設回傳新物件，改它不影響下一次', () => {
-    const a = presetGraphics('ultra', 2)
+    const a = presetGraphics('ultra', 2, true)
     a.fx.bloom = false
-    expect(presetGraphics('ultra', 2).fx.bloom).toBe(true)
+    expect(presetGraphics('ultra', 2, true).fx.bloom).toBe(true)
   })
 
   it('螢幕畫不到的解析度夾到畫得到的最高檔；夾完一樣的預設灰掉高的那個', () => {
-    expect(presetGraphics('ultra', 1).pixelRatio).toBe(1)
-    expect(presetGraphics('ultra', 1.25).pixelRatio).toBe(1.5)
+    expect(presetGraphics('ultra', 1, true).pixelRatio).toBe(1)
+    expect(presetGraphics('ultra', 1.25, true).pixelRatio).toBe(1.5)
     expect(presetAvailable('ultra', 1, true)).toBe(false)
     expect(presetAvailable('sharp', 1, true)).toBe(false)
     expect(presetAvailable('balanced', 1, true)).toBe(true)
     expect(presetAvailable('ultra', 2, true)).toBe(true)
     expect(presetAvailable('fast', 1, true)).toBe(true)
-    expect(presetOf(presetGraphics('ultra', 1), 1, true)).toBe('balanced')
+    expect(presetOf(presetGraphics('ultra', 1, true), 1, true)).toBe('balanced')
   })
 })
 

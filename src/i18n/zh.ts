@@ -325,6 +325,8 @@ export const zh = {
   'settings.quality.smooth': '流暢',
   'settings.quality.fast': '極速',
   'settings.quality.custom': '自訂',
+  'settings.aa.msaa': 'MSAA',
+  'settings.aa.fxaa': 'FXAA',
   'settings.res.highest': '最高',
   'settings.res.high': '高',
   'settings.res.medium': '中',
