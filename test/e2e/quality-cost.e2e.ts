@@ -8,7 +8,7 @@
  * #   ssh -N -L 9222:localhost:9222 -R 5190:localhost:5190 <那台機器>
  * #   （那台機器上）open -na "Google Chrome" --args --remote-debugging-port=9222 \
  * #     --user-data-dir=/tmp/gac-bench --disable-gpu-vsync --disable-frame-rate-limit
- * npx vite-node test/e2e/quality-cost.e2e.ts [縮放] [CPU 降速倍數] [基準解析度]
+ * npx vite-node test/e2e/quality-cost.e2e.ts [縮放] [CPU 降速倍數] [基準解析度] [fx|nofx] [overview|chase]
  * ```
  *
  * 【看幀間隔，不看 GPU 時間】Mac（ANGLE Metal）的計時查詢連排隊一起算：基準量到 GPU 12.9 ms、
@@ -119,14 +119,31 @@ async function sample(page: Page): Promise<Sample> {
 const hook = (page: Page, name: string, ...args: unknown[]): Promise<unknown> =>
   page.evaluate(([n, a]) => (window as unknown as Hooks)[n as string]!(...(a as unknown[])), [name, args] as const)
 
-interface SceneDef { title: string; terrain: number; pose: [number, number, number, number, number] }
+interface SceneDef {
+  title: string
+  terrain: number
+  /** 上帝視角的鏡頭；沒給 = 追擊視角、自己的飛機交給 AI 飛 */
+  pose?: [number, number, number, number, number]
+}
 
 /** 上帝視角的鏡頭：x, y（高度）, z, 偏航, 俯仰 */
-const SCENES: SceneDef[] = [
+const OVERVIEW: SceneDef[] = [
   { title: '群島 · 1,500 m 看地平線', terrain: 0, pose: [0, 1500, 0, 0, -15] },
   { title: '戰場第三項 · 800 m 斜看地面', terrain: 2, pose: [0, 800, 0, 0, -25] },
   { title: '戰場第三項 · 150 m 貼地', terrain: 2, pose: [0, 150, 0, 0, -8] },
 ]
+
+/**
+ * 追擊視角：飛機、船在畫面上是平常玩的大小（反光的成本只在模型的像素上）；速度模糊的門檻
+ * 拉到 0，飛著就全強（最壞情況）。只比這三項
+ */
+const CHASE: SceneDef[] = [
+  { title: '群島 · 追擊視角', terrain: 0 },
+  { title: '戰場第三項 · 追擊視角', terrain: 2 },
+]
+const CHASE_ONLY = ['速度模糊 關', '反光 關', '自動曝光 關']
+const SCENES = process.argv[6] === 'chase' ? CHASE : OVERVIEW
+const REPEATS = process.argv[6] === 'chase' ? 6 : REPS
 
 interface Variant { label: string; set: (p: Page) => Promise<unknown> }
 
@@ -175,10 +192,18 @@ async function open(context: BrowserContext, scene: SceneDef): Promise<Page> {
   await page.keyboard.press('Space')
   await page.waitForTimeout(1000)
   await page.locator('button:has-text("了解")').click({ timeout: 3000 }).catch(() => {})
-  await page.keyboard.press('KeyG')
-  await page.waitForTimeout(500)
-  await hook(page, '__godcam', ...scene.pose)
+  if (scene.pose !== undefined) {
+    await page.keyboard.press('KeyG')
+    await page.waitForTimeout(500)
+    await hook(page, '__godcam', ...scene.pose)
+  } else {
+    await page.keyboard.press('KeyI')
+    await hook(page, '__blur', { from: -1, full: 0 })
+  }
   await page.waitForTimeout(3000)
+  // 不截圖：截圖會把裝置尺寸的覆寫重設回 1 倍
+  const ratio = await hook(page, '__quality', BASE_Q)
+  console.log(`  實際 pixel ratio ${String(ratio)}、devicePixelRatio ${String(await page.evaluate(() => devicePixelRatio))}`)
   console.log(`  戰場=${name} 縮放=${DSF} CPU 降速=${CPU_RATE}× 基準解析度=${BASE_Q}${NOFX ? ' 畫面效果關' : ''}`)
   return page
 }
@@ -188,9 +213,9 @@ const mid = (a: number[]): number => a.slice().sort((x, y) => x - y)[(a.length /
 async function measure(context: BrowserContext, scene: SceneDef): Promise<void> {
   console.log(`\n──── ${scene.title} ────`)
   const page = await open(context, scene)
-  const vs = variants()
+  const vs = scene.pose === undefined ? variants().filter((v) => CHASE_ONLY.includes(v.label)) : variants()
   const rows = new Map<string, Sample[]>([['基準', []], ...vs.map((v) => [v.label, []] as [string, Sample[]])])
-  for (let r = 0; r < REPS; r++) {
+  for (let r = 0; r < REPEATS; r++) {
     await baseline(page)
     await page.waitForTimeout(SETTLE_MS)
     rows.get('基準')!.push(await sample(page))
