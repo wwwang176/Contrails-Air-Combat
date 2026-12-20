@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { Color, ShaderLib, Texture } from 'three'
+import { Color, ShaderLib, Texture, Vector3, type MeshBasicMaterial } from 'three'
 import {
-  CLOUD_ATLAS_SIDE, CLOUD_TILES, CLOUD_PUFFS_MAX, CLOUD_PUFFS_MIN, cloudColorOf, cloudPuff, cloudPuffCount, createClouds,
+  CLOUD_ATLAS_SIDE, CLOUD_BACKLIT_UNIFORM, CLOUD_DOME, CLOUD_TILES, CLOUD_PUFFS_MAX, CLOUD_PUFFS_MIN, cloudColorOf, cloudPuff, cloudPuffCount, createClouds,
   injectCloudPuff, scatterClouds, type CloudPuff,
 } from '../../src/render/clouds'
 import { DAY_PALETTES } from '../../src/render/timeOfDay'
@@ -151,5 +151,68 @@ describe('createClouds：一顆 InstancedMesh', () => {
     expect(m.colorWrite).toBe(false)
     expect(m.depthWrite).toBe(true)
     clouds.dispose()
+  })
+})
+
+describe('雲的逆光', () => {
+  const compile = (clouds: ReturnType<typeof createClouds>) => {
+    const shader = {
+      uniforms: {} as Record<string, unknown>,
+      vertexShader: ShaderLib.basic.vertexShader, fragmentShader: ShaderLib.basic.fragmentShader,
+    }
+    const m = clouds.mesh.material as MeshBasicMaterial
+    m.onBeforeCompile(shader as never, undefined as never)
+    return shader
+  }
+
+  it('顏色那一遍：看向太陽的夾角在頂點算，薄的地方加日光、厚的核心變暗，排在霧與色彩轉換之前', () => {
+    const shader = { vertexShader: ShaderLib.basic.vertexShader, fragmentShader: ShaderLib.basic.fragmentShader }
+    injectCloudPuff(shader)
+    expect(shader.vertexShader).toContain(
+      'vCloudSun = dot(normalize(mvPosition.xyz), normalize((viewMatrix * vec4(uCloudSunDir, 0.0)).xyz));')
+    // 整朵雲的中心與這個像素都在視空間：薄 = 從鏡頭看過去落在整朵雲的外圍，不是單團雲塊的邊
+    expect(shader.vertexShader).toContain('vCloudCenter = (modelViewMatrix * vec4(aCloud.xyz, 1.0)).xyz;')
+    expect(shader.vertexShader).toContain('vCloudView = mvPosition.xyz;')
+    const fs = shader.fragmentShader
+    expect(fs).toContain('vec2 cloudOff = vCloudView.xy / -vCloudView.z - vCloudCenter.xy / -vCloudCenter.z;')
+    expect(fs).toMatch(/float cloudThin = smoothstep\([\d.]+, [\d.]+,\s+length\(cloudOff\) \* -vCloudCenter\.z \/ vCloudRadius \+ [\d.]+ \* \(1\.0 - cloudTexA\)\);/)
+    // 雲塊照片的透明度在乘上逐塊淡出之前取
+    expect(fs.indexOf('float cloudTexA = diffuseColor.a;')).toBeGreaterThan(fs.indexOf('#include <map_fragment>'))
+    expect(fs).toContain('outgoingLight += uCloudSunColor * (')
+    expect(fs.indexOf('outgoingLight += uCloudSunColor')).toBeLessThan(fs.indexOf('#include <opaque_fragment>'))
+  })
+
+  it('每團雲塊記著它那朵雲的中心（雲底往上半個雲頂高）與半徑', () => {
+    const clouds = createClouds(new Texture(), 64)
+    const c = { x: 100, y: 1000, z: -50, radius: 60 }
+    clouds.set([c], new Color(1, 1, 1))
+    const a = clouds.mesh.geometry.getAttribute('aCloud')
+    for (let n = 0; n < clouds.mesh.count; n++) {
+      expect([a.getX(n), a.getY(n), a.getZ(n), a.getW(n)])
+        .toEqual([c.x, c.y + 0.5 * CLOUD_DOME * c.radius, c.z, c.radius])
+    }
+    clouds.dispose()
+  })
+
+  it('深度那一遍不算逆光', () => {
+    const shader = { vertexShader: ShaderLib.basic.vertexShader, fragmentShader: ShaderLib.basic.fragmentShader }
+    injectCloudPuff(shader, true)
+    expect(shader.vertexShader).not.toContain('vCloudSun')
+    expect(shader.vertexShader).not.toContain('vCloudCenter')
+    expect(shader.fragmentShader).not.toContain('uCloudSunColor')
+  })
+
+  it('接上天空的太陽時共用那幾個 uniform（換時段自動跟著）；沒接時太陽亮度 0、不逆光', () => {
+    const sun = { dir: { value: new Vector3(0, 1, 0) }, color: { value: new Color(1, 1, 1) }, disc: { value: 24 } }
+    const withSun = createClouds(new Texture(), 4, sun)
+    const s = compile(withSun)
+    expect(s.uniforms['uCloudSunDir']).toBe(sun.dir)
+    expect(s.uniforms['uCloudSunColor']).toBe(sun.color)
+    expect(s.uniforms['uCloudSunDisc']).toBe(sun.disc)
+    expect(s.uniforms['uCloudBacklit']).toBe(CLOUD_BACKLIT_UNIFORM)
+    withSun.dispose()
+    const without = createClouds(new Texture(), 4)
+    expect((compile(without).uniforms['uCloudSunDisc'] as { value: number }).value).toBe(0)
+    without.dispose()
   })
 })

@@ -287,6 +287,19 @@ function followCamera(mesh: Mesh, eye: Vector3): void {
 }
 
 /**
+ * 天空的太陽 uniform（方向、顏色、本體亮度）。給別的材質共用同一個物件，`applySkyPalette`
+ * 換時段時一起換到
+ */
+export function skySun(sky: Mesh): { dir: { value: Vector3 }; color: { value: Color }; disc: { value: number } } {
+  const u = (sky.material as ShaderMaterial).uniforms
+  return {
+    dir: u.sunDir as { value: Vector3 },
+    color: u.sunColor as { value: Color },
+    disc: u.sunDisc as { value: number },
+  }
+}
+
+/**
  * 換掉天空球的漸層與星點。
  *
  * 【呼叫端不要自己去摸 uniform 的名字】那三個名字同時被 `fog.test.ts` 綁著；

@@ -17,7 +17,10 @@ import { createBattleScenery } from './render/battleScenery'
 import { createSceneWeather } from './render/sceneWeather'
 import { Color, Euler, Quaternion, Vector3, Vector4, type ShaderMaterial } from 'three'
 import { createGraphicsDiagnostics } from './app/graphicsDiagnostics'
-import { CLOUD_ATLAS_URL, cloudColorOf, cloudFieldSpecs, createClouds } from './render/clouds'
+import {
+  CLOUD_ATLAS_URL, CLOUD_BACKLIT_UNIFORM, cloudColorOf, cloudFieldSpecs, createClouds, type CloudSpec,
+} from './render/clouds'
+import { skySun } from './render/sky'
 import { skirmishCloudField } from './world/cloudField'
 import { REEL_WIND, SMOKE_WIND, windOf } from './render/wind'
 import { FixedStepAccumulator, MAX_FRAME_SECONDS, clampFrameSeconds } from './core/loop'
@@ -789,7 +792,7 @@ ctx.scene.add(reelTrackDust.object)
  * 天上的靜止雲朵（`render/clouds.ts`）。戰鬥由建場（`buildBattleTerrain`）鋪這一場的雲場；
  * 短片換段時由舞台的 `setClouds` 換一批
  */
-const clouds = createClouds(new TextureLoader().load(assetUrl(CLOUD_ATLAS_URL)))
+const clouds = createClouds(new TextureLoader().load(assetUrl(CLOUD_ATLAS_URL)), undefined, skySun(ctx.sky))
 ctx.scene.add(clouds.object)
 const CLOUD_COLOR = new Color()
 const blastMist = createWaterMist(undefined, BLAST_PACE, smokeTexture)
@@ -1450,14 +1453,27 @@ function buildBattleTerrain(): void {
   windOf((Math.random() * 0x100000000) >>> 0, SMOKE_WIND)
   // 雲場鋪在這一場的界上，所以排在 `resetArena` 換好 `arenaBounds` 之後
   const card = mode === 'mission' ? pendingMission : null
-  clouds.set(
-    cloudFieldSpecs(
-      card !== null ? card.battle.clouds : skirmishCloudField(terrainKind, timeOfDay),
-      arenaBounds,
-      card !== null ? card.id : `skirmish:${terrainKind}:${timeOfDay}`,
-    ),
-    cloudColorOf(paletteOf(timeOfDay, terrainKind), CLOUD_COLOR),
+  battleClouds = cloudFieldSpecs(
+    card !== null ? card.battle.clouds : skirmishCloudField(terrainKind, timeOfDay),
+    arenaBounds,
+    card !== null ? card.id : `skirmish:${terrainKind}:${timeOfDay}`,
   )
+  clouds.set(battleClouds, cloudColorOf(paletteOf(timeOfDay, terrainKind), CLOUD_COLOR))
+}
+
+/** 這一場鋪的雲（世界座標）。只給量測出口 `__clouds` 讀 */
+let battleClouds: readonly CloudSpec[] = []
+
+/** 這一場的雲（**量測出口**）：雲底中心與半徑，m。拍逆光要把雲擺在鏡頭與太陽之間 */
+;(window as unknown as Record<string, unknown>)['__clouds'] = (): readonly CloudSpec[] => battleClouds
+
+/** 雲的逆光（**量測出口**）：`rim`、`power`、`dark` 就地改（`CLOUD_BACKLIT`），回傳目前的值 */
+;(window as unknown as Record<string, unknown>)['__cloudBack'] = (
+  next?: { rim?: number; power?: number; dark?: number },
+) => {
+  const v = CLOUD_BACKLIT_UNIFORM.value
+  v.set(next?.rim ?? v.x, next?.power ?? v.y, next?.dark ?? v.z)
+  return { rim: v.x, power: v.y, dark: v.z }
 }
 
 /**
