@@ -2706,6 +2706,15 @@ if (initialRecoveryFailure !== null) {
  */
 ;(window as unknown as Record<string, unknown>)['__perfFps'] = (): number => perf.fps
 /**
+ * 換解析度檔位（**量測出口**）：與設定頁按確定同一條路，只是不存檔。回傳實際給 renderer 的
+ * pixel ratio（夾過螢幕的上限）
+ */
+;(window as unknown as Record<string, unknown>)['__quality'] = (pixelRatio: number): number => {
+  ctx.setQuality(pixelRatio)
+  terrain.fieldClip?.setInnerRadius(fieldInnerFor(pixelRatio))
+  return ctx.renderer.getPixelRatio()
+}
+/**
  * 主選單短片的**量測出口**：不給參數回目前放到哪；給 `(段名, 秒)` 就跳過去，
  * 事件從頭重放到那一刻。`hold` = 跳過去之後定格（截圖驗收分鏡用）。
  */
