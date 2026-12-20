@@ -245,6 +245,9 @@ export const en: Record<MessageKey, string> = {
   'tutorial.ok': 'Got it',
 
   'settings.title': 'Settings',
+  'settings.tab.general': 'General',
+  'settings.tab.graphics': 'Graphics',
+  'settings.tab.controls': 'Controls',
   'settings.lang': 'Language',
   'settings.quality': 'Quality',
   'settings.aa': 'Anti-aliasing',

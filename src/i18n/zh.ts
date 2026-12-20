@@ -247,6 +247,9 @@ export const zh = {
   'tutorial.ok': '了解',
 
   'settings.title': '設定',
+  'settings.tab.general': '一般',
+  'settings.tab.graphics': '畫面',
+  'settings.tab.controls': '操作',
   'settings.lang': '語言',
   'settings.quality': '畫質',
   'settings.aa': '抗鋸齒',

@@ -1,4 +1,4 @@
-import { LANGS, LANG_NAME, withLang, type Lang } from '../i18n'
+import { LANGS, LANG_NAME, withLang, type Lang, type MessageKey } from '../i18n'
 import { applyStaticText } from '../i18n/dom'
 import {
   ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_POST_FX, DEFAULT_QUALITY, GRAPHICS_PRESETS, POST_FX_LEVELS, QUALITY_LEVELS, presetAvailable, presetGraphics, presetOf, qualityAvailable,
@@ -47,7 +47,17 @@ export interface MenuSettingsHooks {
   onLang(lang: Lang): void
 }
 
+/** 設定頁的三頁；值是 index.html 裡 `data-settings-page` 的名字 */
+export type SettingsTab = 'general' | 'graphics' | 'controls'
+export const SETTINGS_TABS: readonly { value: SettingsTab; labelKey: MessageKey }[] = [
+  { value: 'general', labelKey: 'settings.tab.general' },
+  { value: 'graphics', labelKey: 'settings.tab.graphics' },
+  { value: 'controls', labelKey: 'settings.tab.controls' },
+]
+
 interface SettingElements {
+  /** 頁籤那一排 */
+  readonly tab: HTMLElement
   readonly lang: HTMLElement
   readonly aimAssist: HTMLElement
   /** 畫質預設：一次設定下面的解析度、抗鋸齒與畫面效果的三個細項 */
@@ -102,6 +112,8 @@ export function createMenuSettings(
   let draftMouse = appliedMouse
   let draftMode = appliedMode
   let draftRecenter = appliedRecenter
+  /** 正在看的那一頁。只決定顯示哪些列，不影響草稿 */
+  let tab: SettingsTab = 'general'
 
   // 【拉桿不跟著 `drawSettingRows` 重建】拖曳中換掉元素會讓拖曳斷掉；監聽器只掛一次
   el.mouse.addEventListener('input', () => {
@@ -123,6 +135,11 @@ export function createMenuSettings(
 
   /** 【沒有小圖示】畫質、抗鋸齒、音量都是抽象的，畫不出剪影；`.opt` 對純文字按鈕照樣成立 */
   function drawRows(): void {
+    optRow(el.tab, SETTINGS_TABS.map((p) => ({ labelKey: p.labelKey, value: p.value, sil: '' })),
+      tab, (v) => { tab = v; drawSettingRows() })
+    settings.querySelectorAll<HTMLElement>('[data-settings-page]').forEach((page) => {
+      page.hidden = page.dataset['settingsPage'] !== tab
+    })
     optRow(el.lang, LANGS.map((l) => ({ label: LANG_NAME[l], value: l, sil: '' })),
       draftLang, (v) => { draftLang = v; drawSettingRows() })
     optRow(el.aimAssist,
@@ -179,8 +196,9 @@ export function createMenuSettings(
     el.mouseValue.textContent = `${draftMouse.toFixed(1)}x`
   }
 
-  /** 【每次打開都從已生效的值重來】上一次按取消留下的挑選不該跟著回來 */
+  /** 【每次打開都從已生效的值、第一頁重來】上一次按取消留下的挑選不該跟著回來 */
   function openSettings(): void {
+    tab = 'general'
     draftLang = appliedLang
     draftQuality = appliedQuality
     draftAa = appliedAa

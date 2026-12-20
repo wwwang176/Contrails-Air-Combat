@@ -17,7 +17,11 @@ class Element {
   click() { if (!this.disabled) this.clickHandler() }
   /** 設定頁與重載確認框裡的固定文字（`applyStaticText` 掃的那些） */
   statics: { dataset: Record<string, string>; textContent: string }[] = []
-  querySelectorAll(sel: string) { return sel === '[data-i18n]' ? this.statics : [] }
+  /** 設定頁的三頁（`data-settings-page`） */
+  pages: { dataset: Record<string, string>; hidden: boolean }[] = []
+  querySelectorAll(sel: string) {
+    return sel === '[data-i18n]' ? this.statics : sel === '[data-settings-page]' ? this.pages : []
+  }
 }
 
 /** 拉桿：只有 value 與 input 事件 */
@@ -32,13 +36,14 @@ function fixture(devicePixelRatio = 1) {
   vi.stubGlobal('document', { createElement: () => new Element() })
   vi.stubGlobal('window', { devicePixelRatio })
   const rows = {
-    lang: new Element(), aimAssist: new Element(), preset: new Element(), quality: new Element(),
+    tab: new Element(), lang: new Element(), aimAssist: new Element(), preset: new Element(), quality: new Element(),
     antialias: new Element(), volume: new Element(),
     bloom: new Element(), reflection: new Element(), speedBlur: new Element(),
     mouse: new Range(), mouseValue: { textContent: '' },
     control: new Element(), recenter: new Element(),
   }
   const settings = new Element()
+  settings.pages = ['general', 'graphics', 'controls'].map((p) => ({ dataset: { settingsPage: p }, hidden: false }))
   const reload = new Element()
   const events: unknown[][] = []
   const view = createMenuSettings(
@@ -60,6 +65,25 @@ function fixture(devicePixelRatio = 1) {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+describe('設定頁的三頁', () => {
+  it('只顯示選中的那一頁；切頁不動草稿；再打開回到第一頁', () => {
+    const f = fixture()
+    const shown = () => f.settings.pages.filter((p) => !p.hidden).map((p) => p.dataset['settingsPage'])
+    f.view.openSettings()
+    expect(shown()).toEqual(['general'])
+    f.rows.volume.children[0]!.click()
+    f.rows.tab.children[2]!.click()
+    expect(shown()).toEqual(['controls'])
+    expect(f.rows.tab.children[2]!.className).toBe('on')
+    expect(f.rows.volume.children[0]!.className).toBe('on')
+    expect(f.events).toEqual([])
+    f.view.applySettings()
+    expect(f.events.map((e) => e[0])).toEqual(['volume'])
+    f.view.openSettings()
+    expect(shown()).toEqual(['general'])
+  })
+})
 
 describe('設定頁的確定才套用', () => {
   it('草稿不套用；取消後再打開，顯示的是已套用的值', () => {

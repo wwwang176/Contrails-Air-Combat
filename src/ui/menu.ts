@@ -190,6 +190,7 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
     alt: q('sk-alt'),
     tod: q('sk-tod'),
     perf: q('sk-perf'),
+    tab: q('set-tab'),
     preset: q('set-preset'),
     quality: q('set-quality'),
     antialias: q('set-aa'),
