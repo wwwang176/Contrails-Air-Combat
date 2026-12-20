@@ -36,7 +36,8 @@ import {
   GLOSS_FINISH, METAL_FINISH, REFLECTION, enableReflection, reflectionState, refreshReflection,
 } from './render/environment'
 import {
-  effectsRequested, fieldInnerFor, readAntialias, readPostFx, readQuality, saveAntialias, savePostFx, saveQuality,
+  effectiveAntialias, effectsRequested, fieldInnerFor, readAntialias, readPostFx, readQuality, saveAntialias, savePostFx,
+  saveQuality, type Antialias,
 } from './render/quality'
 import { readVolume, saveVolume } from './audio/volume'
 import { createAudioEngine } from './audio/engine'
@@ -2268,7 +2269,7 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
   onAntialias(antialias) {
     saveAntialias(antialias)
     ctx.hdr?.setOptions({ aa: antialias })
-    menu.renderAntialias(antialias)
+    menu.renderAntialias(shownAntialias(antialias))
   },
   // 【沒有畫面效果時只存不套】這一次沒有半浮點畫面，三項都沒有東西可套
   onPostFx(fx) {
@@ -2314,8 +2315,16 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
 const startQuality = readQuality()
 ctx.setQuality(startQuality)
 menu.renderQuality(startQuality)
-// 抗鋸齒在 `createScene` 就讀過並套用了，這裡只是把按鈕標成同一個值
-menu.renderAntialias(readAntialias())
+/**
+ * 設定頁標的抗鋸齒：這一次實際畫出來的那一種。存檔留玩家選的 —— 多重取樣在這台裝置退成
+ * FXAA、或沒有畫面效果時 FXAA 等於關，標成存檔的值的話，選單亮的與畫面對不上，玩家點了
+ * 實際那一格也沒反應；預設的按鈕套下去還會把存檔靜靜改掉
+ */
+function shownAntialias(saved: Antialias): Antialias {
+  return ctx.hdr !== null ? ctx.hdr.options.aa : effectiveAntialias(saved, false)
+}
+// 抗鋸齒在 `createScene` 就讀過並套用了，這裡只是把按鈕標成實際的值
+menu.renderAntialias(shownAntialias(readAntialias()))
 // 裝置畫不了畫面效果時三個細項按不下去
 menu.renderEffectsAvailable(ctx.hdr !== null)
 menu.renderPostFx(readPostFx())
@@ -2538,7 +2547,8 @@ if (initialRecoveryFailure !== null) {
 
 /**
  * 畫面效果的**量測出口**：換曲線、膝點、曝光、抗鋸齒，回傳實際生效的設定（多重取樣
- * 不支援時會退到 FXAA）。畫面效果沒開時回 null。
+ * 不支援時會退到 FXAA）。畫面效果沒開時回 null。`samples` 是想要的取樣數，實際的在
+ * `target.samples`。
  */
 ;(window as unknown as Record<string, unknown>)['__hdr'] = (next?: Partial<HdrOptions>) => {
   if (ctx.hdr === null) return null

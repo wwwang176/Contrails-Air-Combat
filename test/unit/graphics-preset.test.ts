@@ -56,6 +56,8 @@ describe('畫質預設', () => {
     expect(presetGraphics('smooth', 2, false).antialias).toBe('none')
     expect(presetGraphics('smooth', 2, true).antialias).toBe('fxaa')
     const g = presetGraphics('fast', 2, true)
+    expect(g.antialias).toBe('fxaa')
+    expect(presetOf(g, 2, false)).toBe('fast')
     expect(presetOf({ ...g, antialias: 'none' }, 2, false)).toBe('fast')
     expect(presetOf({ ...g, antialias: 'none' }, 2, true)).toBe('custom')
   })
