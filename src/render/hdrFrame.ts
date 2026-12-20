@@ -6,7 +6,7 @@ import {
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
 import { BLUR_TAPS, SPEED_BLUR_GLSL } from './speedBlur'
 import { KNEE_DEFAULT, KNEE_GLSL } from './toneCurve'
-import { BLOOM_WEIGHTS, createBloom, type BloomParams } from './bloom'
+import { BLOOM_TIGHT_WEIGHTS, BLOOM_WEIGHTS, createBloom, type BloomParams } from './bloom'
 
 /**
  * # 畫面效果：半浮點畫面與輸出趟
@@ -58,6 +58,8 @@ export interface HdrOptions {
   bloomStrength: number
   /** 光暈各級的權重（`bloom.ts` 的 `BLOOM_LEVELS` 個）。往後面的級數放，光暈越寬 */
   bloomWeights: readonly number[]
+  /** 有記號的像素（海面碎光）用的各級權重：只放前幾級，光暈不往外擴（`bloom.ts`） */
+  bloomTightWeights: readonly number[]
   /** 速度模糊（`speedBlur.ts`）。開著時每幀由 `setBlur` 給這一幀的強度 */
   speedBlur: boolean
 }
@@ -88,7 +90,10 @@ export interface HdrFrame {
 }
 
 function bloomParams(o: HdrOptions): BloomParams {
-  return { threshold: o.bloomThreshold, knee: o.bloomKnee, cap: o.bloomCap, weights: o.bloomWeights }
+  return {
+    threshold: o.bloomThreshold, knee: o.bloomKnee, cap: o.bloomCap,
+    weights: o.bloomWeights, tightWeights: o.bloomTightWeights,
+  }
 }
 
 /**
@@ -187,7 +192,7 @@ void main() {
 export const HDR_DEFAULTS: Readonly<HdrOptions> = {
   curve: 'knee', knee: KNEE_DEFAULT, exposure: 1, aa: 'msaa', samples: 4,
   bloom: true, bloomThreshold: 2, bloomKnee: 0.5, bloomCap: 16, bloomStrength: 1,
-  bloomWeights: BLOOM_WEIGHTS, speedBlur: true,
+  bloomWeights: BLOOM_WEIGHTS, bloomTightWeights: BLOOM_TIGHT_WEIGHTS, speedBlur: true,
 }
 
 /**

@@ -17,7 +17,11 @@
  * 所以 `GLOW_DEFAULTS` 用線性表示，寫進 uniform 時開 2.4 次方根。
  */
 
-export type GlowKind = 'fire' | 'muzzle' | 'tracer' | 'spark' | 'flare'
+/**
+ * `sea` 不走 `injectGlowGain`：海面在掠射角映著天空，整個像素推亮的話整片海一起亮。
+ * 海面的著色器只把碎光那一項乘上它（見 `oceanShaders.ts`）
+ */
+export type GlowKind = 'fire' | 'muzzle' | 'tracer' | 'spark' | 'flare' | 'sea'
 
 export const GLOW_GAIN: Record<GlowKind, { value: number }> = {
   fire: { value: 1 },
@@ -25,15 +29,21 @@ export const GLOW_GAIN: Record<GlowKind, { value: number }> = {
   tracer: { value: 1 },
   spark: { value: 1 },
   flare: { value: 1 },
+  sea: { value: 1 },
 }
 
-/** 線性增益。火要整顆過曝、光暈很強；曳光彈只要一點小光暈 */
+/**
+ * 線性增益。火要整顆過曝、光暈很強；曳光彈只要一點小光暈。海面碎光只推最亮的幾片
+ * （碎光正午最亮約 `SPARKLE_STRENGTH`（0.6），門檻是 2）；它走小光暈（`bloom.ts` 的
+ * `BLOOM_TIGHT_WEIGHTS`），這裡只管亮度，外擴多遠由那組權重決定
+ */
 export const GLOW_DEFAULTS: Record<GlowKind, number> = {
   fire: 16,
   muzzle: 5,
   tracer: 8,
   spark: 5,
   flare: 20,
+  sea: 6,
 }
 
 /** 編碼值。最亮的通道在這個範圍內由 0 漸進到 1 */
@@ -47,6 +57,7 @@ export const GLOW_UNIFORM: Record<GlowKind, string> = {
   tracer: 'uGlowTracer',
   spark: 'uGlowSpark',
   flare: 'uGlowFlare',
+  sea: 'uGlowSea',
 }
 
 /** 接在片段著色器 `main` 最後的乘數。uniform 的宣告由呼叫端放 */

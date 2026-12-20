@@ -61,26 +61,32 @@ void main() {
 }
 `
 
-/** 13 點下取樣的取樣點（來源像素為單位）。分成中央一組與四角四組 */
+/**
+ * 小光暈的各級權重，用在有記號的像素（畫面透明度低於 1，見 `PREFILTER_FRAGMENT`）。
+ * 只放前幾級：亮度再高，光暈也不往外擴
+ */
+export const BLOOM_TIGHT_WEIGHTS = [1, 1, 0.3, 0, 0, 0]
+
+/** 13 點下取樣的取樣點（來源像素為單位）。分成中央一組與四角四組；alpha 是小光暈那一份 */
 const TAPS = /* glsl */ `
-  vec3 a = tap( vec2( -2.0, -2.0 ) );
-  vec3 b = tap( vec2(  0.0, -2.0 ) );
-  vec3 c = tap( vec2(  2.0, -2.0 ) );
-  vec3 d = tap( vec2( -1.0, -1.0 ) );
-  vec3 e = tap( vec2(  1.0, -1.0 ) );
-  vec3 f = tap( vec2( -2.0,  0.0 ) );
-  vec3 g = tap( vec2(  0.0,  0.0 ) );
-  vec3 h = tap( vec2(  2.0,  0.0 ) );
-  vec3 i = tap( vec2( -1.0,  1.0 ) );
-  vec3 j = tap( vec2(  1.0,  1.0 ) );
-  vec3 k = tap( vec2( -2.0,  2.0 ) );
-  vec3 l = tap( vec2(  0.0,  2.0 ) );
-  vec3 m = tap( vec2(  2.0,  2.0 ) );
-  vec3 g0 = ( d + e + i + j ) * 0.25;
-  vec3 g1 = ( a + b + f + g ) * 0.25;
-  vec3 g2 = ( b + c + g + h ) * 0.25;
-  vec3 g3 = ( f + g + k + l ) * 0.25;
-  vec3 g4 = ( g + h + l + m ) * 0.25;
+  vec4 a = tap( vec2( -2.0, -2.0 ) );
+  vec4 b = tap( vec2(  0.0, -2.0 ) );
+  vec4 c = tap( vec2(  2.0, -2.0 ) );
+  vec4 d = tap( vec2( -1.0, -1.0 ) );
+  vec4 e = tap( vec2(  1.0, -1.0 ) );
+  vec4 f = tap( vec2( -2.0,  0.0 ) );
+  vec4 g = tap( vec2(  0.0,  0.0 ) );
+  vec4 h = tap( vec2(  2.0,  0.0 ) );
+  vec4 i = tap( vec2( -1.0,  1.0 ) );
+  vec4 j = tap( vec2(  1.0,  1.0 ) );
+  vec4 k = tap( vec2( -2.0,  2.0 ) );
+  vec4 l = tap( vec2(  0.0,  2.0 ) );
+  vec4 m = tap( vec2(  2.0,  2.0 ) );
+  vec4 g0 = ( d + e + i + j ) * 0.25;
+  vec4 g1 = ( a + b + f + g ) * 0.25;
+  vec4 g2 = ( b + c + g + h ) * 0.25;
+  vec4 g3 = ( f + g + k + l ) * 0.25;
+  vec4 g4 = ( g + h + l + m ) * 0.25;
 `
 
 /**
@@ -90,7 +96,12 @@ const TAPS = /* glsl */ `
  * 由黃轉橘紅之後亮度掉到門檻下、光暈立刻消失；受光面任何一個通道都不超過約 1.5，門檻 2 照樣擋得住。
  *
  * 每個取樣點讀周圍 4 個原始像素，**各自**判門檻後才按雙線性權重混合。用硬體插值的話，
- * 細亮線先跟旁邊的暗像素平均掉：1 像素寬、線性 2.5 的線剩 0.5，達不到門檻，曳光彈不發光
+ * 細亮線先跟旁邊的暗像素平均掉：1 像素寬、線性 2.5 的線剩 0.5，達不到門檻，曳光彈不發光。
+ *
+ * 【透明度低於 1 是記號】超過門檻的部分有 `1 − a` 移到 alpha（取最亮的通道、只剩亮度），
+ * 往後只照 `tightWeights` 疊回去，光暈不往外擴。不透明的材質一律寫 1，加法與取最大值混色
+ * 只會把透明度往上推，所以一般的像素走原本那一組權重、算出來的值一點都不變。現在做記號的
+ * 只有海面碎光（`oceanShaders.ts`）；它近乎白色，只留亮度看不出差別
  */
 export const PREFILTER_FRAGMENT = /* glsl */ `
 uniform sampler2D tSource;
@@ -100,8 +111,8 @@ uniform float uKnee;
 uniform float uCap;
 varying vec2 vUv;
 
-vec3 pick( vec3 encoded ) {
-  vec3 c = sRGBTransferEOTF( vec4( max( encoded, vec3( 0.0 ) ), 1.0 ) ).rgb;
+vec4 pick( vec4 encoded ) {
+  vec3 c = sRGBTransferEOTF( vec4( max( encoded.rgb, vec3( 0.0 ) ), 1.0 ) ).rgb;
   float y = max( c.r, max( c.g, c.b ) );
   if ( y > uCap ) {
     c *= uCap / y;
@@ -109,59 +120,66 @@ vec3 pick( vec3 encoded ) {
   }
   float soft = clamp( y - uThreshold + uKnee, 0.0, 2.0 * uKnee );
   soft = soft * soft / ( 4.0 * uKnee + 1e-5 );
-  return c * ( max( soft, y - uThreshold ) / max( y, 1e-5 ) );
+  vec3 over = c * ( max( soft, y - uThreshold ) / max( y, 1e-5 ) );
+  float tight = clamp( 1.0 - encoded.a, 0.0, 1.0 );
+  return vec4( over * ( 1.0 - tight ), max( over.r, max( over.g, over.b ) ) * tight );
 }
 
-vec3 texel( ivec2 p, ivec2 hi ) {
-  return pick( texelFetch( tSource, clamp( p, ivec2( 0 ), hi ), 0 ).rgb );
+vec4 texel( ivec2 p, ivec2 hi ) {
+  return pick( texelFetch( tSource, clamp( p, ivec2( 0 ), hi ), 0 ) );
 }
 
-vec3 tap( vec2 o ) {
+vec4 tap( vec2 o ) {
   ivec2 hi = textureSize( tSource, 0 ) - 1;
   vec2 f = ( vUv + o * uTexel ) * vec2( hi + 1 ) - 0.5;
   vec2 base = floor( f );
   vec2 w = f - base;
   ivec2 p = ivec2( base );
-  vec3 c00 = texel( p, hi );
-  vec3 c10 = texel( p + ivec2( 1, 0 ), hi );
-  vec3 c01 = texel( p + ivec2( 0, 1 ), hi );
-  vec3 c11 = texel( p + ivec2( 1, 1 ), hi );
+  vec4 c00 = texel( p, hi );
+  vec4 c10 = texel( p + ivec2( 1, 0 ), hi );
+  vec4 c01 = texel( p + ivec2( 0, 1 ), hi );
+  vec4 c11 = texel( p + ivec2( 1, 1 ), hi );
   return mix( mix( c00, c10, w.x ), mix( c01, c11, w.x ), w.y );
 }
 
 void main() {
   ${TAPS}
-  gl_FragColor = vec4( g0 * 0.5 + ( g1 + g2 + g3 + g4 ) * 0.125, 1.0 );
+  gl_FragColor = g0 * 0.5 + ( g1 + g2 + g3 + g4 ) * 0.125;
 }
 `
 
-/** 第 i 級 → 第 i+1 級：13 點下取樣，固定權重 */
+/** 第 i 級 → 第 i+1 級：13 點下取樣，固定權重；alpha（小光暈那一份）一起縮 */
 const DOWN_FRAGMENT = /* glsl */ `
 uniform sampler2D tSource;
 uniform vec2 uTexel;
 varying vec2 vUv;
 
-vec3 tap( vec2 o ) {
-  return texture2D( tSource, vUv + o * uTexel ).rgb;
+vec4 tap( vec2 o ) {
+  return texture2D( tSource, vUv + o * uTexel );
 }
 
 void main() {
   ${TAPS}
-  gl_FragColor = vec4( g0 * 0.5 + ( g1 + g2 + g3 + g4 ) * 0.125, 1.0 );
+  gl_FragColor = g0 * 0.5 + ( g1 + g2 + g3 + g4 ) * 0.125;
 }
 `
 
-/** up[i] = down[i] × uWeight ＋ 帳篷濾波(up[i+1])。最小一級 uHasPrev = 0 */
+/**
+ * up[i] = down[i] × uWeight ＋ down[i] 的小光暈那一份 × uTightWeight ＋ 帳篷濾波(up[i+1])。
+ * 最小一級 uHasPrev = 0。結果只有 rgb
+ */
 const UP_FRAGMENT = /* glsl */ `
 uniform sampler2D tDown;
 uniform sampler2D tPrev;
 uniform vec2 uPrevTexel;
 uniform float uWeight;
+uniform float uTightWeight;
 uniform float uHasPrev;
 varying vec2 vUv;
 
 void main() {
-  vec3 c = texture2D( tDown, vUv ).rgb * uWeight;
+  vec4 d = texture2D( tDown, vUv );
+  vec3 c = d.rgb * uWeight + vec3( d.a * uTightWeight );
   if ( uHasPrev > 0.5 ) {
     vec2 t = uPrevTexel;
     vec3 s = texture2D( tPrev, vUv + vec2( -t.x, -t.y ) ).rgb
@@ -188,6 +206,8 @@ export interface BloomParams {
   cap: number
   /** 各級疊回去的權重（`BLOOM_LEVELS` 個，由第一級起）。往後面的級數放，光暈越寬 */
   weights: readonly number[]
+  /** 有記號的像素（畫面透明度低於 1）用的各級權重，同樣 `BLOOM_LEVELS` 個 */
+  tightWeights: readonly number[]
 }
 
 export interface Bloom {
@@ -220,6 +240,7 @@ export function createBloom(renderer: WebGLRenderer, params: BloomParams): Bloom
   const sourceTexel = new Vector2(1, 1)
   /** 目前的各級權重；`setParams` 就地改寫 */
   const weights = Array.from({ length: BLOOM_LEVELS }, (_, i) => params.weights[i] ?? 0)
+  const tightWeights = Array.from({ length: BLOOM_LEVELS }, (_, i) => params.tightWeights[i] ?? 0)
   const prefilter = new ShaderMaterial({
     uniforms: {
       tSource: { value: null },
@@ -250,6 +271,7 @@ export function createBloom(renderer: WebGLRenderer, params: BloomParams): Bloom
       tPrev: { value: null },
       uPrevTexel: { value: levelTexel[0] },
       uWeight: { value: 1 },
+      uTightWeight: { value: 0 },
       uHasPrev: { value: 0 },
     },
     vertexShader: VERTEX,
@@ -293,6 +315,7 @@ export function createBloom(renderer: WebGLRenderer, params: BloomParams): Bloom
           upMaterial.uniforms['tPrev']!.value = last ? null : up[i + 1]!.texture
           upMaterial.uniforms['uPrevTexel']!.value = levelTexel[last ? i : i + 1]
           upMaterial.uniforms['uWeight']!.value = weights[i]!
+          upMaterial.uniforms['uTightWeight']!.value = tightWeights[i]!
           upMaterial.uniforms['uHasPrev']!.value = last ? 0 : 1
           pass(upMaterial, up[i]!)
         }
@@ -316,7 +339,10 @@ export function createBloom(renderer: WebGLRenderer, params: BloomParams): Bloom
       prefilter.uniforms['uThreshold']!.value = next.threshold
       prefilter.uniforms['uKnee']!.value = next.knee
       prefilter.uniforms['uCap']!.value = next.cap
-      for (let i = 0; i < BLOOM_LEVELS; i++) weights[i] = next.weights[i] ?? 0
+      for (let i = 0; i < BLOOM_LEVELS; i++) {
+        weights[i] = next.weights[i] ?? 0
+        tightWeights[i] = next.tightWeights[i] ?? 0
+      }
     },
     dispose() {
       for (const t of [...down, ...up]) t.dispose()

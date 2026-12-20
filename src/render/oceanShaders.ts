@@ -104,6 +104,7 @@ ${OCEAN_HEIGHT_GLSL}
   uniform float uDensity;
   uniform float uTwinkle;
   uniform float uSparkleStrength;
+  uniform float uGlowSea;
   uniform float uEnvelopePow;
   uniform float uFaceTint;
   uniform float uFaceLift;
@@ -401,8 +402,18 @@ export const FACE_FRAGMENT = /* glsl */ `
       float atten = mix(1.0, uFarDim, smoothstep(uAttenNear, uAttenFar, oceanDist));
       // 【霧化區把白面沖淡】遠海融進天空後不該再有清楚的碎光。
       // oceanAerial 在 SEA_DIM_FRAGMENT 算好（排在本段之前）。
-      gl_FragColor.rgb += mix(litA, litB, pickB) * uSparkleStrength * atten
+      // 【光暈】只推閃到最亮的那幾片（閃爍包絡接近 1），淡的白點不變；全部推的話淡灰的白點
+      // 一起變成純白、白點整體變多。uGlowSea 是 glowGain 的編碼值倍率；這裡還是線性，開回
+      // 2.4 次方。光暈關著時倍率是 1，乘數恰好是 1.0
+      float sparkleLit = mix(litA, litB, pickB);
+      float sparkleGlow = 1.0 + (pow( uGlowSea, 2.4 ) - 1.0) * smoothstep(0.85, 1.0, sparkleLit);
+      gl_FragColor.rgb += sparkleLit * uSparkleStrength * atten * sparkleGlow
         * (1.0 - oceanAerial) * vec3(1.0, 0.98, 0.94);
+      // 【小光暈的記號】推亮的那幾片透明度降到 0：光暈只照小光暈那一組權重疊，不往外擴
+      // （見 bloom.ts 的 PREFILTER_FRAGMENT）。起點與推亮相同，推亮從 0 開始，記號切進來時
+      // 沒有超過門檻的部分可分，不會跳。光暈關著時倍率是 1，不做記號
+      float sparkleMark = uGlowSea > 1.0 ? step(0.85, sparkleLit) : 0.0;
+      gl_FragColor.a *= 1.0 - sparkleMark;
     }
 `
 

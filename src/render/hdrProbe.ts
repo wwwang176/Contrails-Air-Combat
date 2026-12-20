@@ -28,6 +28,8 @@ export interface HdrPeakStats {
   maxLuminance: number
   /** 單一通道的最大線性值 */
   maxChannel: number
+  /** 透明度低於 1 的像素數：光暈的記號（`bloom.ts`），只有海面碎光該有 */
+  marked: number
 }
 
 /**
@@ -38,8 +40,11 @@ export function hdrPeakStats(data: Uint16Array, thresholds: readonly number[]): 
   const over = thresholds.map(() => 0)
   let maxLuminance = 0
   let maxChannel = 0
+  let marked = 0
   const pixels = Math.floor(data.length / 4)
   for (let i = 0; i < pixels; i++) {
+    // 半精度在 1 底下的間距是 2^-11，這裡取比它大的餘量
+    if (halfToFloat(data[i * 4 + 3]!) < 0.999) marked++
     const r = srgbToLinear(halfToFloat(data[i * 4]!))
     const g = srgbToLinear(halfToFloat(data[i * 4 + 1]!))
     const b = srgbToLinear(halfToFloat(data[i * 4 + 2]!))
@@ -49,5 +54,5 @@ export function hdrPeakStats(data: Uint16Array, thresholds: readonly number[]): 
     if (m > maxChannel) maxChannel = m
     for (let k = 0; k < thresholds.length; k++) if (y > thresholds[k]!) over[k]!++
   }
-  return { pixels, over, maxLuminance, maxChannel }
+  return { pixels, over, maxLuminance, maxChannel, marked }
 }

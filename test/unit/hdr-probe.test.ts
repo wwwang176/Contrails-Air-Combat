@@ -40,4 +40,14 @@ describe('hdrPeakStats', () => {
     expect(s.over).toEqual([1, 0])
     expect(s.maxChannel).toBeCloseTo(((2 + 0.055) / 1.055) ** 2.4, 3)
   })
+
+  it('透明度低於 1 的像素算成有記號（光暈的小光暈那一份），1 與 1 以上不算', () => {
+    const data = new Uint16Array([
+      H[1]!, H[1]!, H[1]!, H[0]!,
+      H[1]!, H[1]!, H[1]!, H[0.5]!,
+      H[1]!, H[1]!, H[1]!, H[1]!,
+      H[1]!, H[1]!, H[1]!, H[2]!,
+    ])
+    expect(hdrPeakStats(data, [1]).marked).toBe(2)
+  })
 })
