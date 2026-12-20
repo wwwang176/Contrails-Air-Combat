@@ -15,7 +15,7 @@ import { createSteamEmission } from './render/steamEmission'
 import { createBlastPresentation, CRASH_BLAST_HEIGHT, KILL_BLAST_INHERIT } from './render/blastPresentation'
 import { createBattleScenery } from './render/battleScenery'
 import { createSceneWeather } from './render/sceneWeather'
-import { Color, Euler, Quaternion, Vector3 } from 'three'
+import { Color, Euler, Quaternion, Vector3, Vector4, type ShaderMaterial } from 'three'
 import { createGraphicsDiagnostics } from './app/graphicsDiagnostics'
 import { CLOUD_ATLAS_URL, cloudColorOf, cloudFieldSpecs, createClouds } from './render/clouds'
 import { skirmishCloudField } from './world/cloudField'
@@ -2524,6 +2524,25 @@ if (initialRecoveryFailure !== null) {
 ;(window as unknown as Record<string, unknown>)['__glow'] = (kind?: GlowKind, linear?: number) => {
   if (kind !== undefined && linear !== undefined) GLOW_GAIN[kind].value = linear ** (1 / 2.4)
   return Object.fromEntries(Object.entries(GLOW_GAIN).map(([k, u]) => [k, u.value]))
+}
+
+/**
+ * 天空上的太陽（**量測出口**）：本體亮度（線性）、角半徑（rad）、日暈 [內圈, 內圈次方, 外圈,
+ * 外圈次方]，只改此刻的天空、換時段時亮度蓋回色盤的值。回傳目前的值
+ */
+;(window as unknown as Record<string, unknown>)['__sun'] = (
+  next?: { disc?: number; radius?: number; aureole?: [number, number, number, number] },
+) => {
+  const u = (ctx.sky.material as ShaderMaterial).uniforms
+  if (next?.disc !== undefined) u['sunDisc']!.value = next.disc
+  if (next?.radius !== undefined) u['sunRadius']!.value = next.radius
+  if (next?.aureole !== undefined) (u['sunAureole']!.value as Vector4).fromArray(next.aureole)
+  return {
+    disc: u['sunDisc']!.value as number,
+    radius: u['sunRadius']!.value as number,
+    aureole: (u['sunAureole']!.value as Vector4).toArray(),
+    dir: (u['sunDir']!.value as Vector3).toArray(),
+  }
 }
 
 /** 槍焰在光暈開著時取最大值（**量測出口**）：給 false 改回加法，同一格比較。回傳目前的值 */

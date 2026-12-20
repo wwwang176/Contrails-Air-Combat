@@ -5,7 +5,7 @@ import {
   type DayPalette, type PaletteTarget,
 } from '../../src/render/timeOfDay'
 import {
-  applySkyPalette, createSky, skyColorAt, SKY_GRADIENT_POWER, SKY_HORIZON, SKY_ZENITH,
+  applySkyPalette, createSky, skyColorAt, SKY_GRADIENT_POWER, SKY_HORIZON, SKY_ZENITH, SUN_DISC,
 } from '../../src/render/sky'
 import { createOcean } from '../../src/render/ocean'
 import { SEA_COLOR, SEA_HORIZON_COLOR, SPARKLE_STRENGTH } from '../../src/render/oceanStyle'
@@ -44,6 +44,7 @@ describe('DAY_PALETTES', () => {
     expect(p.stars).toBe(0)
     expect(p.sparkle).toBe(1)
     expect(p.foliage).toBe(1)
+    expect(p.sunDisc).toBe(SUN_DISC)
   })
 
   /**
@@ -86,6 +87,7 @@ describe('DAY_PALETTES', () => {
       expect(p.sparkle).toBeGreaterThanOrEqual(0)
       expect(p.foliage).toBeGreaterThanOrEqual(0)
       expect(p.sunIntensity).toBeGreaterThan(0)
+      expect(p.sunDisc).toBeGreaterThanOrEqual(0)
       expect(p.fogDensity).toBeGreaterThan(0)
       expect(p.name.length).toBeGreaterThan(0)
       for (const hex of [p.skyHorizon, p.skyZenith, p.sunColor, p.hemiSky,
@@ -122,6 +124,27 @@ describe('applySkyPalette', () => {
     expect((u.zenith!.value as Color).getHex()).toBe(p.skyZenith)
     expect(u.power!.value).toBe(p.skyPower)
     expect(u.stars!.value).toBe(p.stars)
+  })
+
+  it('太陽（夜間是月亮）的方向、顏色、亮度跟著色盤；方向與方向光是同一個單位向量', () => {
+    const sky = createSky()
+    const u = (sky.material as ShaderMaterial).uniforms
+    for (const p of ALL) {
+      applySkyPalette(sky, p)
+      const dir = u.sunDir!.value as Vector3
+      const want = paletteSunDir(p, new Vector3())
+      expect(dir.x).toBeCloseTo(want.x, 12)
+      expect(dir.y).toBeCloseTo(want.y, 12)
+      expect(dir.z).toBeCloseTo(want.z, 12)
+      expect((u.sunColor!.value as Color).getHex()).toBe(p.sunColor)
+      expect(u.sunDisc!.value).toBe(p.sunDisc)
+    }
+  })
+
+  it('沒有直射陽光的雷雨看不到太陽；著色器在亮度 0 時整段不算', () => {
+    expect(DAY_PALETTES.storm.sunDisc).toBe(0)
+    const fs = (createSky().material as ShaderMaterial).fragmentShader
+    expect(fs).toContain('if (sunDisc > 0.0) {')
   })
 
   /**
