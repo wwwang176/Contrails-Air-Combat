@@ -6,8 +6,8 @@ import {
 import { en } from '../../src/i18n/en'
 import { zh } from '../../src/i18n/zh'
 
-const ALL_ON = { bloom: true, reflection: true, speedBlur: true }
-const ALL_OFF = { bloom: false, reflection: false, speedBlur: false }
+const ALL_ON = { bloom: true, reflection: true }
+const ALL_OFF = { bloom: false, reflection: false }
 
 describe('畫質預設', () => {
   it('五個預設由高到低，按鈕的字兩種語言都有', () => {
@@ -43,10 +43,10 @@ describe('畫質預設', () => {
     expect(presetOf({ ...g, pixelRatio: 1 }, 2, true)).toBe('balanced')
     expect(presetOf({ ...g, antialias: 'none' }, 2, true)).toBe('custom')
     expect(presetOf({ ...g, antialias: 'fxaa' }, 2, true)).toBe('custom')
-    expect(presetOf({ ...g, fx: { ...ALL_ON, speedBlur: false } }, 2, true)).toBe('custom')
+    expect(presetOf({ ...g, fx: { ...ALL_ON, reflection: false } }, 2, true)).toBe('custom')
   })
 
-  it('裝置畫不了畫面效果時，三個細項不影響認哪個預設', () => {
+  it('裝置畫不了畫面效果時，細項不影響認哪個預設', () => {
     const g = presetGraphics('sharp', 2, true)
     expect(presetOf({ ...g, fx: ALL_OFF }, 2, false)).toBe('sharp')
     expect(presetOf({ ...g, fx: ALL_OFF }, 2, true)).toBe('custom')
@@ -109,8 +109,8 @@ describe('畫面效果三個細項的存檔', () => {
     useStore()
     expect(readPostFx()).toEqual(DEFAULT_POST_FX)
     expect(DEFAULT_POST_FX).toEqual(ALL_ON)
-    savePostFx({ bloom: false, reflection: true, speedBlur: false })
-    expect(readPostFx()).toEqual({ bloom: false, reflection: true, speedBlur: false })
+    savePostFx({ bloom: false, reflection: true })
+    expect(readPostFx()).toEqual({ bloom: false, reflection: true })
     store.set('gfx.bloom', 'x')
     expect(readPostFx().bloom).toBe(DEFAULT_POST_FX.bloom)
   })

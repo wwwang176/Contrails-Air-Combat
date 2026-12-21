@@ -18,8 +18,8 @@
  *   放大 4 倍；解析度檔位「清晰」「極致」也才畫得出來（檔位夾在螢幕的 dpr）。
  * - **CPU 降速**（預設 1）：Chrome 內建的 CPU 降速，物理、AI、送繪圖指令一起變慢。
  *
- * 每個場景先套「基準」（設定的預設值：解析度平衡、抗鋸齒、光暈、反光、速度模糊、自動曝光
- * 全開），每個變體只改一項。一輪把基準與每個變體各量一個窗口，`REPS` 輪取中位：戰況漂移由
+ * 每個場景先套「基準」（設定的預設值：解析度平衡、抗鋸齒、光暈、反光、自動曝光全開），
+ * 每個變體只改一項。一輪把基準與每個變體各量一個窗口，`REPS` 輪取中位：戰況漂移由
  * 輪流抵銷。
  *
  * 【用上帝視角的活畫面】`__still` 定格時查詢不會回來。
@@ -134,14 +134,13 @@ const OVERVIEW: SceneDef[] = [
 ]
 
 /**
- * 追擊視角：飛機、船在畫面上是平常玩的大小（反光的成本只在模型的像素上）；速度模糊的門檻
- * 拉到 0，飛著就全強（最壞情況）。只比這三項
+ * 追擊視角：飛機、船在畫面上是平常玩的大小（反光的成本只在模型的像素上）。只比這幾項
  */
 const CHASE: SceneDef[] = [
   { title: '群島 · 追擊視角', terrain: 0 },
   { title: '戰場第三項 · 追擊視角', terrain: 2 },
 ]
-const CHASE_ONLY = ['速度模糊 關', '反光 關', '自動曝光 關']
+const CHASE_ONLY = ['反光 關', '自動曝光 關']
 const SCENES = process.argv[6] === 'chase' ? CHASE : OVERVIEW
 const REPEATS = process.argv[6] === 'chase' ? 6 : REPS
 
@@ -151,7 +150,7 @@ interface Variant { label: string; set: (p: Page) => Promise<unknown> }
 async function baseline(p: Page): Promise<void> {
   await hook(p, '__quality', BASE_Q)
   if (NOFX) return
-  await hook(p, '__hdr', { aa: 'msaa', samples: 4, bloom: true, speedBlur: true, autoExposure: true })
+  await hook(p, '__hdr', { aa: 'msaa', samples: 4, bloom: true, autoExposure: true })
   await hook(p, '__env', { on: true })
 }
 
@@ -164,7 +163,6 @@ function variants(): Variant[] {
     { label: '抗鋸齒 關', set: (p) => hook(p, '__hdr', { aa: 'none', samples: 0 }) },
     { label: '光暈 關', set: (p) => hook(p, '__hdr', { bloom: false }) },
     { label: '反光 關', set: (p) => hook(p, '__env', { on: false }) },
-    { label: '速度模糊 關', set: (p) => hook(p, '__hdr', { speedBlur: false }) },
     { label: '自動曝光 關', set: (p) => hook(p, '__hdr', { autoExposure: false }) },
   ]
   if (DSF >= 1.5 && BASE_Q !== 1.5) list.unshift({ label: '解析度 1.5', set: (p) => hook(p, '__quality', 1.5) })
@@ -198,7 +196,6 @@ async function open(context: BrowserContext, scene: SceneDef): Promise<Page> {
     await hook(page, '__godcam', ...scene.pose)
   } else {
     await page.keyboard.press('KeyI')
-    await hook(page, '__blur', { from: -1, full: 0 })
   }
   await page.waitForTimeout(3000)
   // 不截圖：截圖會把裝置尺寸的覆寫重設回 1 倍

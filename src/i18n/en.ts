@@ -254,7 +254,6 @@ export const en: Record<MessageKey, string> = {
   'settings.res': 'Resolution',
   'settings.bloom': 'Glow',
   'settings.reflection': 'Reflections',
-  'settings.speedBlur': 'Speed blur',
   'settings.volume': 'Volume',
   'settings.assist': 'Aim assist',
   'settings.mouse': 'Mouse / touch sensitivity',

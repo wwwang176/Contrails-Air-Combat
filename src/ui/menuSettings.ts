@@ -32,8 +32,8 @@ export interface MenuSettingsHooks {
   /** 設定裡按了確定、抗鋸齒有變而且不必重新載入。呼叫端負責套用與記住 */
   onAntialias(antialias: Antialias): void
   /**
-   * 設定裡按了確定、畫面效果的三個細項（光暈、反光、速度模糊）有變。呼叫端負責套用與記住；
-   * 三項都不必重新載入
+   * 設定裡按了確定、畫面效果的細項（光暈、反光）有變。呼叫端負責套用與記住；
+   * 都不必重新載入
    */
   onPostFx(fx: PostFx): void
   /** 設定裡按了確定、音量有變。null 是關閉。呼叫端負責套用與記住 */
@@ -64,14 +64,13 @@ interface SettingElements {
   readonly tab: HTMLElement
   readonly lang: HTMLElement
   readonly aimAssist: HTMLElement
-  /** 畫質預設：一次設定下面的解析度、抗鋸齒與畫面效果的三個細項 */
+  /** 畫質預設：一次設定下面的解析度、抗鋸齒與畫面效果的細項 */
   readonly preset: HTMLElement
   /** 解析度 */
   readonly quality: HTMLElement
   readonly antialias: HTMLElement
   readonly bloom: HTMLElement
   readonly reflection: HTMLElement
-  readonly speedBlur: HTMLElement
   readonly volume: HTMLElement
   /** 滑鼠靈敏度的拉桿（`<input type="range">`），範圍與步距寫在 index.html */
   readonly mouse: Pick<HTMLInputElement, 'value' | 'addEventListener'>
@@ -99,7 +98,7 @@ export function createMenuSettings(
   let appliedLang: Lang = 'zh'
   let appliedQuality = DEFAULT_QUALITY
   let appliedAa = DEFAULT_ANTIALIAS
-  /** 這一次有畫面效果（裝置畫得了半浮點畫面）；沒有的話三個細項按不下去 */
+  /** 這一次有畫面效果（裝置畫得了半浮點畫面）；沒有的話細項按不下去 */
   let effectsAvailable = true
   let appliedFx: PostFx = { ...DEFAULT_POST_FX }
   let appliedVolume: number | null = DEFAULT_VOLUME_DB
@@ -181,8 +180,8 @@ export function createMenuSettings(
         labelKey: lv.labelKey, value: lv.value, sil: '', disabled: lv.value === 'fxaa' && !effectsAvailable,
       })),
       draftAa, (v) => { draftAa = v; drawSettingRows() })
-    // 【裝置畫不了畫面效果時按不下去】三項都畫在半浮點畫面上，沒有它就沒有作用
-    for (const k of ['bloom', 'reflection', 'speedBlur'] as const) {
+    // 【裝置畫不了畫面效果時按不下去】都畫在半浮點畫面上，沒有它就沒有作用
+    for (const k of ['bloom', 'reflection'] as const) {
       optRow(el[k],
         POST_FX_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '', disabled: !effectsAvailable })),
         draftFx[k], (v) => { draftFx = { ...draftFx, [k]: v }; drawSettingRows() })
@@ -243,7 +242,6 @@ export function createMenuSettings(
 
   function fxChanged(): boolean {
     return draftFx.bloom !== appliedFx.bloom || draftFx.reflection !== appliedFx.reflection
-      || draftFx.speedBlur !== appliedFx.speedBlur
   }
 
   /**

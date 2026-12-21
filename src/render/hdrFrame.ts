@@ -1,10 +1,9 @@
 import {
   HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderChunk,
-  ShaderMaterial, Vector2, Vector4, WebGLRenderTarget,
+  ShaderMaterial, Vector2, WebGLRenderTarget,
   type Camera, type Object3D, type WebGLRenderer,
 } from 'three'
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
-import { BLUR_TAPS, SPEED_BLUR_GLSL } from './speedBlur'
 import { KNEE_DEFAULT, KNEE_GLSL } from './toneCurve'
 import { BLOOM_TIGHT_WEIGHTS, BLOOM_WEIGHTS, createBloom, type BloomParams } from './bloom'
 import { createAutoExposure, type AutoExposure } from './autoExposure'
@@ -61,8 +60,6 @@ export interface HdrOptions {
   bloomWeights: readonly number[]
   /** 有記號的像素（海面碎光）用的各級權重：只放前幾級，光暈不往外擴（`bloom.ts`） */
   bloomTightWeights: readonly number[]
-  /** 速度模糊（`speedBlur.ts`）。開著時每幀由 `setBlur` 給這一幀的強度 */
-  speedBlur: boolean
   /** 自動曝光（`autoExposure.ts`）：看亮處整體暗一點、轉回暗處慢慢亮回來。乘在 `exposure` 上 */
   autoExposure: boolean
 }
@@ -79,11 +76,6 @@ export interface HdrFrame {
   /** 跟著畫布的繪圖緩衝尺寸（像素） */
   setSize(width: number, height: number): void
   setOptions(next: Partial<HdrOptions>): void
-  /**
-   * 這一幀的速度模糊：前進點（畫面 0～1，y 朝上）、強度、不糊的橢圓（中心 xy、半徑 zw；
-   * 半徑 0 是沒有）。`speedBlur` 關著時不生效。不配置記憶體
-   */
-  setBlur(center: Vector2, amount: number, mask: Vector4): void
   /** 輸出趟的場景與相機：暖機時編譯用 */
   readonly outputScene: Scene
   readonly outputCamera: Camera
@@ -155,27 +147,9 @@ varying vec2 vUv;
 ${ShaderChunk.tonemapping_pars_fragment}
 ${KNEE_GLSL}
 ${fxaa ? fxaaFunctions(FXAAShader.fragmentShader) : ''}
-${SPEED_BLUR_GLSL}
 void main() {
-  vec3 c;
-  int taps = 1;
-  #if HDR_BLUR
-    vec2 smear = speedBlurSmear( vUv );
-    taps = speedBlurTaps( smear, resolution );
-    if ( taps > 1 ) {
-      c = vec3( 0.0 );
-      for ( int i = 0; i < ${BLUR_TAPS}; i++ ) {
-        if ( i >= taps ) break;
-        vec2 at = vUv - smear * ( float( i ) / float( taps - 1 ) - 0.5 );
-        c += sRGBTransferEOTF( vec4( texture2D( tDiffuse, at ).rgb, 1.0 ) ).rgb;
-      }
-      c /= float( taps );
-    }
-  #endif
-  if ( taps <= 1 ) {
-    vec4 encoded = ${fxaa ? 'ApplyFXAA( tDiffuse, resolution, vUv )' : 'texture2D( tDiffuse, vUv )'};
-    c = sRGBTransferEOTF( vec4( encoded.rgb, 1.0 ) ).rgb;
-  }
+  vec4 encoded = ${fxaa ? 'ApplyFXAA( tDiffuse, resolution, vUv )' : 'texture2D( tDiffuse, vUv )'};
+  vec3 c = sRGBTransferEOTF( vec4( encoded.rgb, 1.0 ) ).rgb;
   #if HDR_BLOOM
     c += uBloomStrength * texture2D( tBloom, vUv ).rgb;
   #endif
@@ -202,8 +176,7 @@ void main() {
 export const HDR_DEFAULTS: Readonly<HdrOptions> = {
   curve: 'knee', knee: KNEE_DEFAULT, exposure: 1, aa: 'msaa', samples: 4,
   bloom: true, bloomThreshold: 2, bloomKnee: 0.5, bloomCap: 16, bloomStrength: 1,
-  bloomWeights: BLOOM_WEIGHTS, bloomTightWeights: BLOOM_TIGHT_WEIGHTS, speedBlur: true,
-  autoExposure: true,
+  bloomWeights: BLOOM_WEIGHTS, bloomTightWeights: BLOOM_TIGHT_WEIGHTS, autoExposure: true,
 }
 
 /**
@@ -258,9 +231,6 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       tAdapt: { value: exposure.texture },
       // `tonemapping_pars_fragment` 的曲線函式自己乘它；曝光已經由 uExposure 乘過
       toneMappingExposure: { value: 1 },
-      uBlurCenter: { value: new Vector2(0.5, 0.5) },
-      uBlurAmount: { value: 0 },
-      uBlurMask: { value: new Vector4() },
     },
     vertexShader: OUTPUT_VERTEX,
     fragmentShader: hdrOutputFragment(false),
@@ -313,7 +283,6 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
     material.defines = {
       HDR_CURVE: HDR_CURVES.find((c) => c.name === options.curve)!.id,
       HDR_BLOOM: options.bloom ? 1 : 0,
-      HDR_BLUR: options.speedBlur ? 1 : 0,
       HDR_AUTO_EXPOSURE: options.autoExposure ? 1 : 0,
     }
     // 設定一改就直接取實測值：關著那段時間的舊值不算，光暈開關也會改變測到的亮度
@@ -375,12 +344,6 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       Object.assign(options, next)
       applySamples()
       applyShader()
-    },
-    setBlur(center, amount, mask) {
-      const u = material.uniforms
-      ;(u['uBlurCenter']!.value as Vector2).copy(center)
-      u['uBlurAmount']!.value = amount
-      ;(u['uBlurMask']!.value as Vector4).copy(mask)
     },
     bloomMaterials: bloom.materials,
     exposure,

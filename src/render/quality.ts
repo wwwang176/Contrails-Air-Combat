@@ -175,27 +175,25 @@ export function effectsRequested(search: string): boolean {
   return new URLSearchParams(search).get('effects') !== '0'
 }
 
-/** 開與關兩個選項（光暈、反光、速度模糊各一列） */
+/** 開與關兩個選項（光暈、反光各一列） */
 export const POST_FX_LEVELS: readonly { labelKey: MessageKey; value: boolean }[] = [
   { labelKey: 'common.on', value: true },
   { labelKey: 'common.off', value: false },
 ]
 
 /**
- * 畫面效果的三個細項：光暈（`bloom.ts`）、環境反光（`environment.ts`）、速度模糊
- * （`speedBlur.ts`）。預設全開，電腦跑不動的玩家自己關。三項都能在遊戲中直接切換，
- * 不必重新載入；裝置畫不了畫面效果時都沒有作用
+ * 畫面效果的細項：光暈（`bloom.ts`）、環境反光（`environment.ts`）。預設全開，電腦跑不動
+ * 的玩家自己關。都能在遊戲中直接切換，不必重新載入；裝置畫不了畫面效果時都沒有作用
  */
 export interface PostFx {
   bloom: boolean
   reflection: boolean
-  speedBlur: boolean
 }
 
-export const DEFAULT_POST_FX: Readonly<PostFx> = { bloom: true, reflection: true, speedBlur: true }
+export const DEFAULT_POST_FX: Readonly<PostFx> = { bloom: true, reflection: true }
 
 const POST_FX_KEYS: Readonly<Record<keyof PostFx, string>> = {
-  bloom: 'gfx.bloom', reflection: 'gfx.reflection', speedBlur: 'gfx.speedBlur',
+  bloom: 'gfx.bloom', reflection: 'gfx.reflection',
 }
 
 export function readPostFx(): PostFx {
@@ -253,12 +251,12 @@ function effectiveRatio(pixelRatio: number, devicePixelRatio: number): number {
   return QUALITY_LEVELS[QUALITY_LEVELS.length - 1]!.pixelRatio
 }
 
-/** 兩組設定在這台螢幕上畫出來一樣嗎。畫不了畫面效果（`fxMatters` false）時不比三個細項 */
+/** 兩組設定在這台螢幕上畫出來一樣嗎。畫不了畫面效果（`fxMatters` false）時不比細項 */
 function sameGraphics(a: Graphics, b: Graphics, devicePixelRatio: number, fxMatters: boolean): boolean {
   if (effectiveRatio(a.pixelRatio, devicePixelRatio) !== effectiveRatio(b.pixelRatio, devicePixelRatio)) return false
   if (effectiveAntialias(a.antialias, fxMatters) !== effectiveAntialias(b.antialias, fxMatters)) return false
   if (!fxMatters) return true
-  return a.fx.bloom === b.fx.bloom && a.fx.reflection === b.fx.reflection && a.fx.speedBlur === b.fx.speedBlur
+  return a.fx.bloom === b.fx.bloom && a.fx.reflection === b.fx.reflection
 }
 
 /**

@@ -27,7 +27,6 @@ import { FixedStepAccumulator, MAX_FRAME_SECONDS, clampFrameSeconds } from './co
 import { createPerfOverlay } from './core/perf'
 import { createRangeProbe } from './hud/rangeProbe'
 import { createScene } from './render/scene'
-import { SPEED_BLUR, createSpeedBlur } from './render/speedBlur'
 import type { HdrOptions } from './render/hdrFrame'
 import type { AutoExposureParams } from './render/autoExposure'
 import { hdrPeakStats } from './render/hdrProbe'
@@ -229,7 +228,6 @@ import { createBattleAudioController } from './app/battleAudioController'
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement
 const ctx = createScene(canvas, 'noon', { effects: effectsRequested(location.search) })
-const speedBlur = createSpeedBlur(ctx.hdr)
 const perf = createPerfOverlay(ctx.renderer)
 const rangeProbe = createRangeProbe()
 /**
@@ -1855,13 +1853,6 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
   )
 
   cameraSmoke.update(ctx.scene, ctx.camera, frameSeconds, worldSeconds)
-  // 【只在鏡頭跟著活著的玩家、戰鬥還在打時糊】陣亡後速度與位置停在墜毀那一刻，
-  // 定住的鏡頭會被糊上一層假的拖影；導覽與上帝視角的滑回中鏡頭在任意位置；
-  // 結算慢動作時世界只走 5%，全速的拖影對不上畫面
-  speedBlur.update(
-    frameSeconds, ctx.camera, renderPos, aircraft.state.velocity, agl, aircraft.spec.wing.span / 2,
-    player.alive && battle.outcome === 'fighting' && !input.godView && !missionIntro.busy && !godBlend.active,
-  )
   ctx.draw(ctx.scene, ctx.camera)
   cameraSmoke.render(ctx.renderer)
 
@@ -2271,11 +2262,11 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
     ctx.hdr?.setOptions({ aa: antialias })
     menu.renderAntialias(shownAntialias(antialias))
   },
-  // 【沒有畫面效果時只存不套】這一次沒有半浮點畫面，三項都沒有東西可套
+  // 【沒有畫面效果時只存不套】這一次沒有半浮點畫面，細項都沒有東西可套
   onPostFx(fx) {
     savePostFx(fx)
     if (ctx.hdr !== null) {
-      ctx.hdr.setOptions({ bloom: fx.bloom, speedBlur: fx.speedBlur })
+      ctx.hdr.setOptions({ bloom: fx.bloom })
       syncGlowGains(fx.bloom)
       enableReflection(fx.reflection)
     }
@@ -2325,7 +2316,7 @@ function shownAntialias(saved: Antialias): Antialias {
 }
 // 抗鋸齒在 `createScene` 就讀過並套用了，這裡只是把按鈕標成實際的值
 menu.renderAntialias(shownAntialias(readAntialias()))
-// 裝置畫不了畫面效果時三個細項按不下去
+// 裝置畫不了畫面效果時細項按不下去
 menu.renderEffectsAvailable(ctx.hdr !== null)
 menu.renderPostFx(readPostFx())
 menu.renderVolume(readVolume())
@@ -2351,7 +2342,6 @@ function frame(now: number) {
   // 【螺旋槳殘影每一幀都轉】選單短片、機庫也有。戰鬥中照遊戲的流速（暫停不動、結算慢動作一起慢）。
   // 【載入中當成戰鬥外】第一場載入時畫面已經是 battle，但 `battle` 還沒建
   const inBattle = screen === 'battle' && !loadingBattle
-  if (!inBattle) speedBlur.clear()
   const propBlurSeconds = !inBattle ? frameSeconds : paused ? 0 : frameSeconds * timeScale(battle.outcome, sinceBattleEnd)
   advancePropBlur(propBlurSeconds)
   touch.sync(
@@ -2528,8 +2518,6 @@ if (initialRecoveryFailure !== null) {
   // 【一定要排乾】少了它，定格拍到的是還在補格的植被 —— 而且每次拍到的
   // 進度都不一樣，`pixel-identical` 會變成隨機紅
   terrain.settle?.()
-  // 速度模糊的中心是上一個鏡頭投影的：換了鏡頭還留著的話，定格畫面會帶一層不定的拖影
-  speedBlur.clear()
   // 自動曝光從這一個畫面重來、停住：倍率剛好是 1，跟前面拍過哪些姿勢、等了多久無關
   ctx.hdr?.exposure.snap()
   ctx.hdr?.exposure.hold(true)
@@ -2693,15 +2681,6 @@ if (initialRecoveryFailure !== null) {
     sites: world.groundTargets.filter((t) => t.unit.id === 'searchlight')
       .map((t) => ({ x: t.position.x, y: t.position.y, z: t.position.z, alive: t.alive })),
   }
-}
-
-/**
- * 速度模糊（**量測出口**）：給參數就改 `SPEED_BLUR`，下一幀生效。回傳目前的值。
- * 畫面效果關著時沒有模糊
- */
-;(window as unknown as Record<string, unknown>)['__blur'] = (next?: Partial<typeof SPEED_BLUR>) => {
-  if (next !== undefined) Object.assign(SPEED_BLUR, next)
-  return { ...SPEED_BLUR }
 }
 
 /**

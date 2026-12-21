@@ -38,7 +38,7 @@ function fixture(devicePixelRatio = 1) {
   const rows = {
     tab: new Element(), lang: new Element(), aimAssist: new Element(), preset: new Element(), quality: new Element(),
     antialias: new Element(), volume: new Element(),
-    bloom: new Element(), reflection: new Element(), speedBlur: new Element(),
+    bloom: new Element(), reflection: new Element(),
     mouse: new Range(), mouseValue: { textContent: '' },
     control: new Element(), recenter: new Element(),
   }
@@ -175,7 +175,7 @@ describe('設定頁的畫質預設', () => {
     f.view.applySettings()
     expect(f.reload.hidden).toBe(true)
     expect(f.events).toEqual([
-      ['quality', 0.5], ['aa', 'fxaa'], ['postFx', { bloom: false, reflection: true, speedBlur: true }],
+      ['quality', 0.5], ['aa', 'fxaa'], ['postFx', { bloom: false, reflection: true }],
     ])
   })
 
@@ -211,28 +211,28 @@ describe('設定頁的畫質預設', () => {
     expect(f.rows.preset.children[CUSTOM]!.disabled).toBe(true)
     f.rows.quality.children[1]!.click()
     expect(on(f.rows.preset)).toBe(1)
-    f.rows.speedBlur.children[1]!.click()
+    f.rows.reflection.children[1]!.click()
     expect(on(f.rows.preset)).toBe(CUSTOM)
     expect(f.rows.preset.children[CUSTOM]!.disabled).toBe(false)
     f.rows.preset.children[CUSTOM]!.click()
     expect(on(f.rows.quality)).toBe(1)
-    expect(on(f.rows.speedBlur)).toBe(1)
+    expect(on(f.rows.reflection)).toBe(1)
   })
 
-  it('裝置畫不了畫面效果時，三個細項按不下去', () => {
+  it('裝置畫不了畫面效果時，細項按不下去', () => {
     const f = fixture(2)
     f.view.openSettings()
     expect(f.rows.bloom.children.every(e => !e.disabled)).toBe(true)
     f.view.renderEffectsAvailable(false)
-    for (const row of [f.rows.bloom, f.rows.reflection, f.rows.speedBlur]) {
+    for (const row of [f.rows.bloom, f.rows.reflection]) {
       expect(row.children.every(e => e.disabled)).toBe(true)
     }
   })
 
-  it('裝置畫不了畫面效果時，選預設與恢復預設都不動三個細項的存檔', () => {
+  it('裝置畫不了畫面效果時，選預設與恢復預設都不動細項的存檔', () => {
     const f = fixture(2)
     f.view.renderEffectsAvailable(false)
-    f.view.renderPostFx({ bloom: false, reflection: false, speedBlur: false })
+    f.view.renderPostFx({ bloom: false, reflection: false })
     f.view.openSettings()
     f.rows.preset.children[ULTRA]!.click()
     f.view.resetSettings()
@@ -242,17 +242,17 @@ describe('設定頁的畫質預設', () => {
     expect(f.events.map(e => e[0])).not.toContain('postFx')
   })
 
-  it('只改三個細項：按確定直接送、不問重新載入；取消再打開回到已套用的值', () => {
+  it('只改細項：按確定直接送、不問重新載入；取消再打開回到已套用的值', () => {
     const f = fixture(2)
     f.view.openSettings()
-    f.rows.speedBlur.children[1]!.click()
+    f.rows.reflection.children[1]!.click()
     f.settings.hidden = true
     f.view.openSettings()
-    expect(on(f.rows.speedBlur)).toBe(0)
-    f.rows.speedBlur.children[1]!.click()
+    expect(on(f.rows.reflection)).toBe(0)
+    f.rows.reflection.children[1]!.click()
     f.view.applySettings()
     expect(f.reload.hidden).toBe(true)
-    expect(f.events).toEqual([['postFx', { bloom: true, reflection: true, speedBlur: false }]])
+    expect(f.events).toEqual([['postFx', { bloom: true, reflection: false }]])
   })
 
   it('有畫面效果時細項與抗鋸齒一起改：三種抗鋸齒都直接送、不問重新載入', () => {
@@ -271,14 +271,13 @@ describe('設定頁的畫質預設', () => {
     expect(f.events.map(e => e[0])).toEqual(['aa', 'postFx'])
   })
 
-  it('恢復預設：三個細項回到全開', () => {
+  it('恢復預設：細項回到全開', () => {
     const f = fixture(2)
-    f.view.renderPostFx({ bloom: false, reflection: false, speedBlur: false })
+    f.view.renderPostFx({ bloom: false, reflection: false })
     f.view.openSettings()
     f.view.resetSettings()
     expect(on(f.rows.bloom)).toBe(0)
     expect(on(f.rows.reflection)).toBe(0)
-    expect(on(f.rows.speedBlur)).toBe(0)
   })
 })
 

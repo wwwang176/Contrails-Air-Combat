@@ -256,7 +256,6 @@ export const zh = {
   'settings.res': '解析度',
   'settings.bloom': '光暈',
   'settings.reflection': '反光',
-  'settings.speedBlur': '速度模糊',
   'settings.volume': '音量',
   'settings.assist': '瞄準輔助',
   'settings.mouse': '滑鼠／觸控靈敏度',
