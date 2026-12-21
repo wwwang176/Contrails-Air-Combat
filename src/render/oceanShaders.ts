@@ -133,6 +133,16 @@ ${OCEAN_HEIGHT_GLSL}
   uniform float uAerialLo;
   uniform float uAerialStrength;
   uniform vec3 uHorizonColor;
+  uniform sampler2D uTerrainH;
+  uniform float uFoamMode;
+  uniform float uFoamAngle;
+  uniform float uFoamTwinkle;
+  uniform float uFoamClump;
+  uniform float uFoamFill;
+  uniform float uGlintTilt;
+  uniform float uGlintFill;
+  uniform float uFoamDepth;
+  uniform float uFoamGrain;
   varying vec3 vOceanWorld;
 
   /**
@@ -163,6 +173,41 @@ ${OCEAN_HEIGHT_GLSL}
     q += dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
   }
+
+  // 固定世界座標與格距決定每個小三角的身分。鏡頭只影響反射角與層間權重。
+  float oceanGlint(vec2 xz, float cell, vec3 normalW, vec3 halfW, float density, float gain) {
+    vec2 q = xz / cell;
+    vec2 f = fract(q);
+    vec2 id = floor(q) + 0.5 * step(1.0, f.x + f.y);
+    float seed = oceanHash(id + vec2(41.7, 13.1));
+    float phase = oceanHash(id + vec2(23.9, 61.3));
+    float rate = 0.6 + 0.8 * oceanHash(id + vec2(7.9, 37.1));
+    float cycle = phase + uTime * uFoamTwinkle * rate;
+
+    // 微面連續擺動。只在亮度包絡回到零時換下一次閃光的機率樣本。
+    vec2 tilt = sin(vec2(2.7, 3.8) * cycle + vec2(seed, phase) * 6.2831853);
+    vec3 n = normalize(normalW + vec3(tilt.x, 0.0, tilt.y) * uGlintTilt);
+    float delta = 1.0 - clamp(dot(n, halfW), 0.0, 1.0);
+    float alignment = mix(exp(-delta / (uSigmaBase * uSigmaBase)),
+      exp(-delta / (uSigmaTail * uSigmaTail)), uTailWeight);
+    float p = min(alignment * density * (1.0 + gain * smoothstep(0.01, 0.45, alignment)), uPMax);
+    float k = floor(cycle);
+    float roll = oceanHash(vec2(seed * 512.0 + k, seed * 731.0 - k * 1.3));
+    // 視線掃過反射角時柔化亮滅門檻，避免單幀跳到全亮。
+    float width = max(0.00001, 0.3 * p);
+    float visible = p > 0.0 ? smoothstep(roll - width, roll + width, p) : 0.0;
+    float strength = mix(0.52, 1.0, smoothstep(0.0, 0.38, alignment));
+    return visible * strength * pow(max(sin(fract(cycle) * 3.14159265), 1e-6), uEnvelopePow);
+  }
+
+  float foamNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(oceanHash(i), oceanHash(i + vec2(1, 0)), f.x),
+               mix(oceanHash(i + vec2(0, 1)), oceanHash(i + vec2(1, 1)), f.x), f.y);
+  }
+
 `
 
 /**
@@ -277,7 +322,7 @@ export const FACE_FRAGMENT = /* glsl */ `
     //
     // 它只看這個像素的面法線，所以兩套面共用
     float align = 0.0;
-    if (fade > 0.0) {
+    if (fade > 0.0 && uFoamMode <= 0.5) {
       float cosNH = clamp(dot(oceanNormal, oceanH), 0.0, 1.0);
       float narrow = exp(-(1.0 - cosNH) / (uSigmaBase * uSigmaBase));
       float tail = exp(-(1.0 - cosNH) / (uSigmaTail * uSigmaTail));
@@ -290,6 +335,7 @@ export const FACE_FRAGMENT = /* glsl */ `
     float litA = 0.0;
     float litB = 0.0;
     float pickB = 0.0;
+    float glintHeight = 0.0;
     for (int facePass = 0; facePass < 2; facePass++) {
       if (facePass == 1 && faceBand <= 0.0) break;
       float faceLevel = faceLevel0 + float(facePass);
@@ -328,7 +374,7 @@ export const FACE_FRAGMENT = /* glsl */ `
       // 整條帶可能落在相鄰兩個重心之間，遠處的海岸會**完全沒有浪花**。取 mip
       // 讓這個面拿到的是「我涵蓋的範圍裡有多少比例是浪花帶」。
       float shoreLod = max(0.0, log2(faceCell / uShoreCell));
-      float shore = textureLod(
+      float shore = uFoamMode > 0.5 ? 0.0 : textureLod(
         uShoreMap, faceCen / uShoreExtent + 0.5, shoreLod).r;
 
       // ── 逐面底色 ────────────────────────────────────────────
@@ -340,20 +386,21 @@ export const FACE_FRAGMENT = /* glsl */ `
         + clamp(faceH / uCrestRef, -1.0, 1.0) * uFaceLift;
 
       // ── 碎光：一個面亮或不亮 ──────────────────────────────
+      float crest = clamp(faceH / uCrestRef, -1.0, 1.0);
       float faceLit = 0.0;
-      if (fade > 0.0) {
+      if (fade > 0.0 && uFoamMode <= 0.5) {
 
         // 【浪峰偏置】鏡面條件只看坡度，沒有偏置時白點落在浪的**側面**，
         // 峰與谷機會相同。真實海面的短波被長浪調變 —— 峰上密、谷裡稀。見
         // SPARKLE_CREST_BIAS。高度均值為 0 而偏置是奇函數，所以白點總數不變。
         // max 擋住 uCrestBias > 1 時浪谷變成負機率。
-        float crest = clamp(faceH / uCrestRef, -1.0, 1.0);
         float p = max(align * uDensity * fade * (1.0 + uCrestBias * crest), 0.0);
 
         // 【浪花是**加上去的一項**，不是把上面那一式改寫】所以 shore = 0 時
         // 純海面那條路是逐位元的恆等式。
         // 同樣吃 crest：浪在峰上碎。
-        p += max(shore * uShoreDensity * fade * (1.0 + uCrestBias * crest), 0.0);
+        float pShore = max(shore * uShoreDensity * fade * (1.0 + uCrestBias * crest), 0.0);
+        p += pShore;
         p = min(p, uPMax);   // 見 SPARKLE_P_MAX
 
         // 【閃爍】每個面自己一段相位與速率，所以整片不會同步呼吸。
@@ -385,9 +432,11 @@ export const FACE_FRAGMENT = /* glsl */ `
       if (facePass == 0) {
         tintA = tint;
         litA = faceLit;
+        glintHeight = faceH;
       } else {
         tintB = tint;
         litB = faceLit;
+        glintHeight = mix(glintHeight, faceH, faceBand);
         // 【白點以外一層的大面擲骰】整塊大面一起換過去，形狀才不會被切碎。
         // faceBand 到 1 時恆為真 —— 走到外一層時與它完全相同
         pickB = oceanHash(faceCel + faceTri * 0.5 + vec2(9.7, 4.3)) < faceBand ? 1.0 : 0.0;
@@ -406,6 +455,82 @@ export const FACE_FRAGMENT = /* glsl */ `
       // 一起變成純白、白點整體變多。uGlowSea 是 glowGain 的編碼值倍率；這裡還是線性，開回
       // 2.4 次方。光暈關著時倍率是 1，乘數恰好是 1.0
       float sparkleLit = mix(litA, litB, pickB);
+
+      if (uFoamMode > 0.5) {
+        // 格距從 0.125 m 到 64 m，每次只取相鄰兩層。跨越整數級時，
+        // 舊的大格就是新的小格，亮點位置、相位和權重都連續。
+        float level = clamp(log2(max(oceanDist * uFoamAngle, 0.125)), -3.0, 6.0);
+        float cell = exp2(floor(level));
+        float blend = smoothstep(0.0, 1.0, fract(level));
+        float bias = clamp(glintHeight / uCrestRef, -1.0, 1.0);
+        float density = uDensity * fade * uGlintFill * max(1.0 + uCrestBias * bias, 0.0);
+        float gain = 0.82 * smoothstep(0.55, 2.65, glintHeight);
+        float fine = oceanGlint(vOceanWorld.xz, cell, oceanNormal, oceanH, density, gain);
+        float coarse = blend > 0.0
+          ? oceanGlint(vOceanWorld.xz, 2.0 * cell, oceanNormal, oceanH, density, gain) : fine;
+        sparkleLit = mix(fine, coarse, blend);
+      }
+
+      // 白沫只混合漫射色，不參與下方的碎光與光暈記號。
+      if (uFoamMode > 0.5 && oceanDist < 8500.0) {
+        vec2 xz = vOceanWorld.xz;
+        vec2 coastUV = xz / uShoreExtent + 0.5;
+        float ground = textureLod(uTerrainH, coastUV, 0.0).r;
+        float depth = vOceanWorld.y - ground;
+        float reach = max(uFoamDepth, 0.01);
+        // 群島海床到 -8 m 就變平。外側用離岸圖延伸浪帶，避免浪谷在外海誤觸。
+        float coast = uFoamMode > 1.5 ? textureLod(uShoreMap, coastUV, 0.0).r : 0.0;
+        float shallow = smoothstep(0.25, 0.72, coast);
+        float visibility = fade * (1.0 - oceanAerial) * (1.0 - smoothstep(3500.0, 8500.0, oceanDist));
+        // 保留現有海面明暗與時段色。淺灘多透出藍綠色，掠射角仍以天空反射為主。
+        float shelf = smoothstep(0.04, 0.95, coast);
+        float shoal = 1.0 - smoothstep(0.0, 8.0, max(-ground, depth * 0.6));
+        float tintWeight = shelf * (0.46 + 0.54 * shoal)
+          * smoothstep(0.0, 0.48, oceanV.y) * visibility;
+        gl_FragColor.rgb += gl_FragColor.b * vec3(0.01, 1.35, 0.72) * tintWeight;
+        float crestMask = smoothstep(1.05, 2.95, vOceanWorld.y);
+        if (shallow + crestMask > 0.0) {
+          vec2 drift = xz - uTime * vec2(1.3, 0.45);
+          float patches = foamNoise(drift / max(uFoamClump, 0.1));
+          float detail = foamNoise(drift * 0.51 + patches);
+          // 固定世界尺寸的小三角，遠處逐漸取平均，避免飛行時顆粒跳級。
+          vec2 grid = drift / max(0.45 * uFoamGrain, 0.05);
+          vec2 f = fract(grid);
+          float grain = oceanHash(floor(grid) + 0.5 * step(1.0, f.x + f.y));
+          grain = mix(grain, 0.5, smoothstep(130.0, 650.0, oceanDist));
+          float flecks = 0.45 * patches + 0.35 * detail + 0.2 * grain;
+
+          // 沿主浪方向拉出斷續的細浪頭，實際水面高度決定何時消散。
+          float caps = 0.0;
+          if (crestMask > 0.0) {
+            vec2 along = vec2(xz.x + 0.32 * xz.y - 5.0 * uTime, xz.y);
+            float ridge = foamNoise(along / vec2(2.6, 12.0) + 1.15 * patches);
+            caps = crestMask * smoothstep(0.65, 0.88, 0.59 * ridge + 0.41 * flecks)
+              * (1.0 - 0.78 * smoothstep(400.0, 2800.0, oceanDist));
+          }
+
+          float surf = 0.0;
+          if (shallow > 0.0 && depth > 0.0) {
+            // 相位沿海床等深線向淺處走，正相位是浪頭過後的拖尾。
+            float bend = foamNoise(xz / 36.0);
+            float phase = -ground / reach * 0.36 + (1.0 - coast) * 2.9 + uTime * 0.21
+              + 0.62 * bend + 0.21 * flecks;
+            float age = fract(phase + 0.25) - 0.25;
+            // 遠看時把浪頭展寬、壓低對比，避免細線在像素間斷續跳動。
+            float farSurf = smoothstep(500.0, 2400.0, oceanDist);
+            float front = smoothstep(-0.065 - 0.15 * farSurf, 0.0, age)
+              * (1.0 - smoothstep(0.0, 0.24 + 0.2 * farSurf, age));
+            float breakup = foamNoise(xz / 26.0 + vec2(0.0, uTime * 0.08));
+            front *= smoothstep(0.18, 0.56, breakup) * (1.0 - 0.52 * farSurf);
+            float wash = 1.0 - smoothstep(0.0, 0.4 + flecks, depth / reach);
+            float broken = smoothstep(0.28, 0.68, flecks);
+            surf = shallow * max(wash * (0.45 + 0.55 * broken), front * mix(broken, 0.62, farSurf));
+          }
+          float foam = clamp(max(caps, surf) * uFoamFill, 0.0, 1.0);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.79, 0.89, 0.91),
+            0.83 * foam * visibility);
+        }
+      }
       float sparkleGlow = 1.0 + (pow( uGlowSea, 2.4 ) - 1.0) * smoothstep(0.85, 1.0, sparkleLit);
       gl_FragColor.rgb += sparkleLit * uSparkleStrength * atten * sparkleGlow
         * (1.0 - oceanAerial) * vec3(1.0, 0.98, 0.94);

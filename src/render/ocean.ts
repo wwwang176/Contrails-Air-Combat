@@ -2,6 +2,7 @@ import { Group, Mesh, PlaneGeometry, type Camera, type Color, type Vector2, type
 import { CULL, frustumPlanesOf, shareGeometry, visibleRuns } from './cullRuns'
 import type { DayPalette } from './timeOfDay'
 import type { ShoreFieldData } from '../world/archipelago'
+import type { HeightFieldData } from '../world/heightfield'
 import { gerstnerHeight } from '../core/oceanWaves'
 import {
   OCEAN_BASE_CELL, OCEAN_RING_SEGMENTS, OCEAN_LEVELS, OCEAN_BLOCK_GRID, BLOCK_BI, BLOCK_BJ,
@@ -93,7 +94,7 @@ export interface Ocean {
  * @param shore 離岸的膨脹圖，浪花吃它。**`null` = 這一場沒有陸地**
  *   （`'sea'`）—— 掛一張 1×1 的零貼圖，取樣恆為 0。
  */
-export function createOcean(shore: ShoreFieldData | null): Ocean {
+export function createOcean(shore: ShoreFieldData | null, ground: HeightFieldData | null = null): Ocean {
   // clipmap 的四層。L0 實心，其餘挖掉中央 —— 那一塊由內一層負責
   const levels = Array.from({ length: OCEAN_LEVELS }, (_, i) =>
     clipmapLevelGeometry(OCEAN_BASE_CELL * 2 ** i, OCEAN_RING_SEGMENTS, i > 0))
@@ -108,7 +109,7 @@ export function createOcean(shore: ShoreFieldData | null): Ocean {
   // 原本的算法，每個片段自己算，只是比較慢
   const useTable = oceanRenderer !== null
     && oceanRenderer.extensions.has('EXT_color_buffer_float')
-  const surface = createOceanMaterials(shore, useTable)
+  const surface = createOceanMaterials(shore, useTable, ground)
   const { material, farMaterial, uTime, uOrigin, sparkle, tableTarget, tableScene, tableCamera } = surface
 
   const mesh = new Group()
