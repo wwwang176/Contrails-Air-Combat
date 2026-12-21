@@ -10,9 +10,10 @@ describe('動態模糊的格子與倍率', () => {
   })
 
   it('拖影是快門那麼多秒的移動：幀率加倍，一幀只走一半，倍率加倍', () => {
-    expect(velocityScale(1 / 60)).toBeCloseTo(1)
-    expect(velocityScale(1 / 120)).toBeCloseTo(2)
-    expect(velocityScale(1 / 30)).toBeCloseTo(0.5)
+    const s = MOTION_BLUR.shutter
+    expect(velocityScale(s)).toBeCloseTo(1)
+    expect(velocityScale(s / 2)).toBeCloseTo(2)
+    expect(velocityScale(s * 2)).toBeCloseTo(0.5)
     expect(velocityScale(0)).toBe(0)
   })
 })

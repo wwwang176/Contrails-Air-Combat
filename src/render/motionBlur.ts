@@ -36,7 +36,7 @@ export type MotionBlur = 'off' | 'objects' | 'full'
 
 export const MOTION_BLUR = {
   /** 拖影長度＝這麼多秒的移動 */
-  shutter: 1 / 60,
+  shutter: 1 / 30,
   /** 最長的拖影是畫面高的幾分之一，也是格子的邊長 */
   maxFraction: 1 / 40,
   /** 一幀之內鏡頭移動超過這麼多公尺當作換鏡頭 */
