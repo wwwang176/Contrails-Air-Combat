@@ -393,10 +393,6 @@ describe('零件入水（M8 spec §7）', () => {
   })
 })
 
-/**
- * 炸彈與魚雷的爆炸也要有碎片。與擊墜同一個池、同一種零件，差別是沒有
- * 母體速度、往上半空間噴、自己的種子。
- */
 describe('子彈打中飛機噴的屑（chip）', () => {
   /** 從種子 0 往上找第一個會噴的 */
   function firstChipping(): { d: ReturnType<typeof createDebris>; seed: number } {
@@ -445,6 +441,10 @@ describe('子彈打中飛機噴的屑（chip）', () => {
   })
 })
 
+/**
+ * 炸彈與魚雷的爆炸也要有碎片。與擊墜同一個池、同一種零件，差別是沒有
+ * 母體速度、往上半空間噴、自己的種子。
+ */
 describe('爆炸的碎片（burst）', () => {
   it('在爆點噴 BLAST_DEBRIS_COUNT 片，第一步全部往上走', () => {
     const d = createDebris(256)

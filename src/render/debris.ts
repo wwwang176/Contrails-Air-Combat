@@ -350,7 +350,8 @@ export function createDebris(capacity: number = DEBRIS_CAPACITY): Debris {
     },
 
     chip(x, y, z, pvx, pvy, pvz, nx, ny, nz, color, seed): void {
-      // 種子從兩百萬起跳，與擊墜、爆炸的方向錯開
+      // 種子從兩百萬起跳，與擊墜的錯開。爆炸的種子隨戰鬥時間長大，打久了會落進這一段，
+      // 只是偶爾有兩組方向相同
       const base = (seed * HIT_CHIP_COUNT + 2_000_000) | 0
       if (hash01(base * 13 + 7) >= HIT_CHIP_CHANCE) return
       TINT.set(color)

@@ -126,8 +126,9 @@ void main() {
 `
 
 /**
- * 會動的東西。實例化的（槍管、炸彈）另帶上一幀的實例矩陣（`PREV_INSTANCE`）；縮放是 0
- * 的（這一格上一幀還藏著）用這一幀的
+ * 會動的東西。實例化的（槍管、炸彈、碎片）另帶上一幀的實例矩陣（`PREV_INSTANCE`）；縮放是
+ * 0 的（這一格上一幀還藏著、剛噴出來，或整條沒有上一幀）速度寫 0。當成靜止的世界的話，
+ * 跟著飛的鏡頭下剛噴出的碎片會往鏡頭移動的反方向拉出一條線
  */
 const MOVER_VERTEX = /* glsl */ `
 uniform mat4 uPrevMVP;
@@ -141,10 +142,13 @@ void main() {
   vec4 q = p;
   #ifdef USE_INSTANCING
     p = instanceMatrix * p;
-    q = dot( prevInstanceMatrix[0].xyz, prevInstanceMatrix[0].xyz ) > 0.0 ? prevInstanceMatrix * q : p;
+    q = prevInstanceMatrix * q;
   #endif
   vCur = projectionMatrix * modelViewMatrix * p;
   vPrev = uPrevMVP * q;
+  #ifdef USE_INSTANCING
+    if ( dot( prevInstanceMatrix[0].xyz, prevInstanceMatrix[0].xyz ) == 0.0 ) vPrev = vCur;
+  #endif
   gl_Position = vCur;
 }
 `
@@ -291,6 +295,9 @@ interface PrevModel { readonly m: Matrix4; frame: number }
  */
 interface PrevInstances { readonly attr: InstancedBufferAttribute; frame: number; version: number }
 
+/** `PrevInstances.version`：屬性整條是 0（沒有上一幀）。實例矩陣的版本從 0 起跳，不會撞到 */
+const CLEARED = -1
+
 export function createMotionBlur(renderer: WebGLRenderer): MotionBlurPass {
   const vel = velocityTarget(true)
   const tileH = velocityTarget(false)
@@ -378,8 +385,8 @@ export function createMotionBlur(renderer: WebGLRenderer): MotionBlurPass {
   }
 
   /**
-   * 備好一個實例化零件的上一幀實例矩陣。第一次看到時配一份屬性；上一幀沒畫到的用這一幀
-   * 的（沒有移動）。要在 `renderer.render` 之前：屬性在投影物件那一步上傳
+   * 備好一個實例化零件的上一幀實例矩陣。第一次看到時配一份屬性；上一幀沒畫到的整條清成 0
+   * （速度寫 0，見 `MOVER_VERTEX`）。要在 `renderer.render` 之前：屬性在投影物件那一步上傳
    */
   function prepareInstances(mesh: InstancedMesh): void {
     let prev = prevInstances.get(mesh)
@@ -387,10 +394,14 @@ export function createMotionBlur(renderer: WebGLRenderer): MotionBlurPass {
       const attr = new InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.array.length), 16)
       attr.setUsage(DynamicDrawUsage)
       mesh.geometry.setAttribute(PREV_INSTANCE, attr)
-      prev = { attr, frame: -1, version: -1 }
+      prev = { attr, frame: -1, version: CLEARED }
       prevInstances.set(mesh, prev)
     }
-    if (prev.frame !== frame - 1) copyInstances(mesh, prev)
+    if (prev.frame !== frame - 1 && prev.version !== CLEARED) {
+      ;(prev.attr.array as Float32Array).fill(0)
+      prev.attr.needsUpdate = true
+      prev.version = CLEARED
+    }
     instanced.push(mesh)
   }
 
