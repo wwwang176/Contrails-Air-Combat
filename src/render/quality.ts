@@ -11,6 +11,7 @@
  * （`hud/Hud.ts`），與這裡設的 pixel ratio 無關 —— 降檔位時文字與刻度仍是原生清晰度。
  */
 import type { MessageKey } from '../i18n'
+import type { MotionBlur } from './motionBlur'
 
 export interface QualityLevel {
   /** 按鈕上的字的鍵（`src/i18n`） */
@@ -182,34 +183,53 @@ export const POST_FX_LEVELS: readonly { labelKey: MessageKey; value: boolean }[]
 ]
 
 /**
- * 畫面效果的細項：光暈（`bloom.ts`）、環境反光（`environment.ts`）。預設全開，電腦跑不動
- * 的玩家自己關。都能在遊戲中直接切換，不必重新載入；裝置畫不了畫面效果時都沒有作用
+ * 動態模糊的三檔，順序即按鈕順序（`motionBlur.ts`）：完整（鏡頭的位移與轉向、會動的
+ * 東西都糊）、物體（只有會動的東西糊）、關
+ */
+export const MOTION_BLUR_LEVELS: readonly { labelKey: MessageKey; value: MotionBlur }[] = [
+  { labelKey: 'settings.motionBlur.full', value: 'full' },
+  { labelKey: 'settings.motionBlur.objects', value: 'objects' },
+  { labelKey: 'common.off', value: 'off' },
+]
+
+/**
+ * 畫面效果的細項：光暈（`bloom.ts`）、環境反光（`environment.ts`）、動態模糊
+ * （`motionBlur.ts`）。都能在遊戲中直接切換，不必重新載入；裝置畫不了畫面效果時都沒有作用
  */
 export interface PostFx {
   bloom: boolean
   reflection: boolean
+  motionBlur: MotionBlur
 }
 
-export const DEFAULT_POST_FX: Readonly<PostFx> = { bloom: true, reflection: true }
+export const DEFAULT_POST_FX: Readonly<PostFx> = { bloom: true, reflection: true, motionBlur: 'objects' }
 
-const POST_FX_KEYS: Readonly<Record<keyof PostFx, string>> = {
+const ON_OFF_KEYS: Readonly<Record<'bloom' | 'reflection', string>> = {
   bloom: 'gfx.bloom', reflection: 'gfx.reflection',
 }
+const MOTION_BLUR_KEY = 'gfx.motionBlur'
 
 export function readPostFx(): PostFx {
   const out = { ...DEFAULT_POST_FX }
-  for (const k of Object.keys(POST_FX_KEYS) as (keyof PostFx)[]) {
+  for (const k of Object.keys(ON_OFF_KEYS) as (keyof typeof ON_OFF_KEYS)[]) {
     try {
-      const v = localStorage.getItem(POST_FX_KEYS[k])
+      const v = localStorage.getItem(ON_OFF_KEYS[k])
       if (v === '1' || v === '0') out[k] = v === '1'
     } catch { /* 同上 */ }
   }
+  try {
+    const v = localStorage.getItem(MOTION_BLUR_KEY)
+    out.motionBlur = MOTION_BLUR_LEVELS.find((lv) => lv.value === v)?.value ?? DEFAULT_POST_FX.motionBlur
+  } catch { /* 同上 */ }
   return out
 }
 
 export function savePostFx(fx: PostFx): void {
   try {
-    for (const k of Object.keys(POST_FX_KEYS) as (keyof PostFx)[]) localStorage.setItem(POST_FX_KEYS[k], fx[k] ? '1' : '0')
+    for (const k of Object.keys(ON_OFF_KEYS) as (keyof typeof ON_OFF_KEYS)[]) {
+      localStorage.setItem(ON_OFF_KEYS[k], fx[k] ? '1' : '0')
+    }
+    localStorage.setItem(MOTION_BLUR_KEY, fx.motionBlur)
   } catch { /* 同上 */ }
 }
 
@@ -227,19 +247,26 @@ export type PresetName = 'ultra' | 'sharp' | 'balanced' | 'smooth' | 'fast'
  * （`presetOf`），對不上就是自訂。
  *
  * 【GPU 成本隨像素數走】每 1600×900 個像素一幀（Apple M4）：畫面本身約 0.9 ms、光暈
- * 1.9 ms、多重取樣比 FXAA 多 1.4 ms，FXAA 約 0.1 ms；反光與自動曝光量不出來。所以
- * 流暢以下換 FXAA、極速再關光暈，反光每一檔都開。
+ * 1.9 ms、多重取樣比 FXAA 多 1.4 ms，FXAA 約 0.1 ms；反光與自動曝光量不出來。動態模糊
+ * 完整約 1 ms（空戰時鏡頭一直在轉，平常就是最壞情況）、物體約 0.5 ms。所以清晰以上
+ * 動態模糊完整、平衡以下只留物體，流暢以下換 FXAA，極速再關光暈與動態模糊，反光每一檔都開。
  *
  * 【平衡＝沒設定過的各項】新玩家看到的是「平衡」，不是「自訂」
  */
 export const GRAPHICS_PRESETS: readonly { name: PresetName; labelKey: MessageKey; graphics: Readonly<Graphics> }[] = [
-  { name: 'ultra', labelKey: 'settings.quality.ultra', graphics: { pixelRatio: 2, antialias: 'msaa', fx: DEFAULT_POST_FX } },
-  { name: 'sharp', labelKey: 'settings.quality.sharp', graphics: { pixelRatio: 1.5, antialias: 'msaa', fx: DEFAULT_POST_FX } },
+  {
+    name: 'ultra', labelKey: 'settings.quality.ultra',
+    graphics: { pixelRatio: 2, antialias: 'msaa', fx: { ...DEFAULT_POST_FX, motionBlur: 'full' } },
+  },
+  {
+    name: 'sharp', labelKey: 'settings.quality.sharp',
+    graphics: { pixelRatio: 1.5, antialias: 'msaa', fx: { ...DEFAULT_POST_FX, motionBlur: 'full' } },
+  },
   { name: 'balanced', labelKey: 'settings.quality.balanced', graphics: { pixelRatio: 1, antialias: 'msaa', fx: DEFAULT_POST_FX } },
   { name: 'smooth', labelKey: 'settings.quality.smooth', graphics: { pixelRatio: 0.75, antialias: 'fxaa', fx: DEFAULT_POST_FX } },
   {
     name: 'fast', labelKey: 'settings.quality.fast',
-    graphics: { pixelRatio: 0.5, antialias: 'fxaa', fx: { ...DEFAULT_POST_FX, bloom: false } },
+    graphics: { pixelRatio: 0.5, antialias: 'fxaa', fx: { ...DEFAULT_POST_FX, bloom: false, motionBlur: 'off' } },
   },
 ]
 
@@ -256,7 +283,7 @@ function sameGraphics(a: Graphics, b: Graphics, devicePixelRatio: number, fxMatt
   if (effectiveRatio(a.pixelRatio, devicePixelRatio) !== effectiveRatio(b.pixelRatio, devicePixelRatio)) return false
   if (effectiveAntialias(a.antialias, fxMatters) !== effectiveAntialias(b.antialias, fxMatters)) return false
   if (!fxMatters) return true
-  return a.fx.bloom === b.fx.bloom && a.fx.reflection === b.fx.reflection
+  return a.fx.bloom === b.fx.bloom && a.fx.reflection === b.fx.reflection && a.fx.motionBlur === b.fx.motionBlur
 }
 
 /**

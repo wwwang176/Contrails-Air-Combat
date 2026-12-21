@@ -15,7 +15,7 @@ import { createSteamEmission } from './render/steamEmission'
 import { createBlastPresentation, CRASH_BLAST_HEIGHT, KILL_BLAST_INHERIT } from './render/blastPresentation'
 import { createBattleScenery } from './render/battleScenery'
 import { createSceneWeather } from './render/sceneWeather'
-import { Color, Euler, Quaternion, Vector3, Vector4, type ShaderMaterial } from 'three'
+import { Color, Euler, Quaternion, Vector3, Vector4, type Object3D, type ShaderMaterial } from 'three'
 import { createGraphicsDiagnostics } from './app/graphicsDiagnostics'
 import {
   CLOUD_ATLAS_URL, CLOUD_BACKLIT_UNIFORM, cloudColorOf, cloudFieldSpecs, createClouds, type CloudSpec,
@@ -523,6 +523,34 @@ const battleScoreboard = createBattleScoreboard(scoreboard, (endedAt) => buildAf
 
 const aircraftVisuals = createAircraftVisuals(ctx.scene)
 const visuals = aircraftVisuals.visuals
+
+/**
+ * 動態模糊這一幀的來源（`hdr.setMotion`）：會動的飛機與其中鏡頭跟著的那一架。幀迴圈
+ * 開頭清空，戰鬥與選單短片再各自填；不配置記憶體
+ */
+const motionMovers: Object3D[] = []
+const motionOwn: Object3D[] = []
+
+/**
+ * 戰鬥中會動的不透明東西：在飛的飛機、殘骸、槍管、炸彈與魚雷（漏掉的在 `full` 被當成
+ * 靜止的世界，在清楚的飛機旁邊拉出條紋）。`followsPlayer`：鏡頭跟著玩家那一架（不是
+ * 上帝視角或任務導覽），它在畫面上應該是清楚的
+ */
+function fillBattleMotion(followsPlayer: boolean): void {
+  const list = world.combatants
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i]!
+    const v = visuals.get(c)
+    if (v === undefined || v.wrecked) continue
+    motionMovers.push(v.model.group)
+    if (v.lod !== null) motionMovers.push(v.lod.group)
+    if (!followsPlayer || c !== player) continue
+    motionOwn.push(v.model.group)
+    if (v.lod !== null) motionOwn.push(v.lod.group)
+  }
+  wrecks.fillMovers(motionMovers)
+  motionMovers.push(turretBarrels.object, bombVisuals.object, torpedoVisuals.object)
+}
 
 // 【三個特效各一個 InstancedMesh】總共多 3 個 draw call（M7 spec §9）
 // 【容量照滿編訂而不是照這一場的架數】池子是基礎設施，建一次永不重建
@@ -1853,6 +1881,7 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
   )
 
   cameraSmoke.update(ctx.scene, ctx.camera, frameSeconds, worldSeconds)
+  fillBattleMotion(!input.godView && !missionIntro.active)
   ctx.draw(ctx.scene, ctx.camera)
   cameraSmoke.render(ctx.renderer)
 
@@ -2119,7 +2148,7 @@ const drawMenuBackground = createMenuBackgroundFrame({
   ctx, menuReel, getTerrain: () => terrain, getTerrainKind: () => terrainKind,
   sceneWeather, stepEffects, spray, vortex,
   steamEmission, fireCrowd, groundFires, shipFires, wakes, noShips: NO_SHIPS, emitFirePuff,
-  rainGroundAt, updateFireCrowd, stepGroundFires, playThunder,
+  rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, motionMovers,
 })
 
 /**
@@ -2151,6 +2180,8 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
   onEvent(event) {
     const from = screen
     screen = nextScreen(screen, event)
+    // 換畫面那一幀的鏡頭跟上一幀無關，不糊
+    if (screen !== from) ctx.hdr?.resetMotion()
     // 【走遭遇戰那條路就要把模式換回來】少了這一行，打過一關任務之後再打
     // 遭遇戰，HUD 會留著上一關的目標列、結算的出口也會回到任務列表
     if (event === 'skirmish' || event === 'toSetup') {
@@ -2266,7 +2297,7 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
   onPostFx(fx) {
     savePostFx(fx)
     if (ctx.hdr !== null) {
-      ctx.hdr.setOptions({ bloom: fx.bloom })
+      ctx.hdr.setOptions({ bloom: fx.bloom, motionBlur: fx.motionBlur })
       syncGlowGains(fx.bloom)
       enableReflection(fx.reflection)
     }
@@ -2338,6 +2369,9 @@ function frame(now: number) {
   const frameSeconds = clampFrameSeconds((now - lastTime) / 1000)
   lastTime = now
   perf.begin(now)
+  motionMovers.length = 0
+  motionOwn.length = 0
+  ctx.hdr?.setMotion(frameSeconds, motionMovers, motionOwn)
   bindings.tick(frameSeconds, touch.hold)
   // 【螺旋槳殘影每一幀都轉】選單短片、機庫也有。戰鬥中照遊戲的流速（暫停不動、結算慢動作一起慢）。
   // 【載入中當成戰鬥外】第一場載入時畫面已經是 battle，但 `battle` 還沒建
@@ -2521,6 +2555,7 @@ if (initialRecoveryFailure !== null) {
   // 自動曝光從這一個畫面重來、停住：倍率剛好是 1，跟前面拍過哪些姿勢、等了多久無關
   ctx.hdr?.exposure.snap()
   ctx.hdr?.exposure.hold(true)
+  ctx.hdr?.resetMotion()
   return { yawDeg, pitchDeg, altitude, time, x, z, fov }
 }
 

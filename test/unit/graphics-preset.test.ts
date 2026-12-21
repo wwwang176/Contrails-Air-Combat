@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  DEFAULT_ANTIALIAS, DEFAULT_POST_FX, DEFAULT_QUALITY, GRAPHICS_PRESETS,
+  DEFAULT_ANTIALIAS, DEFAULT_POST_FX, DEFAULT_QUALITY, GRAPHICS_PRESETS, MOTION_BLUR_LEVELS,
   effectsRequested, presetAvailable, presetGraphics, presetOf, readPostFx, savePostFx, type Graphics,
 } from '../../src/render/quality'
 import { en } from '../../src/i18n/en'
 import { zh } from '../../src/i18n/zh'
 
-const ALL_ON = { bloom: true, reflection: true }
-const ALL_OFF = { bloom: false, reflection: false }
+const ALL_ON = { bloom: true, reflection: true, motionBlur: 'full' } as const
+const ALL_OFF = { bloom: false, reflection: false, motionBlur: 'off' } as const
 
 describe('畫質預設', () => {
   it('五個預設由高到低，按鈕的字兩種語言都有', () => {
@@ -32,6 +32,18 @@ describe('畫質預設', () => {
     expect(GRAPHICS_PRESETS.every((p) => p.graphics.fx.reflection)).toBe(true)
   })
 
+  it('動態模糊：清晰以上完整、平衡與流暢只留物體、極速關', () => {
+    expect(GRAPHICS_PRESETS.map((p) => [p.name, p.graphics.fx.motionBlur])).toEqual([
+      ['ultra', 'full'], ['sharp', 'full'], ['balanced', 'objects'], ['smooth', 'objects'], ['fast', 'off'],
+    ])
+  })
+
+  it('只差動態模糊一檔也認得出來', () => {
+    const g = presetGraphics('smooth', 2, true)
+    expect(presetOf({ ...g, fx: { ...g.fx, motionBlur: 'full' } }, 2, true)).toBe('custom')
+    expect(presetOf({ ...g, fx: { ...g.fx, motionBlur: 'full' } }, 2, false)).toBe('smooth')
+  })
+
   it('每個預設套上去再認，認得回同一個', () => {
     for (const fx of [true, false]) {
       for (const p of GRAPHICS_PRESETS) expect(presetOf(presetGraphics(p.name, 2, fx), 2, fx)).toBe(p.name)
@@ -40,7 +52,7 @@ describe('畫質預設', () => {
 
   it('改了一項：對得上別的預設就是那個，對不上就是自訂', () => {
     const g = presetGraphics('ultra', 2, true)
-    expect(presetOf({ ...g, pixelRatio: 1 }, 2, true)).toBe('balanced')
+    expect(presetOf({ ...g, pixelRatio: 1.5 }, 2, true)).toBe('sharp')
     expect(presetOf({ ...g, antialias: 'none' }, 2, true)).toBe('custom')
     expect(presetOf({ ...g, antialias: 'fxaa' }, 2, true)).toBe('custom')
     expect(presetOf({ ...g, fx: { ...ALL_ON, reflection: false } }, 2, true)).toBe('custom')
@@ -71,12 +83,13 @@ describe('畫質預設', () => {
   it('螢幕畫不到的解析度夾到畫得到的最高檔；夾完一樣的預設灰掉高的那個', () => {
     expect(presetGraphics('ultra', 1, true).pixelRatio).toBe(1)
     expect(presetGraphics('ultra', 1.25, true).pixelRatio).toBe(1.5)
+    // 1 倍的螢幕上極致與清晰夾完一樣（解析度中、動態模糊完整），清晰與平衡差在動態模糊
     expect(presetAvailable('ultra', 1, true)).toBe(false)
-    expect(presetAvailable('sharp', 1, true)).toBe(false)
+    expect(presetAvailable('sharp', 1, true)).toBe(true)
     expect(presetAvailable('balanced', 1, true)).toBe(true)
     expect(presetAvailable('ultra', 2, true)).toBe(true)
     expect(presetAvailable('fast', 1, true)).toBe(true)
-    expect(presetOf(presetGraphics('ultra', 1, true), 1, true)).toBe('balanced')
+    expect(presetOf(presetGraphics('ultra', 1, true), 1, true)).toBe('sharp')
   })
 })
 
@@ -90,7 +103,7 @@ describe('畫面效果開不開', () => {
   })
 })
 
-describe('畫面效果三個細項的存檔', () => {
+describe('畫面效果細項的存檔', () => {
   const store = new Map<string, string>()
   const g = globalThis as Record<string, unknown>
   const saved = g['localStorage']
@@ -105,14 +118,29 @@ describe('畫面效果三個細項的存檔', () => {
     }
   }
 
-  it('沒存過全開；存了照讀；壞值回預設', () => {
+  it('沒存過照預設；存了照讀；壞值回預設', () => {
     useStore()
     expect(readPostFx()).toEqual(DEFAULT_POST_FX)
-    expect(DEFAULT_POST_FX).toEqual(ALL_ON)
-    savePostFx({ bloom: false, reflection: true })
-    expect(readPostFx()).toEqual({ bloom: false, reflection: true })
+    expect(DEFAULT_POST_FX).toEqual({ ...ALL_ON, motionBlur: 'objects' })
+    savePostFx({ bloom: false, reflection: true, motionBlur: 'objects' })
+    expect(readPostFx()).toEqual({ bloom: false, reflection: true, motionBlur: 'objects' })
     store.set('gfx.bloom', 'x')
     expect(readPostFx().bloom).toBe(DEFAULT_POST_FX.bloom)
+  })
+
+  it('動態模糊三檔各自存得回來；壞值回預設', () => {
+    useStore()
+    for (const lv of MOTION_BLUR_LEVELS) {
+      savePostFx({ ...ALL_ON, motionBlur: lv.value })
+      expect(readPostFx().motionBlur).toBe(lv.value)
+    }
+    expect(MOTION_BLUR_LEVELS.map((lv) => lv.value)).toEqual(['full', 'objects', 'off'])
+    store.set('gfx.motionBlur', 'speed')
+    expect(readPostFx().motionBlur).toBe(DEFAULT_POST_FX.motionBlur)
+    for (const lv of MOTION_BLUR_LEVELS) {
+      expect(zh[lv.labelKey].length).toBeGreaterThan(0)
+      expect(en[lv.labelKey].length).toBeGreaterThan(0)
+    }
   })
 
   it('localStorage 會拋時回到預設、存檔不拋', () => {

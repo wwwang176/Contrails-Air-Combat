@@ -18,8 +18,8 @@
  *   放大 4 倍；解析度檔位「清晰」「極致」也才畫得出來（檔位夾在螢幕的 dpr）。
  * - **CPU 降速**（預設 1）：Chrome 內建的 CPU 降速，物理、AI、送繪圖指令一起變慢。
  *
- * 每個場景先套「基準」（設定的預設值：解析度平衡、抗鋸齒、光暈、反光、自動曝光全開），
- * 每個變體只改一項。一輪把基準與每個變體各量一個窗口，`REPS` 輪取中位：戰況漂移由
+ * 每個場景先套「基準」（解析度平衡、抗鋸齒、光暈、反光、自動曝光全開、動態模糊完整：
+ * 動態模糊取最貴的一檔，物體與關才量得到），每個變體只改一項。一輪把基準與每個變體各量一個窗口，`REPS` 輪取中位：戰況漂移由
  * 輪流抵銷。
  *
  * 【用上帝視角的活畫面】`__still` 定格時查詢不會回來。
@@ -140,17 +140,17 @@ const CHASE: SceneDef[] = [
   { title: '群島 · 追擊視角', terrain: 0 },
   { title: '戰場第三項 · 追擊視角', terrain: 2 },
 ]
-const CHASE_ONLY = ['反光 關', '自動曝光 關']
+const CHASE_ONLY = ['反光 關', '自動曝光 關', '動態模糊 物體', '動態模糊 關']
 const SCENES = process.argv[6] === 'chase' ? CHASE : OVERVIEW
 const REPEATS = process.argv[6] === 'chase' ? 6 : REPS
 
 interface Variant { label: string; set: (p: Page) => Promise<unknown> }
 
-/** 基準：設定頁的預設值。HDR_DEFAULTS 的抗鋸齒是多重取樣 */
+/** 基準：見檔頭。HDR_DEFAULTS 的抗鋸齒是多重取樣 */
 async function baseline(p: Page): Promise<void> {
   await hook(p, '__quality', BASE_Q)
   if (NOFX) return
-  await hook(p, '__hdr', { aa: 'msaa', samples: 4, bloom: true, autoExposure: true })
+  await hook(p, '__hdr', { aa: 'msaa', samples: 4, bloom: true, autoExposure: true, motionBlur: 'full' })
   await hook(p, '__env', { on: true })
 }
 
@@ -164,6 +164,8 @@ function variants(): Variant[] {
     { label: '光暈 關', set: (p) => hook(p, '__hdr', { bloom: false }) },
     { label: '反光 關', set: (p) => hook(p, '__env', { on: false }) },
     { label: '自動曝光 關', set: (p) => hook(p, '__hdr', { autoExposure: false }) },
+    { label: '動態模糊 物體', set: (p) => hook(p, '__hdr', { motionBlur: 'objects' }) },
+    { label: '動態模糊 關', set: (p) => hook(p, '__hdr', { motionBlur: 'off' }) },
   ]
   if (DSF >= 1.5 && BASE_Q !== 1.5) list.unshift({ label: '解析度 1.5', set: (p) => hook(p, '__quality', 1.5) })
   if (DSF >= 2 && BASE_Q !== 2) list.unshift({ label: '解析度 2', set: (p) => hook(p, '__quality', 2) })

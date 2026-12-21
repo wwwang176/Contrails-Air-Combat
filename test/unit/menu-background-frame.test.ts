@@ -22,6 +22,7 @@ describe('選單背景換場', () => {
       menuReel: {
         hold: false, rate: 2, props,
         update() { terrain = next; kind = 'leuna' },
+        fillMovers() {},
       },
       getTerrain: () => terrain as unknown as Terrain,
       getTerrainKind: () => kind,
@@ -29,7 +30,7 @@ describe('選單背景換場', () => {
       spray: { step() {} }, vortex: { step() {} }, reelTrackDust: { step() {} },
       steamEmission: { emitPlantSteam }, fireCrowd: { ground: [] },
       groundFires: {}, shipFires: {}, wakes, noShips: [], emitFirePuff() {},
-      rainGroundAt() { return 0 }, updateFireCrowd() {}, stepGroundFires() {}, playThunder() {},
+      rainGroundAt() { return 0 }, updateFireCrowd() {}, stepGroundFires() {}, playThunder() {}, motionMovers: [],
     } as unknown as MenuBackgroundFrameDeps
     const draw = createMenuBackgroundFrame(deps)
     draw(0.1, 4)

@@ -196,6 +196,7 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
     antialias: q('set-aa'),
     bloom: q('set-bloom'),
     reflection: q('set-reflection'),
+    motionBlur: q('set-motion-blur'),
     volume: q('set-volume'),
     aimAssist: q('set-assist'),
     mouse: q('set-mouse') as HTMLInputElement,

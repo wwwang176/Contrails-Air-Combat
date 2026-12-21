@@ -1,12 +1,13 @@
 import {
-  HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderChunk,
+  DepthTexture, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderChunk,
   ShaderMaterial, Vector2, WebGLRenderTarget,
-  type Camera, type Object3D, type WebGLRenderer,
+  type Camera, type Object3D, type PerspectiveCamera, type Texture, type WebGLRenderer,
 } from 'three'
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
 import { KNEE_DEFAULT, KNEE_GLSL } from './toneCurve'
 import { BLOOM_TIGHT_WEIGHTS, BLOOM_WEIGHTS, createBloom, type BloomParams } from './bloom'
 import { createAutoExposure, type AutoExposure } from './autoExposure'
+import { createMotionBlur, type MotionBlur } from './motionBlur'
 
 /**
  * # 畫面效果：半浮點畫面與輸出趟
@@ -62,6 +63,11 @@ export interface HdrOptions {
   bloomTightWeights: readonly number[]
   /** 自動曝光（`autoExposure.ts`）：看亮處整體暗一點、轉回暗處慢慢亮回來。乘在 `exposure` 上 */
   autoExposure: boolean
+  /**
+   * 動態模糊（`motionBlur.ts`）。開著時畫面掛深度貼圖；每幀由 `setMotion` 給來源。
+   * 光暈與自動曝光讀的是沒糊的畫面
+   */
+  motionBlur: MotionBlur
 }
 
 export interface HdrFrame {
@@ -76,6 +82,13 @@ export interface HdrFrame {
   /** 跟著畫布的繪圖緩衝尺寸（像素） */
   setSize(width: number, height: number): void
   setOptions(next: Partial<HdrOptions>): void
+  /**
+   * 這一幀動態模糊的來源，`draw` 之前給（`MotionBlurPass.setSources`）：這一幀走了多久、
+   * 會動的東西、其中鏡頭跟著的那幾個。陣列由呼叫端持有、每幀重填；不配置記憶體
+   */
+  setMotion(frameSeconds: number, movers: readonly Object3D[], own: readonly Object3D[]): void
+  /** 下一幀當作沒有上一幀（換畫面、定格）：不糊 */
+  resetMotion(): void
   /** 輸出趟的場景與相機：暖機時編譯用 */
   readonly outputScene: Scene
   readonly outputCamera: Camera
@@ -172,11 +185,15 @@ void main() {
 `
 }
 
-/** 預設設定。`aa` 由呼叫端照設定頁的抗鋸齒給（`render/quality.ts` 的 `Antialias`） */
+/**
+ * 預設設定。`aa`、`bloom`、`motionBlur` 由呼叫端照設定頁給（`render/quality.ts` 的
+ * `Antialias`、`PostFx`）
+ */
 export const HDR_DEFAULTS: Readonly<HdrOptions> = {
   curve: 'knee', knee: KNEE_DEFAULT, exposure: 1, aa: 'msaa', samples: 4,
   bloom: true, bloomThreshold: 2, bloomKnee: 0.5, bloomCap: 16, bloomStrength: 1,
   bloomWeights: BLOOM_WEIGHTS, bloomTightWeights: BLOOM_TIGHT_WEIGHTS, autoExposure: true,
+  motionBlur: 'off',
 }
 
 /**
@@ -216,6 +233,9 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
 
   const bloom = createBloom(renderer, bloomParams(options))
   const exposure = createAutoExposure(renderer)
+  const motion = createMotionBlur(renderer)
+  /** 動態模糊開著時掛在 `target` 上（多重取樣時 three 在 resolve 時一起 blit 過來） */
+  const depthTexture = new DepthTexture(1, 1)
   /** 上一次 `present` 的時間（ms）；自動曝光照兩幀之間的牆鐘時間適應 */
   let lastPresent = -1
 
@@ -263,8 +283,26 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
   }
 
   /**
+   * 動態模糊開著才掛深度貼圖。關掉時深度貼圖釋放、動態模糊自己的幾張畫面縮成 1×1
+   * （3200×1800 時兩者合計約 115 MB）；換了附件就忘掉上一幀
+   */
+  function applyDepth(): void {
+    const want = options.motionBlur === 'off' ? null : depthTexture
+    if (target.depthTexture === want) return
+    target.depthTexture = want
+    target.dispose()
+    if (want === null) {
+      depthTexture.dispose()
+      motion.setSize(1, 1)
+    } else {
+      motion.setSize(target.width, target.height)
+    }
+    motion.reset()
+  }
+
+  /**
    * 依設定挑取樣數。取樣清單只說格式支援，不保證附件組合完整：多重取樣不支援或不完整時
-   * 退到 FXAA
+   * 退到 FXAA；連單取樣掛深度貼圖都不完整時關掉動態模糊
    */
   function applySamples(): void {
     const want = options.aa === 'msaa' ? pickSamples(supported, options.samples) : 0
@@ -274,6 +312,11 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       console.warn(`hdrFrame：${want} 倍多重取樣的畫面不完整，改用 FXAA`)
       options.aa = 'fxaa'
       setSamples(0)
+    }
+    if (options.motionBlur !== 'off' && target.samples === 0 && !complete()) {
+      console.warn('hdrFrame：掛深度貼圖的畫面不完整，關掉動態模糊')
+      options.motionBlur = 'off'
+      applyDepth()
     }
   }
 
@@ -294,11 +337,16 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
     material.needsUpdate = true
   }
 
+  applyDepth()
   applySamples()
   applyShader()
 
-  /** 光暈（開著時）＋輸出趟畫到畫布；畫完還原呼叫前的渲染目標 */
-  function present(): void {
+  /**
+   * 光暈（開著時）＋輸出趟畫到畫布；畫完還原呼叫前的渲染目標。`shown` 是輸出趟讀的畫面
+   * （糊過的或原本的）；光暈與自動曝光一律讀原本的
+   */
+  function present(shown: Texture = target.texture): void {
+    material.uniforms['tDiffuse']!.value = shown
     if (options.bloom) bloom.render(target.texture)
     const now = performance.now()
     if (options.autoExposure) {
@@ -328,10 +376,21 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       const previous = renderer.getRenderTarget()
       renderer.setRenderTarget(target)
       renderer.render(scene, camera)
+      let shown: Texture = target.texture
+      const perspective = camera as PerspectiveCamera
+      if (options.motionBlur !== 'off' && perspective.isPerspectiveCamera === true) {
+        const autoReset = renderer.info.autoReset
+        renderer.info.autoReset = false
+        try {
+          shown = motion.render(target.texture, depthTexture, perspective, options.motionBlur)
+        } finally {
+          renderer.info.autoReset = autoReset
+        }
+      }
       renderer.setRenderTarget(previous)
-      present()
+      present(shown)
     },
-    present,
+    present: () => present(),
     setSize(width, height) {
       const w = Math.max(1, Math.round(width))
       const h = Math.max(1, Math.round(height))
@@ -339,20 +398,28 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       resolution.set(1 / w, 1 / h)
       bloom.setSize(w, h)
       exposure.setSize(w, h)
+      if (options.motionBlur !== 'off') motion.setSize(w, h)
     },
     setOptions(next) {
       Object.assign(options, next)
+      applyDepth()
       applySamples()
       applyShader()
     },
+    setMotion(frameSeconds, movers, own) {
+      motion.setSources(frameSeconds, movers, own)
+    },
+    resetMotion: () => motion.reset(),
     bloomMaterials: bloom.materials,
     exposure,
     dispose() {
       target.dispose()
+      depthTexture.dispose()
       material.dispose()
       quadGeometry.dispose()
       bloom.dispose()
       exposure.dispose()
+      motion.dispose()
     },
   }
 }

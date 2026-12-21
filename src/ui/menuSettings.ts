@@ -1,7 +1,8 @@
 import { LANGS, LANG_NAME, withLang, type Lang, type MessageKey } from '../i18n'
 import { applyStaticText } from '../i18n/dom'
 import {
-  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_POST_FX, DEFAULT_QUALITY, GRAPHICS_PRESETS, POST_FX_LEVELS, QUALITY_LEVELS,
+  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_POST_FX, DEFAULT_QUALITY, GRAPHICS_PRESETS, MOTION_BLUR_LEVELS,
+  POST_FX_LEVELS, QUALITY_LEVELS,
   antialiasNeedsReload, presetAvailable, presetGraphics, presetOf, qualityAvailable,
   type Antialias, type PostFx, type PresetName,
 } from '../render/quality'
@@ -32,7 +33,7 @@ export interface MenuSettingsHooks {
   /** 設定裡按了確定、抗鋸齒有變而且不必重新載入。呼叫端負責套用與記住 */
   onAntialias(antialias: Antialias): void
   /**
-   * 設定裡按了確定、畫面效果的細項（光暈、反光）有變。呼叫端負責套用與記住；
+   * 設定裡按了確定、畫面效果的細項（光暈、反光、動態模糊）有變。呼叫端負責套用與記住；
    * 都不必重新載入
    */
   onPostFx(fx: PostFx): void
@@ -71,6 +72,7 @@ interface SettingElements {
   readonly antialias: HTMLElement
   readonly bloom: HTMLElement
   readonly reflection: HTMLElement
+  readonly motionBlur: HTMLElement
   readonly volume: HTMLElement
   /** 滑鼠靈敏度的拉桿（`<input type="range">`），範圍與步距寫在 index.html */
   readonly mouse: Pick<HTMLInputElement, 'value' | 'addEventListener'>
@@ -164,7 +166,7 @@ export function createMenuSettings(
       const g = presetGraphics(v, dpr, effectsAvailable)
       draftQuality = g.pixelRatio
       draftAa = g.antialias
-      // 【畫不了畫面效果時不動細項】三列按不下去，玩家看不到也改不回存檔
+      // 【畫不了畫面效果時不動細項】那幾列按不下去，玩家看不到也改不回存檔
       if (effectsAvailable) draftFx = g.fx
       drawSettingRows()
     })
@@ -186,6 +188,9 @@ export function createMenuSettings(
         POST_FX_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '', disabled: !effectsAvailable })),
         draftFx[k], (v) => { draftFx = { ...draftFx, [k]: v }; drawSettingRows() })
     }
+    optRow(el.motionBlur,
+      MOTION_BLUR_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '', disabled: !effectsAvailable })),
+      draftFx.motionBlur, (v) => { draftFx = { ...draftFx, motionBlur: v }; drawSettingRows() })
     optRow(el.volume,
       VOLUME_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.db, sil: '' })),
       draftVolume, (v) => { draftVolume = v; drawSettingRows() })
@@ -242,6 +247,7 @@ export function createMenuSettings(
 
   function fxChanged(): boolean {
     return draftFx.bloom !== appliedFx.bloom || draftFx.reflection !== appliedFx.reflection
+      || draftFx.motionBlur !== appliedFx.motionBlur
   }
 
   /**

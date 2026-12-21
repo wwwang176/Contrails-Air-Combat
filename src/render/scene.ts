@@ -124,7 +124,7 @@ export function createScene(
   const renderer = new WebGLRenderer({ canvas, antialias: !effects && aa === 'msaa' })
   const fx = readPostFx()
   const hdr = effects
-    ? createHdrFrame(renderer, { aa, bloom: fx.bloom })
+    ? createHdrFrame(renderer, { aa, bloom: fx.bloom, motionBlur: fx.motionBlur })
     : null
   // 增益是模組層級的共用 uniform：沒開畫面效果時也寫一次 1
   syncGlowGains(hdr !== null && hdr.options.bloom)
