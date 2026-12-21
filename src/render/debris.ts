@@ -100,8 +100,22 @@ export const BLAST_DEBRIS_CONE = (70 * Math.PI) / 180
 export const BLAST_DEBRIS_COLOR = 0x3a3630
 
 /**
+ * 子彈打中飛機時噴的屑：一發至多這麼多片，而且只有 `HIT_CHIP_CHANCE` 的命中會噴。
+ * 一串機槍打在機身上是每秒十幾發，每發都噴的話一架被打的飛機拖著一條碎片尾巴
+ */
+export const HIT_CHIP_COUNT = 2
+export const HIT_CHIP_CHANCE = 0.5
+
+/** 屑的散射速度，m/s，疊在被打中那一架的速度上。比擊墜小：只是蒙皮被打掉一塊 */
+export const HIT_CHIP_SPEED = 15
+
+/** 屑的散射錐半角，軸是彈著點的面法線（往機身外） */
+export const HIT_CHIP_CONE = (60 * Math.PI) / 180
+
+/**
  * 池子大小。40 架 × 36 片加上 16 顆炸彈與魚雷 × 24 片 = 1,824。
- * 三角形 1,824 × 12 ≈ 22,000。
+ * 三角形 1,824 × 12 ≈ 22,000。命中噴的屑共用這個環形池：滿的時候蓋掉最舊的，
+ * 屑只活一兩秒，蓋到的多半是屑自己
  */
 export const DEBRIS_CAPACITY = 40 * DEBRIS_COUNT + 16 * BLAST_DEBRIS_COUNT
 
@@ -140,6 +154,14 @@ export interface Debris {
    * @param speedScale 散射速度的倍率。大炸彈給大於 1
    */
   burst(x: number, y: number, z: number, color: number, seed: number, speedScale?: number): void
+  /**
+   * 子彈打中飛機：從彈著點沿面法線 (nx, ny, nz) 噴幾片小屑，繼承那一架的速度、不冒煙。
+   * 只有 `HIT_CHIP_CHANCE` 的命中會噴，由種子決定
+   */
+  chip(
+    x: number, y: number, z: number, pvx: number, pvy: number, pvz: number,
+    nx: number, ny: number, nz: number, color: number, seed: number,
+  ): void
   /** 積分一幀。**在渲染幀率呼叫，不在物理步。** */
   /**
    * @param waterAt 水面高度，**沒有水的地方回 `-Infinity`**。落地與落水
@@ -237,14 +259,15 @@ export function createDebris(capacity: number = DEBRIS_CAPACITY): Debris {
   }
 
   /**
-   * 從一點噴 `count` 片：母體速度 `pv` 加上沿 `axis` 的錐狀散射。擊墜與爆炸
-   * 共用這一支，差別只在錐軸、母體速度、片數與種子的起點。顏色取 `TINT`。
+   * 從一點噴 `count` 片：母體速度 `pv` 加上沿 `axis` 的錐狀散射。擊墜、爆炸與命中
+   * 共用這一支，差別只在錐軸、母體速度、片數、大片數與種子的起點。顏色取 `TINT`。
+   * 前 `big` 片是大的而且冒煙，其餘是小的
    */
   function scatter(
     x: number, y: number, z: number,
     pvx: number, pvy: number, pvz: number,
     ax: number, ay: number, az: number,
-    cone: number, speed: number, count: number, seedBase: number,
+    cone: number, speed: number, count: number, seedBase: number, big: number,
   ): void {
     const mid = (DEBRIS_SIZE_MIN + DEBRIS_SIZE_MAX) / 2
     for (let k = 0; k < count; k++) {
@@ -269,12 +292,12 @@ export function createDebris(capacity: number = DEBRIS_CAPACITY): Debris {
 
       // 【前幾片是大的，而且只有它們冒煙】36 條煙會糊成一片，讀不出
       // 「零件在散開」（M8 spec §6.1）
-      const big = k < DEBRIS_SMOKE_COUNT
+      const large = k < big
       const h = hash01(seed * 5 + 4)
-      size[i] = big
+      size[i] = large
         ? mid + (DEBRIS_SIZE_MAX - mid) * h
         : DEBRIS_SIZE_MIN + (mid - DEBRIS_SIZE_MIN) * h
-      smokes[i] = big ? 1 : 0
+      smokes[i] = large ? 1 : 0
       // 壽命與停煙各取一個獨立的雜湊 —— 長命的不一定冒得久
       lifeOf[i] = DEBRIS_LIFE_MIN
         + (DEBRIS_LIFE_MAX - DEBRIS_LIFE_MIN) * hash01(seed * 7 + 5)
@@ -309,7 +332,7 @@ export function createDebris(capacity: number = DEBRIS_CAPACITY): Debris {
         // 150 m/s 的飛機解體，碎片的動量本來就還在（M8 spec §7）
         scatter(
           d[o]!, d[o + 1]!, d[o + 2]!, pvx, pvy, pvz,
-          fx, fy, fz, DEBRIS_CONE, DEBRIS_SPEED, DEBRIS_COUNT, e * DEBRIS_COUNT,
+          fx, fy, fz, DEBRIS_CONE, DEBRIS_SPEED, DEBRIS_COUNT, e * DEBRIS_COUNT, DEBRIS_SMOKE_COUNT,
         )
       }
       if (object.instanceColor) object.instanceColor.needsUpdate = true
@@ -321,8 +344,17 @@ export function createDebris(capacity: number = DEBRIS_CAPACITY): Debris {
       // 起跳，兩個來源不會噴出同一組方向
       scatter(
         x, y, z, 0, 0, 0, 0, 1, 0, BLAST_DEBRIS_CONE, DEBRIS_SPEED * speedScale,
-        BLAST_DEBRIS_COUNT, (seed * BLAST_DEBRIS_COUNT + 1_000_000) | 0,
+        BLAST_DEBRIS_COUNT, (seed * BLAST_DEBRIS_COUNT + 1_000_000) | 0, DEBRIS_SMOKE_COUNT,
       )
+      if (object.instanceColor) object.instanceColor.needsUpdate = true
+    },
+
+    chip(x, y, z, pvx, pvy, pvz, nx, ny, nz, color, seed): void {
+      // 種子從兩百萬起跳，與擊墜、爆炸的方向錯開
+      const base = (seed * HIT_CHIP_COUNT + 2_000_000) | 0
+      if (hash01(base * 13 + 7) >= HIT_CHIP_CHANCE) return
+      TINT.set(color)
+      scatter(x, y, z, pvx, pvy, pvz, nx, ny, nz, HIT_CHIP_CONE, HIT_CHIP_SPEED, HIT_CHIP_COUNT, base, 0)
       if (object.instanceColor) object.instanceColor.needsUpdate = true
     },
 

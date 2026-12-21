@@ -285,7 +285,11 @@ export interface MotionBlurPass {
 }
 
 interface PrevModel { readonly m: Matrix4; frame: number }
-interface PrevInstances { readonly attr: InstancedBufferAttribute; frame: number }
+/**
+ * `version`：`attr` 裡裝的是實例矩陣哪一版（`instanceMatrix.version`）。同一版就不再
+ * 複製、不再上傳 —— 池子有上千格，沒動的幀整條重傳是白花的
+ */
+interface PrevInstances { readonly attr: InstancedBufferAttribute; frame: number; version: number }
 
 export function createMotionBlur(renderer: WebGLRenderer): MotionBlurPass {
   const vel = velocityTarget(true)
@@ -383,14 +387,20 @@ export function createMotionBlur(renderer: WebGLRenderer): MotionBlurPass {
       const attr = new InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.array.length), 16)
       attr.setUsage(DynamicDrawUsage)
       mesh.geometry.setAttribute(PREV_INSTANCE, attr)
-      prev = { attr, frame: -1 }
+      prev = { attr, frame: -1, version: -1 }
       prevInstances.set(mesh, prev)
     }
-    if (prev.frame !== frame - 1) {
-      ;(prev.attr.array as Float32Array).set(mesh.instanceMatrix.array)
-      prev.attr.needsUpdate = true
-    }
+    if (prev.frame !== frame - 1) copyInstances(mesh, prev)
     instanced.push(mesh)
+  }
+
+  /** 把這一刻的實例矩陣抄進上一幀的屬性；已經是同一版就不動 */
+  function copyInstances(mesh: InstancedMesh, prev: PrevInstances): void {
+    const version = mesh.instanceMatrix.version
+    if (prev.version === version) return
+    ;(prev.attr.array as Float32Array).set(mesh.instanceMatrix.array)
+    prev.attr.needsUpdate = true
+    prev.version = version
   }
 
   moverMat.onBeforeRender = (_r, _s, _c, _g, object) => {
@@ -448,8 +458,7 @@ export function createMotionBlur(renderer: WebGLRenderer): MotionBlurPass {
     for (let i = 0; i < instanced.length; i++) {
       const mesh = instanced[i]!
       const prev = prevInstances.get(mesh)!
-      ;(prev.attr.array as Float32Array).set(mesh.instanceMatrix.array)
-      prev.attr.needsUpdate = true
+      copyInstances(mesh, prev)
       prev.frame = frame
     }
     instanced.length = 0

@@ -5,7 +5,7 @@ import {
   BLAST_DEBRIS_COLOR, BLAST_DEBRIS_CONE, BLAST_DEBRIS_COUNT,
   DEBRIS_CONE, DEBRIS_COUNT, DEBRIS_LIFE_MAX, DEBRIS_LIFE_MIN,
   DEBRIS_SIZE_MAX, DEBRIS_SIZE_MIN,
-  DEBRIS_SPEED,
+  DEBRIS_SPEED, HIT_CHIP_CHANCE, HIT_CHIP_CONE, HIT_CHIP_COUNT, HIT_CHIP_SPEED,
 } from '../../src/render/debris'
 import {
   DEBRIS_SMOKE_COUNT, DEBRIS_SMOKE_INTERVAL, DEBRIS_SMOKE_SECONDS_MAX,
@@ -397,6 +397,54 @@ describe('零件入水（M8 spec §7）', () => {
  * 炸彈與魚雷的爆炸也要有碎片。與擊墜同一個池、同一種零件，差別是沒有
  * 母體速度、往上半空間噴、自己的種子。
  */
+describe('子彈打中飛機噴的屑（chip）', () => {
+  /** 從種子 0 往上找第一個會噴的 */
+  function firstChipping(): { d: ReturnType<typeof createDebris>; seed: number } {
+    for (let seed = 0; ; seed++) {
+      const d = createDebris(256)
+      d.chip(0, 100, 0, 150, 0, 0, 0, 1, 0, 0xffffff, seed)
+      if (d.live > 0) return { d, seed }
+      d.dispose()
+    }
+  }
+
+  it('大約一半的命中會噴，每次至多 HIT_CHIP_COUNT 片', () => {
+    let chipped = 0
+    for (let seed = 0; seed < 400; seed++) {
+      const d = createDebris(256)
+      d.chip(0, 100, 0, 150, 0, 0, 0, 1, 0, 0xffffff, seed)
+      expect([0, HIT_CHIP_COUNT]).toContain(d.live)
+      if (d.live > 0) chipped++
+      d.dispose()
+    }
+    expect(chipped / 400).toBeGreaterThan(HIT_CHIP_CHANCE - 0.1)
+    expect(chipped / 400).toBeLessThan(HIT_CHIP_CHANCE + 0.1)
+  })
+
+  it('繼承被打中那一架的速度，沿法線噴出機身；小片、不冒煙', () => {
+    const { d } = firstChipping()
+    let puffs = 0
+    const dt = 0.1
+    d.step(dt, DEEP, DRY, 0)
+    puffs += d.smokeEvents.count
+    for (let i = 0; i < HIT_CHIP_COUNT; i++) {
+      const { position, scale } = decompose(d.object as InstancedMesh, i)
+      // 往前走了將近一步的機速；散射與阻尼只差幾公尺
+      expect(position.x).toBeGreaterThan(150 * dt - HIT_CHIP_SPEED * dt - 1)
+      // 法線朝上：散射錐 60° 內，每一片都往機身外（上方）走
+      expect(position.y).toBeGreaterThan(100)
+      expect(scale.x).toBeLessThanOrEqual((DEBRIS_SIZE_MIN + DEBRIS_SIZE_MAX) / 2 + 1e-6)
+    }
+    for (let k = 0; k < 30; k++) {
+      d.step(1 / 60, DEEP, DRY, k / 60)
+      puffs += d.smokeEvents.count
+    }
+    expect(puffs).toBe(0)
+    expect(HIT_CHIP_CONE).toBeLessThan(Math.PI / 2)
+    d.dispose()
+  })
+})
+
 describe('爆炸的碎片（burst）', () => {
   it('在爆點噴 BLAST_DEBRIS_COUNT 片，第一步全部往上走', () => {
     const d = createDebris(256)

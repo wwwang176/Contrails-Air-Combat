@@ -1,7 +1,7 @@
 import { Quaternion, Vector3, type Camera } from 'three'
 import type { World } from '../world/World'
 import type { Combatant } from '../world/combatant'
-import { clearImpacts, createImpacts } from '../world/events'
+import { clearImpacts, createImpacts, IMPACT_STRIDE } from '../world/events'
 import { clearKills } from '../world/kills'
 import { clearDamage, DAMAGE_STRIDE } from '../world/damage'
 import { burstDamageTo, clearBursts } from '../world/flak'
@@ -37,7 +37,7 @@ export interface BattleEventSinks {
   readonly blastPresentation: Pick<ReturnType<typeof createBlastPresentation>,
     'emitKillBlasts' | 'emitGroundKills' | 'emitBalloonPops' | 'emitBombBlasts'
     | 'emitTorpedoBlasts' | 'shakeFlakBursts'>
-  readonly debris: Pick<ReturnType<typeof createDebris>, 'emit'>
+  readonly debris: Pick<ReturnType<typeof createDebris>, 'emit' | 'chip'>
   readonly debrisColorOf: (index: number) => number
   readonly shipFires: ShipFires
   readonly groundFires: GroundFires
@@ -45,6 +45,18 @@ export interface BattleEventSinks {
   readonly flakBursts: Pick<Particles, 'emit'>
   readonly BLAST_POOLS: BlastPools
 }
+
+/**
+ * 離鏡頭多遠以外的命中不噴屑，m。最大的屑 0.28 m，800 m 外不到半個像素，
+ * 噴了只是佔掉碎片池
+ */
+export const HIT_CHIP_RANGE = 800
+
+/**
+ * 受擊事件只有受害者、沒有彈著點；彈著點在擊中事件裡（同一發兩邊各推一筆）。
+ * 取離受害者最近、在這個距離內的那一筆，m。比最大的機體（B-17 翼展約 32 m）的一半大
+ */
+export const HIT_CHIP_MATCH = 20
 
 /** 每個物理子步把事件交給音效、HUD 與特效，再依原順序排空來源。接收端與暫存只建一次。 */
 export function createBattleEventPresentation({
@@ -55,6 +67,36 @@ export function createBattleEventPresentation({
   const DAMAGE_VIEW = new Quaternion()
   /** 打進河床的子彈：土柱推到這裡、同一個子步交給水柱、同一個子步排空 */
   const riverSplashes = createImpacts()
+  /** 命中噴屑的種子：每一筆受擊加一 */
+  let chipSeed = 0
+
+  /** 子彈打中飛機噴屑。要在擊中與受擊事件排空之前 */
+  function emitHitChips(world: EventWorld): void {
+    const dmg = world.damageEvents
+    const hits = world.hitEvents
+    const c = camera.position
+    for (let i = 0; i < dmg.count; i++) {
+      const seed = chipSeed++
+      const index = dmg.data[i * DAMAGE_STRIDE]!
+      const victim = world.combatants[index]
+      if (victim === undefined) continue
+      const p = victim.aircraft.state.position
+      if (p.distanceToSquared(c) > HIT_CHIP_RANGE * HIT_CHIP_RANGE) continue
+      let best = -1
+      let bestD = HIT_CHIP_MATCH * HIT_CHIP_MATCH
+      for (let k = 0; k < hits.count; k++) {
+        const o = k * IMPACT_STRIDE
+        const dx = hits.data[o]! - p.x, dy = hits.data[o + 1]! - p.y, dz = hits.data[o + 2]! - p.z
+        const d = dx * dx + dy * dy + dz * dz
+        if (d < bestD) { bestD = d; best = o }
+      }
+      if (best < 0) continue
+      const h = hits.data
+      const v = victim.aircraft.state.velocity
+      debris.chip(h[best]!, h[best + 1]!, h[best + 2]!, v.x, v.y, v.z,
+        h[best + 3]!, h[best + 4]!, h[best + 5]!, debrisColorOf(index), seed)
+    }
+  }
 
   // 每次傳入當前戰局與地形，重新開戰時不會持有上一場的事件池。
   return function presentBattleEvents(
@@ -80,6 +122,7 @@ export function createBattleEventPresentation({
     // 【打到水面的聲音】海面與河面兩條，都要在下面排空之前交出去
     battleAudioCues.noteWaterHits(world.splashEvents)
     battleAudioCues.noteWaterHits(riverSplashes)
+    emitHitChips(world)
     clearImpacts(world.hitEvents)
     clearImpacts(world.terrainHitEvents)
     clearImpacts(riverSplashes)

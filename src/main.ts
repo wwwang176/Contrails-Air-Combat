@@ -526,7 +526,7 @@ const visuals = aircraftVisuals.visuals
 
 /**
  * 動態模糊這一幀的來源（`hdr.setMotion`）：會動的飛機與其中鏡頭跟著的那一架。幀迴圈
- * 開頭清空，戰鬥與選單短片再各自填；不配置記憶體
+ * 開頭清空、放進擊墜碎片，戰鬥與選單短片再各自填；不配置記憶體
  */
 const motionMovers: Object3D[] = []
 const motionOwn: Object3D[] = []
@@ -2371,6 +2371,8 @@ function frame(now: number) {
   perf.begin(now)
   motionMovers.length = 0
   motionOwn.length = 0
+  // 擊墜與命中的碎片戰鬥與選單短片共用一個池。一片都沒有時不畫：池子有一千多格
+  if (debris.live > 0) motionMovers.push(debris.object)
   ctx.hdr?.setMotion(frameSeconds, motionMovers, motionOwn)
   bindings.tick(frameSeconds, touch.hold)
   // 【螺旋槳殘影每一幀都轉】選單短片、機庫也有。戰鬥中照遊戲的流速（暫停不動、結算慢動作一起慢）。
