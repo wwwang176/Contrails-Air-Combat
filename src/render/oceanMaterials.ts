@@ -1,5 +1,5 @@
 import {
-  ClampToEdgeWrapping, Color, DataTexture, FloatType, GLSL3, Mesh, LessDepth,
+  ClampToEdgeWrapping, Color, DataTexture, DataUtils, FloatType, GLSL3, HalfFloatType, Mesh, LessDepth,
   LinearFilter, LinearMipmapLinearFilter, MeshPhysicalMaterial, MeshStandardMaterial,
   NearestFilter, OrthographicCamera, PlaneGeometry, RedFormat, RGBAFormat, Scene, ShaderMaterial,
   UnsignedByteType, Vector2, Vector3, WebGLRenderTarget,
@@ -9,6 +9,7 @@ import { GLOW_GAIN } from './glowGain'
 import { SKY_GRADIENT_POWER, SKY_HORIZON, SKY_ZENITH } from './sky'
 import type { DayPalette } from './timeOfDay'
 import type { ShoreFieldData } from '../world/archipelago'
+import type { HeightFieldData } from '../world/heightfield'
 import {
   WAVES, WAVE_WARP_AMP, WAVE_WARP_LEN_A, WAVE_WARP_LEN_B, WAVE_WARP2_AMP, WAVE_WARP2_LEN_A,
   WAVE_WARP2_LEN_B, WAVE_ENV_LO, WAVE_ENV_LEN_A, WAVE_ENV_LEN_B, WAVE_ENV_SPREAD,
@@ -32,7 +33,9 @@ import {
 } from './oceanShaders'
 
 /** 管近景／遠景這一對材質、共用的 uniform，以及可選的面查表資源 */
-export function createOceanMaterials(shore: ShoreFieldData | null, useTable: boolean) {
+export function createOceanMaterials(
+  shore: ShoreFieldData | null, useTable: boolean, ground: HeightFieldData | null = null,
+) {
   const material = new MeshPhysicalMaterial({
     color: SEA_COLOR,
     roughness: SEA_ROUGHNESS,
@@ -71,6 +74,21 @@ export function createOceanMaterials(shore: ShoreFieldData | null, useTable: boo
   shoreTexture.generateMipmaps = shore !== null
   shoreTexture.minFilter = shore ? LinearMipmapLinearFilter : LinearFilter
   shoreTexture.needsUpdate = true
+
+  /** 地形高度（半浮點，雙線性）。索引與離岸圖相同，貼岸白邊用它算水深 */
+  const groundTexture = new DataTexture(
+    ground ? Uint16Array.from(ground.data, (h) => DataUtils.toHalfFloat(h)) : new Uint16Array([DataUtils.toHalfFloat(-100)]),
+    ground ? ground.size : 1,
+    ground ? ground.size : 1,
+    RedFormat,
+    HalfFloatType,
+  )
+  groundTexture.wrapS = ClampToEdgeWrapping
+  groundTexture.wrapT = ClampToEdgeWrapping
+  groundTexture.magFilter = LinearFilter
+  groundTexture.minFilter = LinearFilter
+  groundTexture.generateMipmaps = false
+  groundTexture.needsUpdate = true
 
   /**
    * 碎光的 uniform。**細浪面與遠海共用同一組物件** —— 同 `SEA_COLOR` 的理由，
@@ -148,6 +166,27 @@ export function createOceanMaterials(shore: ShoreFieldData | null, useTable: boo
     uAerialLo: { value: SEA_AERIAL_LO },
     uAerialStrength: { value: SEA_AERIAL_STRENGTH },
     uHorizonColor: { value: new Color(SEA_HORIZON_COLOR) },
+    uTerrainH: { value: groundTexture },
+    // 原型旋鈕：0 = 整面、1 = 細反光與波峰白沫、2 = 再加岸邊碎浪
+    uFoamMode: { value: 2 },
+    // 小塊在畫面上的張角，rad。0.005 在 50° 視野、900 px 高約 5 px
+    uFoamAngle: { value: 0.005 },
+    uFoamTwinkle: { value: SPARKLE_TWINKLE },
+    // 聚團的世界尺寸，m
+    uFoamClump: { value: 8 },
+    uFoamFill: { value: 1 },
+    // 反光細閃：每顆的微小傾斜（法線的水平分量上限）與機率倍率
+    uGlintTilt: { value: 0.08 },
+    uGlintFill: { value: 0.35 },
+    uFoamDepth: { value: 2 },
+    // 白沫顆粒尺寸倍率，基準為 0.45 m
+    uFoamGrain: { value: 1 },
+  }
+  ;(globalThis as unknown as { __foam?: unknown }).__foam = (o: Record<string, number>) => {
+    for (const [k, v] of Object.entries(o)) {
+      const u = (sparkle as unknown as Record<string, { value: number }>)[k]
+      if (u) u.value = v
+    }
   }
 
   const tableTarget = useTable
@@ -331,6 +370,7 @@ ${SPARKLE_COMMON}${displace ? '\n  attribute float oceanCell;' : ''}`,
       farMaterial.dispose()
       // 【貼圖要自己收】material.dispose() 不會去收 uniform 裡的貼圖
       shoreTexture.dispose()
+      groundTexture.dispose()
       tableTarget?.dispose()
       tableMaterial?.dispose()
       tableQuad?.geometry.dispose()

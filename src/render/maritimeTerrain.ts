@@ -25,7 +25,7 @@ import { createViewShade } from './viewShade'
  */
 export function createLeyteTerrain(): Terrain {
   const { field, hills } = createLeyte()
-  const ocean = createOcean(bakeShore(field))
+  const ocean = createOcean(bakeShore(field), field)
   // 【點隨視角變亮暗】植被的點的視角係數，換時段跟著燈重算
   const shade = createViewShade('summer')
   // 【樹冠圖先粗後細】精細的那一張要烘兩秒多，放在背景執行緒；烘好之前是粗的
@@ -139,7 +139,7 @@ export function createArchipelagoTerrain(): Terrain {
   // 【只烘一次】`createArchipelago` 不回傳膨脹圖：headless 的測試與 AI 那一
   // 側都用不到它，讓生成器一律烘等於每個呼叫端都付一次 1024² 的距離傳播。
   const { field, islands } = createArchipelago()
-  const ocean = createOcean(bakeShore(field))
+  const ocean = createOcean(bakeShore(field), field)
   // 【點隨視角變亮暗】植被的點的視角係數，換時段跟著燈重算
   const shade = createViewShade('summer')
   // 【地色先帶上林相】見 `island.ts` 的 `shade`：植被的圈外一棵樹都不畫，
