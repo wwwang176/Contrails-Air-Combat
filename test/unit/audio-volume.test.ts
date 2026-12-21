@@ -17,7 +17,7 @@ describe('音量設定', () => {
 
   it('沒設定過是「高」', () => {
     expect(readVolume()).toBe(DEFAULT_VOLUME_DB)
-    expect(DEFAULT_VOLUME_DB).toBe(VOLUME_LEVELS.at(-1)!.db)
+    expect(DEFAULT_VOLUME_DB).toBe(VOLUME_LEVELS[0]!.db)
   })
 
   it('存了讀得回來，包括「關閉」', () => {
@@ -51,9 +51,9 @@ describe('音量設定', () => {
     expect(() => saveVolume(0)).not.toThrow()
   })
 
-  it('四個檔位：關閉、低、中、高', () => {
+  it('四個檔位由大到小：高、中、低、關閉', () => {
     expect(VOLUME_LEVELS.map((l) => l.labelKey)).toEqual(
-      ['common.off', 'settings.volume.low', 'settings.volume.mid', 'settings.volume.high'])
+      ['settings.volume.high', 'settings.volume.mid', 'settings.volume.low', 'common.off'])
   })
 })
 
@@ -89,8 +89,8 @@ describe('混音餘裕', () => {
 
   it('三檔之間仍然是等距的 6 dB', () => {
     const db = VOLUME_LEVELS.filter((l) => l.db !== null).map((l) => l.db!)
-    expect(db).toEqual([-12, -6, 0])
-    for (let i = 1; i < db.length; i++) expect(db[i]! - db[i - 1]!).toBe(6)
+    expect(db).toEqual([0, -6, -12])
+    for (let i = 1; i < db.length; i++) expect(db[i - 1]! - db[i]!).toBe(6)
   })
 
   /** 【套用時要加上餘裕】漏掉的話「高」又回到滿檔，而且不會有任何測試變紅 */
