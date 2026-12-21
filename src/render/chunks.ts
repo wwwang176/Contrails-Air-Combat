@@ -4,6 +4,7 @@ import {
 } from 'three'
 import { hash01 } from '../core/hash'
 import { FIRE_FOG, applyFireFog } from './fireFog'
+import { injectGlowGain } from './glowGain'
 import type { Particles } from './particles'
 import type { Anchors } from './anchors'
 
@@ -266,6 +267,7 @@ export function createChunks(cfg: ChunkConfig): Particles {
   material.onBeforeCompile = (s): void => {
     injectFacetShade(s)
     applyFireFog(s, FIRE_FOG, false)
+    injectGlowGain(s, 'fire')
   }
   material.customProgramCacheKey = () => 'fire-chunks-fog-v2'
 

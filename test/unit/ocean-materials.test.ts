@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FloatType, GLSL3, LessDepth, Mesh, ShaderLib, ShaderMaterial, type MeshStandardMaterial } from 'three'
+import { GLOW_GAIN } from '../../src/render/glowGain'
 import { createOceanMaterials } from '../../src/render/oceanMaterials'
 import { FACE_TABLE_HEIGHT, FACE_TABLE_WIDTH } from '../../src/render/oceanShaders'
 import { DAY_PALETTES } from '../../src/render/timeOfDay'
@@ -47,6 +48,36 @@ describe('海面材質的資源', () => {
         expect(near.uniforms['uFaceTable']).toBeUndefined()
         expect(surface.tableTarget).toBeNull()
         expect(surface.tableScene.children).toHaveLength(0)
+      }
+    } finally { surface.dispose() }
+  })
+
+  it('碎光的推亮：近景與遠景都接同一個推亮 uniform，只乘在碎光那一項上', () => {
+    const surface = createOceanMaterials(null, false)
+    try {
+      for (const shader of [compile(surface.material), compile(surface.farMaterial)]) {
+        expect(shader.uniforms['uGlowSea']).toBe(GLOW_GAIN.sea)
+        const fs = shader.fragmentShader
+        const add = fs.indexOf('* uSparkleStrength * atten')
+        expect(add).toBeGreaterThan(0)
+        // 推亮在碎光那一行裡（不推整個像素）
+        expect(fs.slice(add, fs.indexOf(';', add))).toContain('sparkleGlow')
+        // 只推閃到最亮的；GLOW_GAIN 是編碼值倍率，這裡是線性，要開回 2.4 次方
+        expect(fs).toContain('sparkleGlow = 1.0 + (pow( uGlowSea, 2.4 ) - 1.0) * smoothstep(0.85, 1.0, sparkleLit)')
+      }
+    } finally { surface.dispose() }
+  })
+
+  it('碎光的光暈記號：推亮的那幾片把透明度降到 1 以下，光暈關著時不做記號', () => {
+    const surface = createOceanMaterials(null, false)
+    try {
+      for (const shader of [compile(surface.material), compile(surface.farMaterial)]) {
+        const fs = shader.fragmentShader
+        // 記號與推亮同一個起點（0.85），推亮倍率 1 時不做記號、透明度維持不變
+        expect(fs).toContain('float sparkleMark = uGlowSea > 1.0 ? step(0.85, sparkleLit) : 0.0;')
+        expect(fs).toContain('gl_FragColor.a *= 1.0 - sparkleMark;')
+        // 記號排在碎光加上去之後，沒有東西再改寫透明度
+        expect(fs.indexOf('gl_FragColor.a *= 1.0 - sparkleMark')).toBeGreaterThan(fs.indexOf('* uSparkleStrength * atten'))
       }
     } finally { surface.dispose() }
   })

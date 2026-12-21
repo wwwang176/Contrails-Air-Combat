@@ -99,9 +99,15 @@ export function createGraphicsDiagnostics(source: GraphicsDiagnosticsSource) {
       return CULL.enabled
     },
 
+    /**
+     * `names`：每個 program 的「材質型別｜cacheKey 尾段」。尾段是 `customProgramCacheKey`
+     * （沒給時是 `onBeforeCompile` 原始碼的尾巴），比對哪些是後來才編的
+     */
     __renderInfo() {
       const r = source.renderer.info.render
-      return { calls: r.calls, triangles: r.triangles, programs: source.renderer.info.programs?.length ?? 0 }
+      const programs = (source.renderer.info.programs ?? []) as readonly { type?: string; cacheKey?: string }[]
+      const names = programs.map((p) => `${p.type ?? ''}|${(p.cacheKey ?? '').slice(-48).replace(/\s+/g, ' ')}`)
+      return { calls: r.calls, triangles: r.triangles, programs: programs.length, names }
     },
 
     __fieldClip(inner?: number) {

@@ -1,7 +1,10 @@
-import { LANGS, LANG_NAME, withLang, type Lang } from '../i18n'
+import { LANGS, LANG_NAME, withLang, type Lang, type MessageKey } from '../i18n'
 import { applyStaticText } from '../i18n/dom'
 import {
-  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_QUALITY, QUALITY_LEVELS, qualityAvailable,
+  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_POST_FX, DEFAULT_QUALITY, GRAPHICS_PRESETS, MOTION_BLUR_LEVELS,
+  POST_FX_LEVELS, QUALITY_LEVELS,
+  antialiasNeedsReload, presetAvailable, presetGraphics, presetOf, qualityAvailable,
+  type Antialias, type PostFx, type PresetName,
 } from '../render/quality'
 import { DEFAULT_VOLUME_DB, VOLUME_LEVELS } from '../audio/volume'
 import { AIM_ASSIST_LEVELS, DEFAULT_AIM_ASSIST } from '../input/aimAssistPreferences'
@@ -20,12 +23,20 @@ export interface MenuSettingsHooks {
    */
   onQuality(pixelRatio: number): void
   /**
-   * 設定裡換了抗鋸齒，而且玩家**已經在警告框上確認過**。
+   * 設定裡換了要重新載入的抗鋸齒（`antialiasNeedsReload`），而且玩家**已經在警告框上
+   * 確認過**。
    *
-   * 【呼叫端要存檔並重新載入】它是建立 WebGL context 的參數，換不了。選單只在
-   * 玩家按下「儲存並重新載入」之後才送這個事件，所以呼叫端不必再問一次。
+   * 【呼叫端要存檔並重新載入】沒有畫面效果時多重取樣在建立 WebGL context 時決定，
+   * 換不了。選單只在玩家按下「儲存並重新載入」之後才送這個事件，所以呼叫端不必再問一次。
    */
-  onAntialias(on: boolean): void
+  onReload(antialias: Antialias): void
+  /** 設定裡按了確定、抗鋸齒有變而且不必重新載入。呼叫端負責套用與記住 */
+  onAntialias(antialias: Antialias): void
+  /**
+   * 設定裡按了確定、畫面效果的細項（光暈、反光、動態模糊）有變。呼叫端負責套用與記住；
+   * 都不必重新載入
+   */
+  onPostFx(fx: PostFx): void
   /** 設定裡按了確定、音量有變。null 是關閉。呼叫端負責套用與記住 */
   onVolume(db: number | null): void
   /** 設定裡按了確定、瞄準輔助有變。呼叫端負責套用與記住 */
@@ -41,11 +52,27 @@ export interface MenuSettingsHooks {
   onLang(lang: Lang): void
 }
 
+/** 設定頁的三頁；值是 index.html 裡 `data-settings-page` 的名字 */
+export type SettingsTab = 'general' | 'graphics' | 'controls'
+export const SETTINGS_TABS: readonly { value: SettingsTab; labelKey: MessageKey }[] = [
+  { value: 'general', labelKey: 'settings.tab.general' },
+  { value: 'graphics', labelKey: 'settings.tab.graphics' },
+  { value: 'controls', labelKey: 'settings.tab.controls' },
+]
+
 interface SettingElements {
+  /** 頁籤那一排 */
+  readonly tab: HTMLElement
   readonly lang: HTMLElement
   readonly aimAssist: HTMLElement
+  /** 畫質預設：一次設定下面的解析度、抗鋸齒與畫面效果的細項 */
+  readonly preset: HTMLElement
+  /** 解析度 */
   readonly quality: HTMLElement
   readonly antialias: HTMLElement
+  readonly bloom: HTMLElement
+  readonly reflection: HTMLElement
+  readonly motionBlur: HTMLElement
   readonly volume: HTMLElement
   /** 滑鼠靈敏度的拉桿（`<input type="range">`），範圍與步距寫在 index.html */
   readonly mouse: Pick<HTMLInputElement, 'value' | 'addEventListener'>
@@ -73,6 +100,9 @@ export function createMenuSettings(
   let appliedLang: Lang = 'zh'
   let appliedQuality = DEFAULT_QUALITY
   let appliedAa = DEFAULT_ANTIALIAS
+  /** 這一次有畫面效果（裝置畫得了半浮點畫面）；沒有的話細項按不下去 */
+  let effectsAvailable = true
+  let appliedFx: PostFx = { ...DEFAULT_POST_FX }
   let appliedVolume: number | null = DEFAULT_VOLUME_DB
   let appliedAssist = false
   let appliedMouse = DEFAULT_MOUSE_SENSITIVITY
@@ -81,11 +111,14 @@ export function createMenuSettings(
   let draftLang: Lang = appliedLang
   let draftQuality = appliedQuality
   let draftAa = appliedAa
+  let draftFx: PostFx = { ...appliedFx }
   let draftVolume: number | null = appliedVolume
   let draftAssist = appliedAssist
   let draftMouse = appliedMouse
   let draftMode = appliedMode
   let draftRecenter = appliedRecenter
+  /** 正在看的那一頁。只決定顯示哪些列，不影響草稿 */
+  let tab: SettingsTab = 'general'
 
   // 【拉桿不跟著 `drawSettingRows` 重建】拖曳中換掉元素會讓拖曳斷掉；監聽器只掛一次
   el.mouse.addEventListener('input', () => {
@@ -107,20 +140,57 @@ export function createMenuSettings(
 
   /** 【沒有小圖示】畫質、抗鋸齒、音量都是抽象的，畫不出剪影；`.opt` 對純文字按鈕照樣成立 */
   function drawRows(): void {
+    optRow(el.tab, SETTINGS_TABS.map((p) => ({ labelKey: p.labelKey, value: p.value, sil: '' })),
+      tab, (v) => { tab = v; drawSettingRows() })
+    settings.querySelectorAll<HTMLElement>('[data-settings-page]').forEach((page) => {
+      page.hidden = page.dataset['settingsPage'] !== tab
+    })
     optRow(el.lang, LANGS.map((l) => ({ label: LANG_NAME[l], value: l, sil: '' })),
       draftLang, (v) => { draftLang = v; drawSettingRows() })
     optRow(el.aimAssist,
       AIM_ASSIST_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '' })),
       draftAssist, (v) => { draftAssist = v; drawSettingRows() })
+    const dpr = window.devicePixelRatio
+    const current = presetOf(
+      { pixelRatio: draftQuality, antialias: draftAa, fx: draftFx }, dpr, effectsAvailable,
+    )
+    // 【自訂不是一個能選的預設】它只標出「各項對不上任何預設」，按了不做事
+    optRow<PresetName | 'custom'>(el.preset, [
+      ...GRAPHICS_PRESETS.map((p) => ({
+        labelKey: p.labelKey, value: p.name as PresetName | 'custom', sil: '',
+        disabled: !presetAvailable(p.name, dpr, effectsAvailable),
+      })),
+      { labelKey: 'settings.quality.custom', value: 'custom', sil: '', disabled: current !== 'custom' },
+    ], current, (v) => {
+      if (v === 'custom') return
+      const g = presetGraphics(v, dpr, effectsAvailable)
+      draftQuality = g.pixelRatio
+      draftAa = g.antialias
+      // 【畫不了畫面效果時不動細項】那幾列按不下去，玩家看不到也改不回存檔
+      if (effectsAvailable) draftFx = g.fx
+      drawSettingRows()
+    })
     optRow(el.quality,
       QUALITY_LEVELS.map((lv) => ({
         labelKey: lv.labelKey, value: lv.pixelRatio, sil: '',
         disabled: !qualityAvailable(lv.pixelRatio, window.devicePixelRatio),
       })),
       draftQuality, (v) => { draftQuality = v; drawSettingRows() })
+    // 【FXAA 做在畫面效果的輸出趟裡】沒有畫面效果時按不下去
     optRow(el.antialias,
-      ANTIALIAS_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '' })),
+      ANTIALIAS_LEVELS.map((lv) => ({
+        labelKey: lv.labelKey, value: lv.value, sil: '', disabled: lv.value === 'fxaa' && !effectsAvailable,
+      })),
       draftAa, (v) => { draftAa = v; drawSettingRows() })
+    // 【裝置畫不了畫面效果時按不下去】都畫在半浮點畫面上，沒有它就沒有作用
+    for (const k of ['bloom', 'reflection'] as const) {
+      optRow(el[k],
+        POST_FX_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '', disabled: !effectsAvailable })),
+        draftFx[k], (v) => { draftFx = { ...draftFx, [k]: v }; drawSettingRows() })
+    }
+    optRow(el.motionBlur,
+      MOTION_BLUR_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '', disabled: !effectsAvailable })),
+      draftFx.motionBlur, (v) => { draftFx = { ...draftFx, motionBlur: v }; drawSettingRows() })
     optRow(el.volume,
       VOLUME_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.db, sil: '' })),
       draftVolume, (v) => { draftVolume = v; drawSettingRows() })
@@ -137,11 +207,13 @@ export function createMenuSettings(
     el.mouseValue.textContent = `${draftMouse.toFixed(1)}x`
   }
 
-  /** 【每次打開都從已生效的值重來】上一次按取消留下的挑選不該跟著回來 */
+  /** 【每次打開都從已生效的值、第一頁重來】上一次按取消留下的挑選不該跟著回來 */
   function openSettings(): void {
+    tab = 'general'
     draftLang = appliedLang
     draftQuality = appliedQuality
     draftAa = appliedAa
+    draftFx = { ...appliedFx }
     draftVolume = appliedVolume
     draftAssist = appliedAssist
     draftMouse = appliedMouse
@@ -153,12 +225,13 @@ export function createMenuSettings(
   }
 
   /**
-   * 按下恢復預設值：只改草稿，按確定才套用（抗鋸齒有變一樣先問重新載入）。
+   * 按下恢復預設值：只改草稿，按確定才套用（要重新載入的抗鋸齒一樣先問）。
    * 語言不在內：恢復預設不該把介面換成玩家看不懂的語言。
    */
   function resetSettings(): void {
     draftQuality = DEFAULT_QUALITY
     draftAa = DEFAULT_ANTIALIAS
+    if (effectsAvailable) draftFx = { ...DEFAULT_POST_FX }
     draftVolume = DEFAULT_VOLUME_DB
     draftAssist = DEFAULT_AIM_ASSIST
     draftMouse = DEFAULT_MOUSE_SENSITIVITY
@@ -172,13 +245,20 @@ export function createMenuSettings(
     return draftMode !== appliedMode || draftRecenter !== appliedRecenter
   }
 
+  function fxChanged(): boolean {
+    return draftFx.bloom !== appliedFx.bloom || draftFx.reflection !== appliedFx.reflection
+      || draftFx.motionBlur !== appliedFx.motionBlur
+  }
+
   /**
    * 按下確定。**動到要重新載入的項目就先問過再套用** —— 沒問就重整會讓玩家
    * 在毫無預期之下丟掉進行中的戰鬥。
    */
   function applySettings(): void {
-    if (draftAa !== appliedAa) { openOverlay(reloadAsk); return }
+    if (antialiasNeedsReload(appliedAa, draftAa, effectsAvailable)) { openOverlay(reloadAsk); return }
     if (draftQuality !== appliedQuality) hooks.onQuality(draftQuality)
+    if (draftAa !== appliedAa) hooks.onAntialias(draftAa)
+    if (fxChanged()) hooks.onPostFx({ ...draftFx })
     if (draftVolume !== appliedVolume) hooks.onVolume(draftVolume)
     if (draftAssist !== appliedAssist) hooks.onAimAssist(draftAssist)
     if (draftMouse !== appliedMouse) hooks.onMouseSensitivity(draftMouse)
@@ -191,19 +271,20 @@ export function createMenuSettings(
   /**
    * 警告框上按了「儲存並重新載入」。
    *
-   * 【其餘的要先送】`onAntialias` 會重新載入，它之後的程式碼不保證跑得到；漏送的話
+   * 【其餘的要先送】`onReload` 會重新載入，它之後的程式碼不保證跑得到；漏送的話
    * 玩家同時改的畫質、音量、瞄準輔助、滑鼠靈敏度會在重整後消失，而那看起來像是
    * 「確定沒有生效」。
    */
   function commitReload(): void {
     closeOverlay(reloadAsk)
     if (draftQuality !== appliedQuality) hooks.onQuality(draftQuality)
+    if (fxChanged()) hooks.onPostFx({ ...draftFx })
     if (draftVolume !== appliedVolume) hooks.onVolume(draftVolume)
     if (draftAssist !== appliedAssist) hooks.onAimAssist(draftAssist)
     if (draftMouse !== appliedMouse) hooks.onMouseSensitivity(draftMouse)
     if (controlChanged()) hooks.onControl(draftMode, draftRecenter)
     if (draftLang !== appliedLang) hooks.onLang(draftLang)
-    hooks.onAntialias(draftAa)
+    hooks.onReload(draftAa)
   }
 
   function renderLang(lang: Lang): void {
@@ -218,9 +299,21 @@ export function createMenuSettings(
     drawSettingRows()
   }
 
-  function renderAntialias(on: boolean): void {
-    appliedAa = on
-    draftAa = on
+  function renderAntialias(aa: Antialias): void {
+    appliedAa = aa
+    draftAa = aa
+    drawSettingRows()
+  }
+
+  /** `available`：這一次有畫面效果（裝置畫得了半浮點畫面，`render/hdrFrame.ts` 的 `hdrSupported`） */
+  function renderEffectsAvailable(available: boolean): void {
+    effectsAvailable = available
+    drawSettingRows()
+  }
+
+  function renderPostFx(fx: PostFx): void {
+    appliedFx = { ...fx }
+    draftFx = { ...fx }
     drawSettingRows()
   }
 
@@ -258,7 +351,7 @@ export function createMenuSettings(
 
   return {
     openSettings, applySettings, resetSettings, commitReload, cancelReload, drawSettingRows,
-    renderLang, renderQuality, renderAntialias, renderVolume, renderAimAssist, renderMouseSensitivity,
-    renderControl,
+    renderLang, renderQuality, renderAntialias, renderEffectsAvailable, renderPostFx, renderVolume, renderAimAssist,
+    renderMouseSensitivity, renderControl,
   }
 }

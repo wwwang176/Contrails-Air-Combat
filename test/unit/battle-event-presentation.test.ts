@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Quaternion, Vector3 } from 'three'
-import { createBattleEventPresentation } from '../../src/app/battleEventPresentation'
+import { createBattleEventPresentation, HIT_CHIP_MATCH, HIT_CHIP_RANGE } from '../../src/app/battleEventPresentation'
 import { World } from '../../src/world/World'
 import { Aircraft } from '../../src/aircraft/Aircraft'
 import { P51D } from '../../src/specs/p51d'
@@ -49,7 +49,7 @@ function setup() {
       emitBalloonPops: record('balloon'), emitBombBlasts: record('bomb'),
       emitTorpedoBlasts: record('torpedo'), shakeFlakBursts: record('flak'),
     },
-    debris: { emit: record('debris') }, debrisColorOf: () => 0,
+    debris: { emit: record('debris'), chip: vi.fn() }, debrisColorOf: () => 0x123456,
     spray: particle(), flakBursts: particle(),
   }
   const present = createBattleEventPresentation(deps)
@@ -133,5 +133,30 @@ describe('物理子步的事件呈現', () => {
     expect(visible[0]!.z).toBeCloseTo(1)
     expect(oldWorld.hitEvents.count).toBe(1)
     expect(world.damageEvents.count).toBe(0)
+  })
+  it('子彈打中飛機噴屑：取離受害者最近的彈著點、繼承它的速度；太遠的命中與鏡頭外的不噴', () => {
+    const { world, player, deps, present, terrain } = setup()
+    player.aircraft.state.position.set(100, 0, 0)
+    player.aircraft.state.velocity.set(150, 0, 0)
+    // 船被打中的那一筆離得遠，飛機的那一筆在機身上
+    pushImpact(world.hitEvents, 100 + HIT_CHIP_MATCH + 50, 0, 0, 0, 1, 0)
+    pushImpact(world.hitEvents, 102, 1, 0, 0, 0, 1)
+    pushDamage(world.damageEvents, player.index, -1, 0, 0, 0)
+    present(world, player, terrain, 1, false)
+    expect(deps.debris.chip).toHaveBeenCalledTimes(1)
+    expect(deps.debris.chip.mock.calls[0]!.slice(0, 10)).toEqual([102, 1, 0, 150, 0, 0, 0, 0, 1, 0x123456])
+
+    // 只有離得遠的命中：對不上受害者，不噴
+    pushImpact(world.hitEvents, 100 + HIT_CHIP_MATCH + 1, 0, 0, 0, 1, 0)
+    pushDamage(world.damageEvents, player.index, -1, 0, 0, 0)
+    present(world, player, terrain, 2, false)
+    expect(deps.debris.chip).toHaveBeenCalledTimes(1)
+
+    // 受害者在鏡頭的噴屑距離外
+    player.aircraft.state.position.set(HIT_CHIP_RANGE + 10, 0, 0)
+    pushImpact(world.hitEvents, HIT_CHIP_RANGE + 10, 0, 0, 0, 1, 0)
+    pushDamage(world.damageEvents, player.index, -1, 0, 0, 0)
+    present(world, player, terrain, 3, false)
+    expect(deps.debris.chip).toHaveBeenCalledTimes(1)
   })
 })

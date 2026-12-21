@@ -34,6 +34,10 @@ export const BLAST_LIGHT_INTENSITY = 3e4
 /** 基準彈的照射半徑，m。超過就完全不照（three 的截止距離）。**起始值。** */
 export const BLAST_LIGHT_DISTANCE = 400
 /**
+ * 爆炸照在煙上的半徑是燈的照射半徑乘這個數。地面與飛機照原半徑；砲口閃光照煙也照原半徑
+ */
+export const BLAST_SMOKE_REACH = 0.67
+/**
  * 離鏡頭超過這個距離的爆炸不點燈，m。遠處的一顆小炸彈不該搶走近處正在亮的
  * 那一盞，而那麼遠的閃光在畫面上也照不到什麼。
  */
@@ -141,7 +145,7 @@ export function createBlastLights(): BlastLights {
     l.distance = s > 0 ? radius[k]! : 0
     smokeUniforms.uBlastLightPos.value[k]!.copy(l.position)
     smokeUniforms.uBlastLightColor.value[k]!.set(base.r, base.g, base.b).multiplyScalar(s * f)
-    smokeUniforms.uBlastLightRadius.value[k] = l.distance
+    smokeUniforms.uBlastLightRadius.value[k] = l.distance * (muzzle[k] === 1 ? 1 : BLAST_SMOKE_REACH)
   }
 
   function ignite(x: number, y: number, z: number, s: number, distance: number,

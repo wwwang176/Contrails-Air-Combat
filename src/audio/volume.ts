@@ -1,6 +1,6 @@
 import type { MessageKey } from '../i18n'
 
-/** 設定頁的音量檔位。null 是關閉 —— 關閉時整個音訊暫停，不只是乘 0 */
+/** 設定頁的音量檔位，由大到小、設定頁照這個順序由左到右。null 是關閉 —— 關閉時整個音訊暫停，不只是乘 0 */
 /**
  * 混音留的餘裕，dB。**「高」是這個值，不是 0 dBFS。**
  *
@@ -14,10 +14,10 @@ import type { MessageKey } from '../i18n'
 export const MIX_HEADROOM_DB = -6
 
 export const VOLUME_LEVELS: readonly { labelKey: MessageKey; db: number | null }[] = [
-  { labelKey: 'common.off', db: null },
-  { labelKey: 'settings.volume.low', db: -12 },
-  { labelKey: 'settings.volume.mid', db: -6 },
   { labelKey: 'settings.volume.high', db: 0 },
+  { labelKey: 'settings.volume.mid', db: -6 },
+  { labelKey: 'settings.volume.low', db: -12 },
+  { labelKey: 'common.off', db: null },
 ]
 
 export const DEFAULT_VOLUME_DB = 0

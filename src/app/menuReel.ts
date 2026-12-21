@@ -5,7 +5,7 @@ import { markShotSeen, pickNextShot } from './reel/shotSelection'
 export { markShotSeen, pickNextShot, shotWeight } from './reel/shotSelection'
 import {
   Group,
-  type PerspectiveCamera, Quaternion, type Scene, Vector3,
+  type Object3D, type PerspectiveCamera, Quaternion, type Scene, Vector3,
 } from 'three'
 import { buildAircraft, buildAircraftLod, useAircraftLod, type AircraftModel } from '../render/geometry/buildAircraft'
 import { createTracers, type Tracers } from '../render/tracers'
@@ -135,6 +135,8 @@ export interface MenuReel {
    * 秒數的話，慢動作裡的煙、火、曳光照常速散開，只有飛機在慢
    */
   readonly rate: number
+  /** 這一段在飛的飛機（主模型與低模的根節點）接到 `out` 後面：動態模糊的來源。不配置記憶體 */
+  fillMovers(out: Object3D[]): void
   /** 放到第幾段的哪一秒、鏡頭在哪看哪。量測與截圖用（每次讀都配置，不要在幀迴圈裡讀） */
   readonly status: {
     readonly shot: string | null, readonly t: number
@@ -697,6 +699,14 @@ export function createMenuReel(stage: ReelStage): MenuReel {
     get props() { return props },
 
     get rate() { return rate },
+
+    fillMovers(out) {
+      for (let i = 0; i < actors.length; i++) {
+        const a = actors[i]!
+        if (a.model !== null) out.push(a.model.group)
+        if (a.lod !== null) out.push(a.lod.group)
+      }
+    },
 
     update(dt, time) {
       if (shot === null) {

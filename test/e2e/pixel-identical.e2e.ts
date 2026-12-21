@@ -32,7 +32,7 @@
  *
  * 【HUD 與效能疊層要藏掉】它們是 DOM，內容取決於暫停前那一刻的戰況，
  * 兩次執行不會一樣。HUD 用 CSS 蓋掉（`hidden` 屬性每幀被主迴圈重寫，
- * 改屬性沒有用），效能疊層按 F3。
+ * 改屬性沒有用），效能疊層也用 CSS 藏。開場運鏡先跳過、教學卡先按掉。
  *
  * 【不得使用 process / fs】檔名前綴寫死在下面的 `PREFIX`，改動前後各跑一次
  * 時手動改它。截圖由 playwright 自己寫檔。
@@ -100,11 +100,16 @@ async function main(): Promise<void> {
     await page.click('[data-act="skirmish"]')
     await page.click('#skirmish [data-act="fight"]')
     await page.waitForTimeout(3000)
+    // 開場運鏡的黑邊與教學卡都是 DOM，蓋在畫布上會被截進去
+    await page.keyboard.press('Space')
+    await page.waitForTimeout(1000)
+    await page.locator('button:has-text("了解")').click({ timeout: 3000 }).catch(() => {})
+    await page.waitForTimeout(500)
 
     // HUD 是 DOM 疊層，內容隨戰況。`hidden` 屬性每幀被主迴圈重寫，只有 CSS
-    // 蓋得住
-    await page.addStyleTag({ content: '#hud { display: none !important }' })
-    await page.keyboard.press('F3')            // 收掉效能疊層
+    // 蓋得住。`#hud-mask` 是另一張 HUD 畫布（敵我標記、黑視），`__still` 不重畫它。
+    // 效能疊層（`#perf`）的數字每幀在跳
+    await page.addStyleTag({ content: '#hud, #hud-mask, #perf { display: none !important }' })
 
     // 只留天空、海與島。飛機的出生位置、粒子的亂數不可重現，所以關掉。
     //
@@ -132,7 +137,8 @@ async function main(): Promise<void> {
       // 兩幀：一幀讓 `__still` 寫下的姿態進到畫面，一幀確定畫面已經穩定
       await page.waitForTimeout(120)
       const tag = alt === 3000 ? '' : `-a${alt}`
-      await page.screenshot({ path: `${SHOTS}${PREFIX}-y${yaw}-p${pitch}${tag}.png` })
+      // 只拍 3D 畫布的範圍。蓋在上面的 DOM 一樣會被拍進去，所以上面要先藏掉
+      await page.locator('#scene').screenshot({ path: `${SHOTS}${PREFIX}-y${yaw}-p${pitch}${tag}.png` })
       n++
     }
     for (const yaw of YAWS) {

@@ -185,4 +185,36 @@ describe('近煙 shader 與繪製狀態', () => {
     expect(cameraSmokeEnabled.value).toBe(0)
     effect.dispose()
   })
+  /** 畫面效果開著時：與主場景同一趟畫，第二趟不畫；沒煙時兩個物件藏起來 */
+  it('掛進主場景後排在最後、不畫第二趟，沒有煙時藏起來', async () => {
+    const world = new Scene()
+    const view = new PerspectiveCamera()
+    const effect = createCameraSmoke(new Texture())
+    const compiled: unknown[] = []
+    const renderer = {
+      autoClear: true, info: { autoReset: true },
+      render() { throw new Error('掛進主場景後不該畫第二趟') },
+      compileAsync(s: unknown) { compiled.push(s); return Promise.resolve() },
+    } as unknown as WebGLRenderer
+    await effect.compile(renderer)
+    expect(compiled).toHaveLength(1)
+    effect.attach(world)
+    const names = world.children.map((o) => o.name)
+    expect(names).toEqual(['cameraSmoke.projected', 'cameraSmoke.volume'])
+    for (const o of world.children) expect(o.renderOrder).toBeGreaterThan(1000)
+    expect(world.children[1]!.renderOrder).toBeGreaterThan(world.children[0]!.renderOrder)
+    await effect.compile(renderer)
+    expect(compiled).toHaveLength(1)
+    const pool = smoke(world, new Color(0.1, 0.1, 0.1))
+    effect.update(world, view, 1 / 60, 1 / 60)
+    effect.render(renderer)
+    expect(world.children[0]!.visible || world.children[1]!.visible).toBe(true)
+    pool.dispose()
+    pools.length = 0
+    view.position.x = 300
+    effect.update(world, view, 1 / 60, 1 / 60)
+    expect(world.children[0]!.visible).toBe(false)
+    expect(world.children[1]!.visible).toBe(false)
+    effect.dispose()
+  })
 })

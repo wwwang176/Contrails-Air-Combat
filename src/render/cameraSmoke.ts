@@ -6,6 +6,12 @@ import { cameraSmokeEnabled, cameraSmokeResponse } from './cameraSmokeField'
 import { createCameraSmokeMask } from './cameraSmokeMask'
 import { createCameraSmokeProjection } from './cameraSmokeProjection'
 
+/** 遮罩最濃處低於這個值就不畫 */
+const SMOKE_THRESHOLD = 0.00001
+
+/** 掛進主場景時的 `renderOrder`：大於場上所有物件 */
+const ATTACHED_RENDER_ORDER = 2000
+
 /** 空間煙霧與鏡頭內霧分開合成；原煙片與遮罩共用逐顆交接程度。 */
 export function createCameraSmoke(texture: Texture) {
   const mask = createCameraSmokeMask(texture)
@@ -62,8 +68,32 @@ export function createCameraSmoke(texture: Texture) {
   volume.renderOrder = 1
   volume.visible = false
   scene.add(projected.object, volume)
+  /** 畫面效果開著時掛進的主場景（`attach`）；null 表示自己畫第二趟 */
+  let host: Scene | null = null
   return {
     stats: mask.stats,
+    /**
+     * 畫面效果開著時把兩個物件掛進主場景，與場景同一次 `render()` 畫完。
+     *
+     * 【不能第二趟疊上去】半浮點畫面多重取樣時，three 每畫完一趟就 resolve 並 invalidate
+     * 多重取樣的顏色附件，第二趟底下的場景是未定義的。
+     *
+     * 【排在最後】`renderOrder` 大於場上所有物件（最大的是天空、雲深度、探照燈光幕的 1000），
+     * 與第二趟疊上去的順序相同。兩支著色器直接寫 `gl_Position`，用哪一台相機畫都一樣。
+     *
+     * 【沒煙時自己藏】遮罩最濃處低於門檻時，投影煙沒有格子、體積煙濃度也低於門檻，
+     * `update` 會把兩個都設成看不見，與第二趟的門檻同義。
+     */
+    attach(world: Scene): void {
+      host = world
+      projected.object.renderOrder = ATTACHED_RENDER_ORDER
+      volume.renderOrder = ATTACHED_RENDER_ORDER + 1
+      world.add(projected.object, volume)
+    },
+    /** 暖機：編譯兩支煙的著色器。掛進主場景時由主場景的編譯涵蓋 */
+    compile(renderer: WebGLRenderer): Promise<unknown> {
+      return host === null ? renderer.compileAsync(scene, camera) : Promise.resolve()
+    },
     update(world: Scene, view: PerspectiveCamera, frameSeconds: number, worldSeconds: number): void {
       view.updateWorldMatrix(true, false)
       view.getWorldPosition(eye)
@@ -83,8 +113,9 @@ export function createCameraSmoke(texture: Texture) {
       uniforms.near.value = view.near
       time += worldSeconds; uniforms.time.value = time
     },
+    /** 第二趟疊在畫布上。掛進主場景時不做事 */
     render(renderer: WebGLRenderer): void {
-      if (mask.stats.maxDensity < 0.00001) return
+      if (host !== null || mask.stats.maxDensity < SMOKE_THRESHOLD) return
       const autoClear = renderer.autoClear, autoReset = renderer.info.autoReset
       renderer.autoClear = false; renderer.info.autoReset = false
       try {

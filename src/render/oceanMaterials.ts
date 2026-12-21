@@ -5,6 +5,7 @@ import {
   UnsignedByteType, Vector2, Vector3, WebGLRenderTarget,
   type WebGLProgramParametersWithUniforms,
 } from 'three'
+import { GLOW_GAIN } from './glowGain'
 import { SKY_GRADIENT_POWER, SKY_HORIZON, SKY_ZENITH } from './sky'
 import type { DayPalette } from './timeOfDay'
 import type { ShoreFieldData } from '../world/archipelago'
@@ -92,6 +93,8 @@ export function createOceanMaterials(shore: ShoreFieldData | null, useTable: boo
     uDensity: { value: SPARKLE_DENSITY },
     uTwinkle: { value: SPARKLE_TWINKLE },
     uSparkleStrength: { value: SPARKLE_STRENGTH },
+    // 光暈的推亮倍率，所有海面共用 glowGain 那一個物件
+    uGlowSea: GLOW_GAIN.sea,
     uEnvelopePow: { value: SPARKLE_ENVELOPE_POW },
     uFaceTint: { value: FACE_TINT },
     uFaceLift: { value: FACE_CREST_LIFT },

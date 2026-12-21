@@ -3,15 +3,22 @@ import {
   PerspectiveCamera,
   Scene,
   WebGLRenderer,
+  type Camera,
   type FogExp2,
   type Mesh,
+  type Object3D,
 } from 'three'
+import { installHdrChunks } from './hdrChunks'
+import { createHdrFrame, hdrSupported, type HdrFrame } from './hdrFrame'
+import { syncGlowGains } from './glowGain'
+import { CLOUD_LDR_UNIFORM } from './clouds'
+import { createEnvironment, enableReflection } from './environment'
 import { applyLightPalette, createLights, type Lights } from './lighting'
 import { applySkyPalette, createSky } from './sky'
 import { createFog } from './fog'
 import { setOceanRenderer } from './ocean'
 import { installLightSkip } from './lightSkip'
-import { DEFAULT_QUALITY, pixelRatioFor, readAntialias } from './quality'
+import { DEFAULT_QUALITY, pixelRatioFor, readAntialias, readPostFx } from './quality'
 import { DAY_PALETTES, paletteSkyColorAt, type DayPalette, type TimeOfDay } from './timeOfDay'
 
 /** 近平面，m。**沒有動過** —— 深度精度幾乎全由它決定。 */
@@ -72,6 +79,25 @@ export interface SceneContext {
    * 所以降檔位時儀表與文字仍然是原生清晰度。
    */
   setQuality(pixelRatio: number): void
+  /**
+   * 畫一幀到畫布。畫面效果關著時就是 `renderer.render(scene, camera)`；開著時畫進半浮點
+   * 畫面再跑輸出趟。**畫到畫布一律走這裡** —— 直接呼叫 `renderer.render` 的那一處在開著時
+   * 會跳過色調曲線，而且霧色是編碼過的值、整張畫面偏亮。
+   */
+  draw(scene: Object3D, camera: Camera): void
+  /** 畫面效果的畫面；關著（或裝置不支援）時是 null */
+  readonly hdr: HdrFrame | null
+}
+
+export interface SceneOptions {
+  /**
+   * 畫面效果（`render/hdrFrame.ts`）。預設關。
+   *
+   * 【由呼叫端給，不在這裡讀設定】工具頁也建場景，而它們直接呼叫 `renderer.render` 畫到
+   * 畫布；開著的話 chunk 會裝上卻沒有輸出趟，霧色被編碼兩次。只有遊戲本體傳
+   * `effectsRequested(location.search)`。
+   */
+  effects?: boolean
 }
 
 /** 給 `setPalette` 用的暫存。模組私有，禁止跨模組共用。 */
@@ -84,12 +110,28 @@ const FOG_SCRATCH = /* @__PURE__ */ new Color()
 export function createScene(
   canvas: HTMLCanvasElement,
   timeOfDay: TimeOfDay = 'noon',
+  options: SceneOptions = {},
 ): SceneContext {
   // 【沒亮的點光源不算】改的是 three 的 chunk，必須在第一次編譯之前
   installLightSkip()
-  // 【抗鋸齒只能在這裡決定】它是建立 context 的參數，事後換不了 —— 設定改了
-  // 之後要重新載入才生效，見 `render/quality.ts` 與 `ui/menu.ts` 的設定列
-  const renderer = new WebGLRenderer({ canvas, antialias: readAntialias() })
+  // 【畫面效果只能在這裡決定】chunk 要在第一次編譯前改寫；開著時抗鋸齒改由半浮點畫面
+  // 自己做，畫布本身不帶
+  const effects = (options.effects ?? false) && hdrSupported()
+  if (effects) installHdrChunks()
+  // 【沒有畫面效果時多重取樣只能在這裡決定】它是建立 context 的參數，事後換不了 ——
+  // 設定改了之後要重新載入才生效，見 `render/quality.ts` 的 `antialiasNeedsReload`
+  const aa = readAntialias()
+  const renderer = new WebGLRenderer({ canvas, antialias: !effects && aa === 'msaa' })
+  const fx = readPostFx()
+  const hdr = effects
+    ? createHdrFrame(renderer, { aa, bloom: fx.bloom, motionBlur: fx.motionBlur })
+    : null
+  // 增益是模組層級的共用 uniform：沒開畫面效果時也寫一次 1
+  syncGlowGains(hdr !== null && hdr.options.bloom)
+  CLOUD_LDR_UNIFORM.value = hdr === null ? 1 : 0
+  // 環境反射只在畫面效果開著時有：關著時材質沒有環境圖
+  const environment = effects ? createEnvironment(renderer) : null
+  enableReflection(fx.reflection)
   // 【要排在建地形之前】海面的逐面量表需要一個 renderer 才畫得出來，而
   // 沒登記時近海會退回逐片段自己算（畫面相同，只是比較慢）
   setOceanRenderer(renderer)
@@ -129,6 +171,8 @@ export function createScene(
     // 去排版。dpr=2 的螢幕上版面就變成視窗的兩倍大，只看得到左上四分之一，
     // 畫面中心跑到右下角。dpr=1 完全正常，所以很容易漏掉。
     renderer.setSize(w, h)
+    // 半浮點畫面跟著繪圖緩衝的像素數（含 pixel ratio）
+    hdr?.setSize(canvas.width, canvas.height)
     camera.aspect = w / h
     camera.updateProjectionMatrix()
   }
@@ -146,6 +190,7 @@ export function createScene(
     paletteSkyColorAt(0, p, FOG_SCRATCH)
     fog.color.copy(FOG_SCRATCH)
     fog.density = p.fogDensity
+    environment?.update(p)
   }
 
   // 【一律走同一條路徑】正午那一組的每個欄位都直接引用模組層的常數，所以
@@ -161,5 +206,9 @@ export function createScene(
     resize()
   }
 
-  return { renderer, scene, camera, sky, lights, setPalette, resize, setQuality }
+  const draw = hdr === null
+    ? (s: Object3D, c: Camera): void => { renderer.render(s, c) }
+    : (s: Object3D, c: Camera): void => { hdr.draw(s, c) }
+
+  return { renderer, scene, camera, sky, lights, setPalette, resize, setQuality, draw, hdr }
 }

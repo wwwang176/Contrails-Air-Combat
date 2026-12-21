@@ -137,6 +137,36 @@ export const CLOUD_SKY = 0.45
 export const CLOUD_AMBIENT = 1
 const CLOUD_SUN_REF = 2.2
 
+/**
+ * 逆光：看的方向越接近太陽，整朵雲薄的外圍加上 `rim` 倍的日光（線性，過得了光暈門檻），
+ * 厚的中間暗 `dark`。外圍是從鏡頭看過去離雲心 `edgeFrom`～`edgeTo` 倍半徑（雲塊撒在 0.75 倍
+ * 半徑內、本身約一倍半徑寬，輪廓約在 1.2 倍）。外圍 = 離雲心的距離 ＋ 雲塊照片的透明度 ×
+ * `shape` 倍半徑：只有前者，暗的中間是一個正圓；只有後者，雲裡面每團雲塊的邊都會亮，整朵雲
+ * 變成大理石紋。`power` 是夾角的次方，越大越只在太陽附近；太陽本體亮度
+ * 到 `discRef` 時全強、0（雷雨）時沒有
+ */
+export const CLOUD_BACKLIT = { rim: 3, power: 6, dark: 0.25, edgeFrom: 0.3, edgeTo: 1.15, shape: 0.4, discRef: 10 }
+
+/**
+ * 逆光的 `rim`、`power`、`dark`（`CLOUD_BACKLIT`），所有雲共用。量測出口 `__cloudBack` 就地改它
+ */
+export const CLOUD_BACKLIT_UNIFORM = {
+  value: new Vector3(CLOUD_BACKLIT.rim, CLOUD_BACKLIT.power, CLOUD_BACKLIT.dark),
+}
+
+/**
+ * 1 = 這一次畫在 8 位元畫面上（沒有畫面效果）：雲邊的亮度等比例壓回 1 以內。所有雲共用，
+ * 建 renderer 時（`scene.ts`）寫一次
+ */
+export const CLOUD_LDR_UNIFORM = { value: 0 }
+
+/** 天空的太陽（`sky.ts` 的 uniform）：方向（單位向量、指向太陽）、顏色、本體亮度 */
+export interface CloudSun {
+  readonly dir: { value: Vector3 }
+  readonly color: { value: Color }
+  readonly disc: { value: number }
+}
+
 /** 一朵雲幾團雲塊 */
 export function cloudPuffCount(radius: number): number {
   return Math.min(CLOUD_PUFFS_MAX, Math.max(CLOUD_PUFFS_MIN, Math.round(radius / CLOUD_PUFF_SPACING)))
@@ -263,7 +293,13 @@ export function injectCloudPuff(shader: { vertexShader: string; fragmentShader: 
        attribute vec4 aExtent;
        attribute float aRank;
        varying float vAlpha;
-       varying float vCloudDist;`,
+       varying float vCloudDist;${depthOnly ? '' : `
+       attribute vec4 aCloud;
+       uniform vec3 uCloudSunDir;
+       varying float vCloudSun;
+       varying vec3 vCloudCenter;
+       varying vec3 vCloudView;
+       varying float vCloudRadius;`}`,
     )
     .replace(
       '#include <uv_vertex>',
@@ -298,19 +334,34 @@ export function injectCloudPuff(shader: { vertexShader: string; fragmentShader: 
          position.y * aExtent.y + aExtent.w);
        mvPosition.xy += (right2 * local.x + up2 * local.y) * instScale;${depthOnly ? `
        // 深度往後推（CLOUD_DEPTH_PUSH）：同一朵雲的雲塊互不阻擋
-       mvPosition.z -= instScale * ${CLOUD_DEPTH_PUSH.toFixed(3)};` : ''}
+       mvPosition.z -= instScale * ${CLOUD_DEPTH_PUSH.toFixed(3)};` : `
+       // 看的方向與太陽的夾角（餘弦）。一塊雲塊只佔很小的角度，逐頂點算再內插就夠
+       vCloudSun = dot(normalize(mvPosition.xyz), normalize((viewMatrix * vec4(uCloudSunDir, 0.0)).xyz));
+       // 整朵雲的中心與這個頂點，都在視空間（逆光的「外圍」在片段裡算）
+       vCloudCenter = (modelViewMatrix * vec4(aCloud.xyz, 1.0)).xyz;
+       vCloudView = mvPosition.xyz;
+       vCloudRadius = aCloud.w;`}
        gl_Position = projectionMatrix * mvPosition;
        // 【幾乎透明的不畫】中心離相機不到 CLOUD_CULL_NEAR 的雲塊不透明度不到 5%，照樣光柵化的話
        // 穿雲時是十幾層全螢幕的透明混合。四個頂點的中心深度相同，整塊一起移出裁切範圍
        // 遠處被丟掉、超出最遠距離的雲塊也一樣整塊移出
        if (vCloudDist < ${CLOUD_CULL_NEAR.toFixed(1)} || vAlpha <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);`,
     )
+  const b = CLOUD_BACKLIT
   shader.fragmentShader = shader.fragmentShader
     .replace(
       '#include <common>',
       `#include <common>
        varying float vAlpha;
-       varying float vCloudDist;`,
+       varying float vCloudDist;${depthOnly ? '' : `
+       uniform vec3 uCloudSunColor;
+       uniform float uCloudSunDisc;
+       uniform vec3 uCloudBacklit;
+       uniform float uCloudLdr;
+       varying float vCloudSun;
+       varying vec3 vCloudCenter;
+       varying vec3 vCloudView;
+       varying float vCloudRadius;`}`,
     )
     // 深度那一遍只寫核心：透明度不到 CLOUD_DEPTH_CUTOFF 的柔邊與淡出中的雲塊不寫深度。
     // 顏色那一遍把照片內部的明暗往白色拉（CLOUD_FLATTEN）；雲底變暗與時段雲色在之後的逐塊顏色裡乘上
@@ -320,13 +371,32 @@ export function injectCloudPuff(shader: { vertexShader: string; fragmentShader: 
         ? `#include <map_fragment>
        if (diffuseColor.a * vAlpha * smoothstep(${CLOUD_FADE_NEAR.toFixed(1)}, ${CLOUD_FADE_FAR.toFixed(1)}, vCloudDist) < ${CLOUD_DEPTH_CUTOFF.toFixed(3)}) discard;`
         : `#include <map_fragment>
-       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), ${CLOUD_FLATTEN.toFixed(3)});`,
+       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), ${CLOUD_FLATTEN.toFixed(3)});
+       float cloudTexA = diffuseColor.a;`,
     )
     .replace(
       '#include <dithering_fragment>',
       `#include <dithering_fragment>
        gl_FragColor.a *= vAlpha * smoothstep(${CLOUD_FADE_NEAR.toFixed(1)}, ${CLOUD_FADE_FAR.toFixed(1)}, vCloudDist);`,
     )
+  if (depthOnly) return
+  // 逆光（CLOUD_BACKLIT）排在霧與色彩轉換之前：遠處的銀邊照樣融進霧裡
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <opaque_fragment>',
+    `// 外圍：雲心到這個像素視線的垂直距離（公尺）除以半徑。雲塊照片透明的地方再往外推一點，
+       // 明暗的交界跟著雲塊的形狀走，不是一個正圓。不用畫面座標：雲心在鏡頭平面後面時除以
+       // 深度會變號，貼著雲飛的那一幀銀邊會整片變暗
+       float cloudR = length(cross(normalize(vCloudView), vCloudCenter)) / vCloudRadius;
+       float cloudThin = smoothstep(${b.edgeFrom.toFixed(3)}, ${b.edgeTo.toFixed(3)},
+         cloudR + ${b.shape.toFixed(3)} * (1.0 - cloudTexA));
+       float cloudBack = pow(max(vCloudSun, 0.0), uCloudBacklit.y)
+         * clamp(uCloudSunDisc / ${b.discRef.toFixed(3)}, 0.0, 1.0);
+       outgoingLight *= 1.0 - uCloudBacklit.z * cloudBack * (1.0 - cloudThin);
+       outgoingLight += uCloudSunColor * (uCloudBacklit.x * cloudBack * cloudThin);
+       // 沒有半浮點畫面時超過 1 會逐通道裁掉，橘色的銀邊偏成黃綠：等比例壓回 1 以內
+       outgoingLight /= mix(1.0, max(1.0, max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b))), uCloudLdr);
+       #include <opaque_fragment>`,
+  )
 }
 
 export interface Clouds {
@@ -352,8 +422,14 @@ const ROT = new Quaternion()
 const TINT = new Color()
 const PUFF: CloudPuff = { dx: 0, dy: 0, dz: 0, size: 0, shade: 1, tile: 0, flip: false, rank: 0 }
 
-/** `atlas` 是雲塊貼圖集（`CLOUD_ATLAS_URL`）：白色、透明度在 alpha */
-export function createClouds(atlas: Texture, capacity = CLOUD_PUFF_CAPACITY): Clouds {
+/**
+ * `atlas` 是雲塊貼圖集（`CLOUD_ATLAS_URL`）：白色、透明度在 alpha。`sun` 給天空的太陽
+ * uniform（共用同一個物件，換時段不必另外通知）；不給的話沒有逆光
+ */
+export function createClouds(
+  atlas: Texture, capacity = CLOUD_PUFF_CAPACITY,
+  sun: CloudSun = { dir: { value: new Vector3(0, 1, 0) }, color: { value: new Color(1, 1, 1) }, disc: { value: 0 } },
+): Clouds {
   atlas.colorSpace = SRGBColorSpace
   // 四邊形的頂點落在 [-0.5, 0.5]，縮放值就是直徑
   const geometry = new PlaneGeometry(1, 1)
@@ -362,7 +438,10 @@ export function createClouds(atlas: Texture, capacity = CLOUD_PUFF_CAPACITY): Cl
   const flips = new InstancedBufferAttribute(new Float32Array(capacity), 1)
   const extents = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4)
   const ranks = new InstancedBufferAttribute(new Float32Array(capacity), 1)
+  /** 每團雲塊那一朵雲的中心（雲底往上半個雲頂高）與半徑：逆光的外圍照整朵雲算 */
+  const owners = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4)
   geometry.setAttribute('aRank', ranks)
+  geometry.setAttribute('aCloud', owners)
   geometry.setAttribute('aAlpha', alphas)
   geometry.setAttribute('aTile', tiles)
   geometry.setAttribute('aFlip', flips)
@@ -371,7 +450,14 @@ export function createClouds(atlas: Texture, capacity = CLOUD_PUFF_CAPACITY): Cl
   const material = new MeshBasicMaterial({
     color: 0xffffff, map: atlas, transparent: true, depthWrite: false, blending: NormalBlending,
   })
-  material.onBeforeCompile = (s): void => injectCloudPuff(s)
+  material.onBeforeCompile = (s): void => {
+    injectCloudPuff(s)
+    s.uniforms['uCloudSunDir'] = sun.dir
+    s.uniforms['uCloudSunColor'] = sun.color
+    s.uniforms['uCloudSunDisc'] = sun.disc
+    s.uniforms['uCloudBacklit'] = CLOUD_BACKLIT_UNIFORM
+    s.uniforms['uCloudLdr'] = CLOUD_LDR_UNIFORM
+  }
   material.customProgramCacheKey = () => 'clouds'
   // 【深度那一遍是實心物件】不透明的那一批在所有半透明物件之前畫：雲核心後面的煙、同一朵雲
   // 背面的雲塊，深度都比不過而被擋掉；只寫深度、不寫顏色
@@ -420,6 +506,7 @@ export function createClouds(atlas: Texture, capacity = CLOUD_PUFF_CAPACITY): Cl
           const e = CLOUD_TILES[PUFF.tile]!
           ;(extents.array as Float32Array).set(e, n * 4)
           ;(ranks.array as Float32Array)[n] = PUFF.rank
+          ;(owners.array as Float32Array).set([c.x, c.y + 0.5 * CLOUD_DOME * c.radius, c.z, c.radius], n * 4)
           n++
         }
       })
@@ -431,6 +518,7 @@ export function createClouds(atlas: Texture, capacity = CLOUD_PUFF_CAPACITY): Cl
       flips.needsUpdate = true
       extents.needsUpdate = true
       ranks.needsUpdate = true
+      owners.needsUpdate = true
     },
 
     clear() {

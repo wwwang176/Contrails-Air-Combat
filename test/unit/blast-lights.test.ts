@@ -3,7 +3,7 @@ import { Vector3, type PointLight } from 'three'
 import {
   BLAST_LIGHT_COUNT, BLAST_LIGHT_CULL, BLAST_LIGHT_INTENSITY, BLAST_LIGHT_SECONDS_MAX,
   BLAST_LIGHT_SECONDS_MIN, blastLightFalloff, blastLightSeconds, createBlastLights,
-  BLAST_LIGHT_DISTANCE, MUZZLE_LIGHT_INTENSITY, MUZZLE_LIGHT_DISTANCE, MUZZLE_LIGHT_SECONDS,
+  BLAST_LIGHT_DISTANCE, BLAST_SMOKE_REACH, MUZZLE_LIGHT_INTENSITY, MUZZLE_LIGHT_DISTANCE, MUZZLE_LIGHT_SECONDS,
   type BlastLights,
 } from '../../src/render/blastLights'
 import { ordnanceShakeScale } from '../../src/camera/cameraShake'
@@ -242,5 +242,13 @@ describe('createBlastLights：固定幾盞的燈池', () => {
     expect(b.smokeUniforms.uBlastLightRadius.value[k]).toBeGreaterThan(0)
     b.step(BLAST_LIGHT_SECONDS_MAX + 0.01)
     for (const c of colors) expect(c.lengthSq()).toBe(0)
+  })
+
+  it('爆炸照煙的半徑是燈的照射半徑 × BLAST_SMOKE_REACH；砲口閃光照原半徑', () => {
+    const b = createBlastLights()
+    b.flash(30, 0, -40, 1, CAM)
+    const k = lightsOf(b).findIndex((l) => l.intensity > 0)
+    expect(b.smokeUniforms.uBlastLightRadius.value[k]).toBeCloseTo(lightsOf(b)[k]!.distance * BLAST_SMOKE_REACH, 6)
+    expect(BLAST_SMOKE_REACH).toBeLessThan(1)
   })
 })

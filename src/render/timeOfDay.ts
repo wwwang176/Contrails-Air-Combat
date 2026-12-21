@@ -1,5 +1,5 @@
 import { Color, Vector3 } from 'three'
-import { SKY_GRADIENT_POWER, SKY_HORIZON, SKY_ZENITH } from './sky'
+import { SKY_GRADIENT_POWER, SKY_HORIZON, SKY_ZENITH, SUN_DISC } from './sky'
 import { SEA_COLOR, SEA_HORIZON_COLOR } from './oceanStyle'
 import { FOG_DENSITY, MARITIME_FOG_DENSITY } from './fog'
 import type { TerrainKind } from '../world/terrainKind'
@@ -48,6 +48,11 @@ export interface DayPalette {
   readonly sunDir: readonly [number, number, number]
   readonly sunColor: number
   readonly sunIntensity: number
+  /**
+   * 天空上太陽本體與日暈的亮度（線性，乘在 `sunColor` 上；見 `sky.ts` 的 `SUN_DISC`）。
+   * 0 = 看不到太陽。夜間是月亮
+   */
+  readonly sunDisc: number
   readonly hemiSky: number
   readonly hemiGround: number
   readonly hemiIntensity: number
@@ -105,6 +110,7 @@ export const DAY_PALETTES: Readonly<Record<TimeOfDay, DayPalette>> = {
     sunDir: [-0.62, 0.13, 0.77],
     sunColor: 0xffc79a,
     sunIntensity: 1.5,
+    sunDisc: 10,
     hemiSky: 0xa8c2dc,
     hemiGround: 0x2b3138,
     hemiIntensity: 0.6,
@@ -126,6 +132,7 @@ export const DAY_PALETTES: Readonly<Record<TimeOfDay, DayPalette>> = {
     sunDir: [-0.4, 0.8, 0.45],
     sunColor: 0xfff2e0,
     sunIntensity: 2.2,
+    sunDisc: SUN_DISC,
     hemiSky: 0xbfd8ee,
     hemiGround: 0x2a3a48,
     hemiIntensity: 0.9,
@@ -147,6 +154,7 @@ export const DAY_PALETTES: Readonly<Record<TimeOfDay, DayPalette>> = {
     sunDir: [0.72, 0.1, 0.68],
     sunColor: 0xff9645,
     sunIntensity: 1.7,
+    sunDisc: 10,
     hemiSky: 0x8c9ab8,
     hemiGround: 0x2c2622,
     hemiIntensity: 0.5,
@@ -169,6 +177,8 @@ export const DAY_PALETTES: Readonly<Record<TimeOfDay, DayPalette>> = {
     sunDir: [0.35, 0.62, -0.5],
     sunColor: 0xc2d2ee,
     sunIntensity: 0.38,
+    // 月亮：剛過光暈門檻，只有一小圈
+    sunDisc: 2.5,
     hemiSky: 0x2b3c58,
     hemiGround: 0x070a10,
     hemiIntensity: 0.26,
@@ -198,6 +208,7 @@ export const DAY_PALETTES: Readonly<Record<TimeOfDay, DayPalette>> = {
     sunDir: [-0.55, 0.42, 0.72],
     sunColor: 0xfff0dc,
     sunIntensity: 1.5,
+    sunDisc: 18,
     hemiSky: 0xb9c2cc,
     hemiGround: 0x3a3630,
     hemiIntensity: 0.8,
@@ -229,6 +240,8 @@ export const DAY_PALETTES: Readonly<Record<TimeOfDay, DayPalette>> = {
     sunDir: [-0.3, 0.85, 0.4],
     sunColor: 0xc9ced6,
     sunIntensity: 0.55,
+    // 整片積雨雲擋著，看不到太陽
+    sunDisc: 0,
     hemiSky: 0x8b939c,
     hemiGround: 0x22272b,
     hemiIntensity: 0.75,
@@ -268,6 +281,7 @@ export const DAY_PALETTES: Readonly<Record<TimeOfDay, DayPalette>> = {
     sunDir: [0.93, 0.174, 0.32],
     sunColor: 0xe8eefc,
     sunIntensity: 4.5,
+    sunDisc: 12,
     hemiSky: 0xdce4ec,
     hemiGround: 0xaab4be,
     hemiIntensity: 1.5,

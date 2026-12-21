@@ -5,6 +5,7 @@ import {
 } from 'three'
 import { hash01 } from '../core/hash'
 import { applyFireFog } from './fireFog'
+import { injectGlowGain, type GlowKind } from './glowGain'
 import { injectBillboard, injectCameraSmoke } from './particleShader'
 import { cameraSmokeEnabled, registerCameraSmoke, unregisterCameraSmoke, type CameraSmokeSource } from './cameraSmokeField'
 import { SMOKE_WIND } from './wind'
@@ -85,6 +86,8 @@ export interface ParticleConfig {
   fog?: number
   /** 煙／蒸汽／揚塵進入鏡頭時交接給煙內遮罩；火焰、水花與碎土不啟用。 */
   cameraSmoke?: boolean
+  /** 自己發光的池子：光暈開著時乘哪一類的發光增益（`render/glowGain.ts`）。省略 = 不乘 */
+  glow?: GlowKind
 }
 
 export interface Particles {
@@ -322,6 +325,7 @@ export function createParticles(cfg: ParticleConfig): Particles {
   })
   const soft = cfg.alphaMap === undefined
   const fog = cfg.fog
+  const glow = cfg.glow
   const additive = cfg.blending === AdditiveBlending
   material.onBeforeCompile = (s): void => {
     injectBillboard(s, soft)
@@ -330,10 +334,11 @@ export function createParticles(cfg: ParticleConfig): Particles {
       s.uniforms.uCameraSmokeEnabled = cameraSmokeEnabled
     }
     if (fog !== undefined) applyFireFog(s, fog, additive)
+    if (glow !== undefined) injectGlowGain(s, glow)
   }
   // 【火的池子要有自己的 program key】預設的 key 是 onBeforeCompile 的原始碼，
   // 火與煙的字串一模一樣 —— 共用的話後建的拿到前一個的程式，煙變成只吃一半霧
-  material.customProgramCacheKey = () => `particles-fog:${fog}:${additive ? 'add' : 'norm'}:${soft ? 'soft' : 'map'}:cameraSmoke-v2:${!!cfg.cameraSmoke}`
+  material.customProgramCacheKey = () => `particles-fog:${fog}:${additive ? 'add' : 'norm'}:${soft ? 'soft' : 'map'}:cameraSmoke-v2:${!!cfg.cameraSmoke}:glow:${glow ?? '-'}`
 
   const object = new InstancedMesh(geometry, material, capacity)
   object.instanceMatrix.setUsage(DynamicDrawUsage)

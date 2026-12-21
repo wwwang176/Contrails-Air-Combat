@@ -267,7 +267,7 @@ export function createGroundBattle(
   // 【比真的大一號】玩家在 1.5～2 km 外往下看，照實的 3 m 槍焰只有兩三個像素
   const flash = createParticles({
     capacity: 256, blending: AdditiveBlending, life: 0.18, sizeFrom: 7, sizeTo: 2,
-    gravity: 0, drag: 0, alphaFrom: 1, color: flashColor,
+    gravity: 0, drag: 0, alphaFrom: 1, color: flashColor, glow: 'muzzle',
   })
   const gunSmoke = createParticles({
     capacity: 512, blending: NormalBlending, wind: true, life: 3, lifeJitter: 0.3, sizeFrom: 5, sizeTo: 14,

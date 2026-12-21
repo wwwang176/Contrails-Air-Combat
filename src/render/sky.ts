@@ -1,4 +1,4 @@
-import { BackSide, Mesh, ShaderMaterial, SphereGeometry, Color, Vector3 } from 'three'
+import { BackSide, Mesh, ShaderMaterial, SphereGeometry, Color, Vector3, Vector4 } from 'three'
 // 【只匯入型別】`timeOfDay.ts` 要用這裡的 `SKY_HORIZON` 等常數，值匯入會成環
 import type { DayPalette } from './timeOfDay'
 
@@ -99,6 +99,21 @@ export function skyColorAt(dirY: number, out: Color): Color {
 const SKY_HORIZON_COLOR = new Color(SKY_HORIZON)
 const SKY_ZENITH_COLOR = new Color(SKY_ZENITH)
 
+/**
+ * 正午太陽本體的亮度：線性，乘在方向光的顏色上。遠高於光暈門檻（2），所以太陽自帶一大圈
+ * 光暈；光暈的預濾把每個像素夾在 16，再亮只是更白、光暈不再變大。各時段的值在 `timeOfDay.ts`
+ */
+export const SUN_DISC = 24
+
+/** 太陽本體的角半徑，rad（0.35°；真實約 0.27°，放大一點，遠處看得出是一顆圓） */
+export const SUN_RADIUS = 0.0061
+
+/**
+ * 太陽周圍的散射光（日暈）：大氣把陽光往前散，越靠近太陽天空越亮。兩項都乘本體亮度。
+ * 內圈半亮約在 2.4°、外圈約在 9°
+ */
+export const SUN_AUREOLE = { near: 0.03, nearPower: 800, far: 0.006, farPower: 60 }
+
 const VERT = /* glsl */ `
   varying vec3 vDir;
   void main() {
@@ -138,6 +153,11 @@ const FRAG = /* glsl */ `
   uniform vec3 zenith;
   uniform float power;
   uniform float stars;
+  uniform vec3 sunDir;
+  uniform vec3 sunColor;
+  uniform float sunDisc;
+  uniform float sunRadius;
+  uniform vec4 sunAureole;
   varying vec3 vDir;
 
   /**
@@ -186,6 +206,17 @@ const FRAG = /* glsl */ `
         col += vec3(0.86, 0.90, 1.0) * (core * mag * alt * stars);
       }
     }
+    // 【太陽本體與日暈】亮度 0（雷雨）時整段不算，天空與加太陽之前逐位元相同
+    if (sunDisc > 0.0) {
+      vec3 dir = normalize(vDir);
+      // 弦長在小角度下就是夾角（rad），比 acos 在 1 附近準
+      float d = length(dir - sunDir);
+      float w = fwidth(d);
+      float disc = 1.0 - smoothstep(sunRadius - w, sunRadius + w, d);
+      float c = max(dot(dir, sunDir), 0.0);
+      float aureole = sunAureole.x * pow(c, sunAureole.y) + sunAureole.z * pow(c, sunAureole.w);
+      col += sunColor * sunDisc * (disc + aureole);
+    }
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -215,6 +246,13 @@ export function createSky(): Mesh {
       zenith: { value: new Color(SKY_ZENITH) },
       power: { value: SKY_GRADIENT_POWER },
       stars: { value: 0 },
+      // 太陽由 `applySkyPalette` 擺上去；建好還沒套色盤時沒有太陽
+      sunDir: { value: new Vector3(0, 1, 0) },
+      sunColor: { value: new Color(0xffffff) },
+      sunDisc: { value: 0 },
+      sunRadius: { value: SUN_RADIUS },
+      sunAureole: { value: new Vector4(
+        SUN_AUREOLE.near, SUN_AUREOLE.nearPower, SUN_AUREOLE.far, SUN_AUREOLE.farPower) },
     },
     side: BackSide,
     depthWrite: false,
@@ -249,6 +287,19 @@ function followCamera(mesh: Mesh, eye: Vector3): void {
 }
 
 /**
+ * 天空的太陽 uniform（方向、顏色、本體亮度）。給別的材質共用同一個物件，`applySkyPalette`
+ * 換時段時一起換到
+ */
+export function skySun(sky: Mesh): { dir: { value: Vector3 }; color: { value: Color }; disc: { value: number } } {
+  const u = (sky.material as ShaderMaterial).uniforms
+  return {
+    dir: u.sunDir as { value: Vector3 },
+    color: u.sunColor as { value: Color },
+    disc: u.sunDisc as { value: number },
+  }
+}
+
+/**
  * 換掉天空球的漸層與星點。
  *
  * 【呼叫端不要自己去摸 uniform 的名字】那三個名字同時被 `fog.test.ts` 綁著；
@@ -260,4 +311,7 @@ export function applySkyPalette(sky: Mesh, p: DayPalette): void {
   ;(u.zenith!.value as Color).setHex(p.skyZenith)
   u.power!.value = p.skyPower
   u.stars!.value = p.stars
+  ;(u.sunDir!.value as Vector3).set(p.sunDir[0], p.sunDir[1], p.sunDir[2]).normalize()
+  ;(u.sunColor!.value as Color).setHex(p.sunColor)
+  u.sunDisc!.value = p.sunDisc
 }

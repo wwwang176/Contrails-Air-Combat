@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from 'three'
+import { Quaternion, Vector3, type Object3D } from 'three'
 import { hash01 } from '../core/hash'
 import { seedWreckSpin, stepWreckSpin } from './wreckAero'
 import { SMOKE_COLOR } from './smoke'
@@ -117,6 +117,8 @@ export const WRECK_SPLASH_RADIUS = 6
 export interface Wrecks {
   /** 目前有幾具在場。測試與 telemetry 用 */
   readonly live: number
+  /** 在場的殘骸（模型的根節點）接到 `out` 後面：動態模糊的來源。不配置記憶體 */
+  fillMovers(out: Object3D[]): void
   /**
    * 這一次 `step` 產生的燃燒位置，**殘骸的機體座標**。**每次 `step` 開頭
    * 排空**。
@@ -238,6 +240,14 @@ export function createWrecks(
 
   return {
     fireEvents,
+
+    fillMovers(out) {
+      for (let i = 0; i < capacity; i++) {
+        const m = slots[i]!.model
+        if (m !== null) out.push(m.group)
+      }
+    },
+
     anchors: {
       frame(id, outPos, outQuat) {
         const s = slots[id]

@@ -3,6 +3,7 @@ import type { SkirmishSetup } from '../battle/skirmish'
 import { onLangChange, type Lang } from '../i18n'
 import type { AircraftSpec } from '../specs/types'
 import type { ControlMode, StickRecenter } from '../input/InputState'
+import type { Antialias, PostFx } from '../render/quality'
 import type { Screen, ScreenEvent } from './screens'
 import type { Tutorial } from './tutorials'
 import { createMenuTutorial } from './menuTutorial'
@@ -69,7 +70,11 @@ export interface Menu {
    */
   renderQuality(pixelRatio: number): void
   /** 同上，抗鋸齒目前**已生效**的值 */
-  renderAntialias(on: boolean): void
+  renderAntialias(aa: Antialias): void
+  /** 這一次有沒有畫面效果（裝置畫不了時沒有）；沒有的話三個細項按不下去 */
+  renderEffectsAvailable(available: boolean): void
+  /** 同上，畫面效果三個細項（光暈、反光、速度模糊）目前**已生效**的值 */
+  renderPostFx(fx: PostFx): void
   /** 同上，音量目前**已生效**的值（null 是關閉） */
   renderVolume(db: number | null): void
   /** 同上，瞄準輔助目前**已生效**的值 */
@@ -185,8 +190,13 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
     alt: q('sk-alt'),
     tod: q('sk-tod'),
     perf: q('sk-perf'),
+    tab: q('set-tab'),
+    preset: q('set-preset'),
     quality: q('set-quality'),
     antialias: q('set-aa'),
+    bloom: q('set-bloom'),
+    reflection: q('set-reflection'),
+    motionBlur: q('set-motion-blur'),
     volume: q('set-volume'),
     aimAssist: q('set-assist'),
     mouse: q('set-mouse') as HTMLInputElement,
@@ -257,8 +267,8 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
 
   const {
     openSettings, applySettings, resetSettings, commitReload, cancelReload, drawSettingRows,
-    renderLang, renderQuality, renderAntialias, renderVolume, renderAimAssist, renderMouseSensitivity,
-    renderControl,
+    renderLang, renderQuality, renderAntialias, renderEffectsAvailable, renderPostFx, renderVolume, renderAimAssist,
+    renderMouseSensitivity, renderControl,
   } = createMenuSettings(el, settings, reloadAsk, hooks, openOverlay, closeOverlay)
 
   renderCampaign()
@@ -314,6 +324,8 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
     renderLang,
     renderQuality,
     renderAntialias,
+    renderEffectsAvailable,
+    renderPostFx,
     renderAimAssist,
     renderMouseSensitivity,
     renderControl,

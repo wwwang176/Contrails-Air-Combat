@@ -18,7 +18,12 @@ function fixture(groups: GraphicsDiagnosticsSource['groups'] = {}) {
   const current: ReturnType<GraphicsDiagnosticsSource['terrain']> = { object, fieldClip: null }
   const source = {
     scene,
-    renderer: { info: { render: { calls: 5, triangles: 20 }, programs: [1, 2] } },
+    renderer: {
+      info: {
+        render: { calls: 5, triangles: 20 },
+        programs: [{ type: 'MeshBasicMaterial', cacheKey: 'basic,0,1,muzzle-glow' }, { type: 'ShaderMaterial', cacheKey: '7,8' }],
+      },
+    },
     terrain: vi.fn(() => current),
     groups,
   }
@@ -127,7 +132,10 @@ describe('圖形診斷', () => {
     expect(probe.__fieldBake(false)).toBe(12.5)
     expect(clip.benchFarBake).toHaveBeenCalledWith(false)
     source.renderer.info.render.calls = 99
-    expect(probe.__renderInfo()).toEqual({ calls: 99, triangles: 20, programs: 2 })
+    expect(probe.__renderInfo()).toEqual({
+      calls: 99, triangles: 20, programs: 2,
+      names: ['MeshBasicMaterial|basic,0,1,muzzle-glow', 'ShaderMaterial|7,8'],
+    })
     expect(probe.__cull(false)).toBe(false)
     expect(CULL.enabled).toBe(false)
     expect(probe.__oceanGrid(8)).toBe(8)

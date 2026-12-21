@@ -15,16 +15,29 @@ import { createSteamEmission } from './render/steamEmission'
 import { createBlastPresentation, CRASH_BLAST_HEIGHT, KILL_BLAST_INHERIT } from './render/blastPresentation'
 import { createBattleScenery } from './render/battleScenery'
 import { createSceneWeather } from './render/sceneWeather'
-import { Color, Euler, Quaternion, Vector3 } from 'three'
+import { Color, Euler, Quaternion, Vector3, Vector4, type Object3D, type ShaderMaterial } from 'three'
 import { createGraphicsDiagnostics } from './app/graphicsDiagnostics'
-import { CLOUD_ATLAS_URL, cloudColorOf, cloudFieldSpecs, createClouds } from './render/clouds'
+import {
+  CLOUD_ATLAS_URL, CLOUD_BACKLIT_UNIFORM, cloudColorOf, cloudFieldSpecs, createClouds, type CloudSpec,
+} from './render/clouds'
+import { skySun } from './render/sky'
 import { skirmishCloudField } from './world/cloudField'
 import { REEL_WIND, SMOKE_WIND, windOf } from './render/wind'
 import { FixedStepAccumulator, MAX_FRAME_SECONDS, clampFrameSeconds } from './core/loop'
 import { createPerfOverlay } from './core/perf'
 import { createRangeProbe } from './hud/rangeProbe'
 import { createScene } from './render/scene'
-import { fieldInnerFor, readAntialias, readQuality, saveAntialias, saveQuality } from './render/quality'
+import type { HdrOptions } from './render/hdrFrame'
+import type { AutoExposureParams } from './render/autoExposure'
+import { hdrPeakStats } from './render/hdrProbe'
+import { GLOW_GAIN, syncGlowGains, type GlowKind } from './render/glowGain'
+import {
+  GLOSS_FINISH, METAL_FINISH, REFLECTION, enableReflection, reflectionState, refreshReflection,
+} from './render/environment'
+import {
+  effectiveAntialias, effectsRequested, fieldInnerFor, readAntialias, readPostFx, readQuality, saveAntialias, savePostFx,
+  saveQuality, type Antialias,
+} from './render/quality'
 import { readVolume, saveVolume } from './audio/volume'
 import { createAudioEngine } from './audio/engine'
 import { createCannonAudio } from './audio/cannonAudio'
@@ -44,8 +57,8 @@ import { createObjectiveRing } from './render/objectiveRing'
 import { createCameraSmoke } from './render/cameraSmoke'
 import { boardRevealed, timeScale } from './battle/mission'
 import { advancePropBlur } from './render/propBlur'
-import { createTracers } from './render/tracers'
-import { createMuzzles, createTurretMuzzles } from './render/muzzle'
+import { TRACER_GLOW, createTracers } from './render/tracers'
+import { MUZZLE_MAX, createMuzzles, createTurretMuzzles } from './render/muzzle'
 import { createTurretBarrels } from './render/turretBarrels'
 import { createSparks } from './render/sparks'
 import { SHELL_DIRT_SCALE, createDirtImpacts, dirtSurfaceOf } from './render/dirtImpact'
@@ -70,7 +83,8 @@ import { createFlareLights } from './render/flares'
 import { createShipModels } from './render/ships'
 import { shipModelTop } from './render/shipAssets'
 import { createGroundModels, GROUND_TURRET_NAME } from './render/groundTargets'
-import { createSearchlights, makeGlareTexture } from './render/searchlights'
+import { BEAM_LOOK, createSearchlights, makeGlareTexture } from './render/searchlights'
+import { spawnFlare } from './world/flares'
 import { createGroundBattle } from './render/groundBattle'
 import { BATTLE_FOG } from './render/heightFog'
 import { settleGroundTargets } from './world/groundTargets'
@@ -213,7 +227,7 @@ import { assetUrl } from './core/asset'
 import { createBattleAudioController } from './app/battleAudioController'
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement
-const ctx = createScene(canvas)
+const ctx = createScene(canvas, 'noon', { effects: effectsRequested(location.search) })
 const perf = createPerfOverlay(ctx.renderer)
 const rangeProbe = createRangeProbe()
 /**
@@ -510,6 +524,34 @@ const battleScoreboard = createBattleScoreboard(scoreboard, (endedAt) => buildAf
 const aircraftVisuals = createAircraftVisuals(ctx.scene)
 const visuals = aircraftVisuals.visuals
 
+/**
+ * 動態模糊這一幀的來源（`hdr.setMotion`）：會動的飛機與其中鏡頭跟著的那一架。幀迴圈
+ * 開頭清空、放進擊墜碎片，戰鬥與選單短片再各自填；不配置記憶體
+ */
+const motionMovers: Object3D[] = []
+const motionOwn: Object3D[] = []
+
+/**
+ * 戰鬥中會動的不透明東西：在飛的飛機、殘骸、槍管、炸彈與魚雷（漏掉的在 `full` 被當成
+ * 靜止的世界，在清楚的飛機旁邊拉出條紋）。`followsPlayer`：鏡頭跟著玩家那一架（不是
+ * 上帝視角或任務導覽），它在畫面上應該是清楚的
+ */
+function fillBattleMotion(followsPlayer: boolean): void {
+  const list = world.combatants
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i]!
+    const v = visuals.get(c)
+    if (v === undefined || v.wrecked) continue
+    motionMovers.push(v.model.group)
+    if (v.lod !== null) motionMovers.push(v.lod.group)
+    if (!followsPlayer || c !== player) continue
+    motionOwn.push(v.model.group)
+    if (v.lod !== null) motionOwn.push(v.lod.group)
+  }
+  wrecks.fillMovers(motionMovers)
+  motionMovers.push(turretBarrels.object, bombVisuals.object, torpedoVisuals.object)
+}
+
 // 【三個特效各一個 InstancedMesh】總共多 3 個 draw call（M7 spec §9）
 // 【容量照滿編訂而不是照這一場的架數】池子是基礎設施，建一次永不重建
 const muzzles = createMuzzles(MAX_COMBATANTS)
@@ -625,6 +667,8 @@ function syncBombLoad(): void {
  */
 const smokeTexture = new TextureLoader().load(assetUrl('/textures/smoke.png'))
 const cameraSmoke = createCameraSmoke(smokeTexture)
+// 【畫面效果開著時與場景同一趟畫】見 `cameraSmoke.attach`
+if (ctx.hdr !== null) cameraSmoke.attach(ctx.scene)
 
 /**
  * 高砲的黑雲。**跨場重用的池**，與火球、煙同一個生命週期。
@@ -776,7 +820,7 @@ ctx.scene.add(reelTrackDust.object)
  * 天上的靜止雲朵（`render/clouds.ts`）。戰鬥由建場（`buildBattleTerrain`）鋪這一場的雲場；
  * 短片換段時由舞台的 `setClouds` 換一批
  */
-const clouds = createClouds(new TextureLoader().load(assetUrl(CLOUD_ATLAS_URL)))
+const clouds = createClouds(new TextureLoader().load(assetUrl(CLOUD_ATLAS_URL)), undefined, skySun(ctx.sky))
 ctx.scene.add(clouds.object)
 const CLOUD_COLOR = new Color()
 const blastMist = createWaterMist(undefined, BLAST_PACE, smokeTexture)
@@ -1379,7 +1423,7 @@ async function loadBattle(): Promise<void> {
       loading.set('loading.audio', 0.7 + 0.15 * fileFraction(done, total))
     })
     await loading.step('loading.shaders', 0.85)
-    await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation)
+    await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation, cameraSmoke)
     await loading.finish('brief.go')
   } finally {
     loadingBattle = false
@@ -1427,6 +1471,8 @@ function buildBattleTerrain(): void {
     ? pendingMission.battle.timeOfDay ?? 'noon'
     : setup.timeOfDay
   applyTimeOfDay(ctx, terrain, timeOfDay, terrainKind)
+  // 換了一個場景：自動曝光直接取這一場的亮度，不從上一幕慢慢適應過來
+  ctx.hdr?.exposure.snap()
   // 子彈打進地面的顏色跟著地圖：雪原噴雪粉夾泥土，其他噴土
   dirt.setSurface(dirtSurfaceOf(terrainKind))
   sceneWeather.reset(timeOfDay)
@@ -1437,14 +1483,27 @@ function buildBattleTerrain(): void {
   windOf((Math.random() * 0x100000000) >>> 0, SMOKE_WIND)
   // 雲場鋪在這一場的界上，所以排在 `resetArena` 換好 `arenaBounds` 之後
   const card = mode === 'mission' ? pendingMission : null
-  clouds.set(
-    cloudFieldSpecs(
-      card !== null ? card.battle.clouds : skirmishCloudField(terrainKind, timeOfDay),
-      arenaBounds,
-      card !== null ? card.id : `skirmish:${terrainKind}:${timeOfDay}`,
-    ),
-    cloudColorOf(paletteOf(timeOfDay, terrainKind), CLOUD_COLOR),
+  battleClouds = cloudFieldSpecs(
+    card !== null ? card.battle.clouds : skirmishCloudField(terrainKind, timeOfDay),
+    arenaBounds,
+    card !== null ? card.id : `skirmish:${terrainKind}:${timeOfDay}`,
   )
+  clouds.set(battleClouds, cloudColorOf(paletteOf(timeOfDay, terrainKind), CLOUD_COLOR))
+}
+
+/** 這一場鋪的雲（世界座標）。只給量測出口 `__clouds` 讀 */
+let battleClouds: readonly CloudSpec[] = []
+
+/** 這一場的雲（**量測出口**）：雲底中心與半徑，m。拍逆光要把雲擺在鏡頭與太陽之間 */
+;(window as unknown as Record<string, unknown>)['__clouds'] = (): readonly CloudSpec[] => battleClouds
+
+/** 雲的逆光（**量測出口**）：`rim`、`power`、`dark` 就地改（`CLOUD_BACKLIT`），回傳目前的值 */
+;(window as unknown as Record<string, unknown>)['__cloudBack'] = (
+  next?: { rim?: number; power?: number; dark?: number },
+) => {
+  const v = CLOUD_BACKLIT_UNIFORM.value
+  v.set(next?.rim ?? v.x, next?.power ?? v.y, next?.dark ?? v.z)
+  return { rim: v.x, power: v.y, dark: v.z }
 }
 
 /**
@@ -1822,7 +1881,8 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
   )
 
   cameraSmoke.update(ctx.scene, ctx.camera, frameSeconds, worldSeconds)
-  ctx.renderer.render(ctx.scene, ctx.camera)
+  fillBattleMotion(!input.godView && !missionIntro.active)
+  ctx.draw(ctx.scene, ctx.camera)
   cameraSmoke.render(ctx.renderer)
 
   // 兩個準星都從**內插後的機身位置**往外投影 1000 m，所以它們的分離距離
@@ -2076,6 +2136,7 @@ const NO_SHIPS: readonly Ship[] = []
 function setMenuTimeOfDay(tod: TimeOfDay): void {
   menuTimeOfDay = tod
   applyTimeOfDay(ctx, terrain, tod, terrainKind)
+  ctx.hdr?.exposure.snap()
   syncFireSmokeLighting()
   sceneWeather.set(tod)
 }
@@ -2087,7 +2148,7 @@ const drawMenuBackground = createMenuBackgroundFrame({
   ctx, menuReel, getTerrain: () => terrain, getTerrainKind: () => terrainKind,
   sceneWeather, stepEffects, spray, vortex,
   steamEmission, fireCrowd, groundFires, shipFires, wakes, noShips: NO_SHIPS, emitFirePuff,
-  rainGroundAt, updateFireCrowd, stepGroundFires, playThunder,
+  rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, motionMovers,
 })
 
 /**
@@ -2119,6 +2180,8 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
   onEvent(event) {
     const from = screen
     screen = nextScreen(screen, event)
+    // 換畫面那一幀的鏡頭跟上一幀無關，不糊
+    if (screen !== from) ctx.hdr?.resetMotion()
     // 【走遭遇戰那條路就要把模式換回來】少了這一行，打過一關任務之後再打
     // 遭遇戰，HUD 會留著上一關的目標列、結算的出口也會回到任務列表
     if (event === 'skirmish' || event === 'toSetup') {
@@ -2218,11 +2281,27 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
     // 【自己重畫】選單不記得目前的檔位，按鈕的選中狀態要由這裡再餵一次
     menu.renderQuality(pixelRatio)
   },
-  onAntialias(on) {
+  onReload(antialias) {
     // 【選單已經問過了】它只在玩家按下「儲存並重新載入」之後才送這個事件。
-    // antialias 是建立 context 的參數，換不了，所以只能整個重來一次
-    saveAntialias(on)
+    // 沒有畫面效果時多重取樣是建立 context 時決定的，換不了，所以只能整個重來一次
+    saveAntialias(antialias)
     location.reload()
+  },
+  // 【沒有畫面效果時只存】那時只剩 FXAA 與關互換，兩者畫出來一樣
+  onAntialias(antialias) {
+    saveAntialias(antialias)
+    ctx.hdr?.setOptions({ aa: antialias })
+    menu.renderAntialias(shownAntialias(antialias))
+  },
+  // 【沒有畫面效果時只存不套】這一次沒有半浮點畫面，細項都沒有東西可套
+  onPostFx(fx) {
+    savePostFx(fx)
+    if (ctx.hdr !== null) {
+      ctx.hdr.setOptions({ bloom: fx.bloom, motionBlur: fx.motionBlur })
+      syncGlowGains(fx.bloom)
+      enableReflection(fx.reflection)
+    }
+    menu.renderPostFx(fx)
   },
   onVolume(db) {
     audio.setVolume(db)
@@ -2258,8 +2337,19 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
 const startQuality = readQuality()
 ctx.setQuality(startQuality)
 menu.renderQuality(startQuality)
-// 抗鋸齒在 `createScene` 就讀過並套用了，這裡只是把按鈕標成同一個值
-menu.renderAntialias(readAntialias())
+/**
+ * 設定頁標的抗鋸齒：這一次實際畫出來的那一種。存檔留玩家選的 —— 多重取樣在這台裝置退成
+ * FXAA、或沒有畫面效果時 FXAA 等於關，標成存檔的值的話，選單亮的與畫面對不上，玩家點了
+ * 實際那一格也沒反應；預設的按鈕套下去還會把存檔靜靜改掉
+ */
+function shownAntialias(saved: Antialias): Antialias {
+  return ctx.hdr !== null ? ctx.hdr.options.aa : effectiveAntialias(saved, false)
+}
+// 抗鋸齒在 `createScene` 就讀過並套用了，這裡只是把按鈕標成實際的值
+menu.renderAntialias(shownAntialias(readAntialias()))
+// 裝置畫不了畫面效果時細項按不下去
+menu.renderEffectsAvailable(ctx.hdr !== null)
+menu.renderPostFx(readPostFx())
 menu.renderVolume(readVolume())
 menu.renderAimAssist(aimAssist.enabled)
 menu.renderMouseSensitivity(input.mouseSensitivity)
@@ -2279,6 +2369,11 @@ function frame(now: number) {
   const frameSeconds = clampFrameSeconds((now - lastTime) / 1000)
   lastTime = now
   perf.begin(now)
+  motionMovers.length = 0
+  motionOwn.length = 0
+  // 擊墜與命中的碎片戰鬥與選單短片共用一個池。一片都沒有時不畫：池子有一千多格
+  if (debris.live > 0) motionMovers.push(debris.object)
+  ctx.hdr?.setMotion(frameSeconds, motionMovers, motionOwn)
   bindings.tick(frameSeconds, touch.hold)
   // 【螺旋槳殘影每一幀都轉】選單短片、機庫也有。戰鬥中照遊戲的流速（暫停不動、結算慢動作一起慢）。
   // 【載入中當成戰鬥外】第一場載入時畫面已經是 battle，但 `battle` 還沒建
@@ -2375,7 +2470,7 @@ function frame(now: number) {
         logTelemetry()
       }
     } else {
-      ctx.renderer.render(ctx.scene, ctx.camera)
+      ctx.draw(ctx.scene, ctx.camera)
       cameraSmoke.render(ctx.renderer)
     }
   } else {
@@ -2385,7 +2480,7 @@ function frame(now: number) {
     // 之前，那一幀畫成黑的會閃一下。**這一幀不放短片** —— 放的話它會從暗場重新開一段
     if (screen === 'hangar') {
       if (showcase !== null) renderHangarFrame(frameSeconds, elapsed, showcase, ctx, terrain)
-      else ctx.renderer.render(ctx.scene, ctx.camera)
+      else ctx.draw(ctx.scene, ctx.camera)
     } else {
       drawMenuBackground(frameSeconds, elapsed)
     }
@@ -2459,7 +2554,182 @@ if (initialRecoveryFailure !== null) {
   // 【一定要排乾】少了它，定格拍到的是還在補格的植被 —— 而且每次拍到的
   // 進度都不一樣，`pixel-identical` 會變成隨機紅
   terrain.settle?.()
+  // 自動曝光從這一個畫面重來、停住：倍率剛好是 1，跟前面拍過哪些姿勢、等了多久無關
+  ctx.hdr?.exposure.snap()
+  ctx.hdr?.exposure.hold(true)
+  ctx.hdr?.resetMotion()
   return { yawDeg, pitchDeg, altitude, time, x, z, fov }
+}
+
+/** `__still` 之後讓模擬接著跑（**量測出口**）。同一頁要定格好幾次時，每次之間先叫它 */
+;(window as unknown as Record<string, unknown>)['__resume'] = () => {
+  setPausedState(false)
+  ctx.hdr?.exposure.hold(false)
+}
+
+/** 模擬原地停下、鏡頭不動（**量測出口**）：槍焰、曳光彈這種隨機出現的東西，看到了就停 */
+;(window as unknown as Record<string, unknown>)['__freeze'] = () => { setPausedState(true) }
+
+/**
+ * 畫面效果的**量測出口**：換曲線、膝點、曝光、抗鋸齒，回傳實際生效的設定（多重取樣
+ * 不支援時會退到 FXAA）。畫面效果沒開時回 null。`samples` 是想要的取樣數，實際的在
+ * `target.samples`。
+ */
+;(window as unknown as Record<string, unknown>)['__hdr'] = (next?: Partial<HdrOptions>) => {
+  if (ctx.hdr === null) return null
+  if (next !== undefined) {
+    ctx.hdr.setOptions(next)
+    syncGlowGains(ctx.hdr.options.bloom)
+  }
+  return { ...ctx.hdr.options }
+}
+
+/**
+ * 發光增益（**量測出口**）：不給參數回四類目前寫進 uniform 的值（編碼值倍率）；給
+ * `(類別, 線性增益)` 只改那一類，逐類驗證接線用。改過的值在下一次 `__hdr(…)` 時被蓋回預設。
+ */
+;(window as unknown as Record<string, unknown>)['__glow'] = (kind?: GlowKind, linear?: number) => {
+  if (kind !== undefined && linear !== undefined) GLOW_GAIN[kind].value = linear ** (1 / 2.4)
+  return Object.fromEntries(Object.entries(GLOW_GAIN).map(([k, u]) => [k, u.value]))
+}
+
+/**
+ * 天空上的太陽（**量測出口**）：本體亮度（線性）、角半徑（rad）、日暈 [內圈, 內圈次方, 外圈,
+ * 外圈次方]，只改此刻的天空、換時段時亮度蓋回色盤的值。回傳目前的值
+ */
+;(window as unknown as Record<string, unknown>)['__sun'] = (
+  next?: { disc?: number; radius?: number; aureole?: [number, number, number, number] },
+) => {
+  const u = (ctx.sky.material as ShaderMaterial).uniforms
+  if (next?.disc !== undefined) u['sunDisc']!.value = next.disc
+  if (next?.radius !== undefined) u['sunRadius']!.value = next.radius
+  if (next?.aureole !== undefined) (u['sunAureole']!.value as Vector4).fromArray(next.aureole)
+  return {
+    disc: u['sunDisc']!.value as number,
+    radius: u['sunRadius']!.value as number,
+    aureole: (u['sunAureole']!.value as Vector4).toArray(),
+    dir: (u['sunDir']!.value as Vector3).toArray(),
+  }
+}
+
+/**
+ * 自動曝光（**量測出口**）：給參數就地改（`autoExposure.ts` 的 `AUTO_EXPOSURE` 各欄），回傳此刻
+ * 適應到的亮度與曝光倍率。畫面效果沒開時回 null；關掉用 `__hdr({ autoExposure: false })`
+ */
+;(window as unknown as Record<string, unknown>)['__exposure'] = (next?: Partial<AutoExposureParams>) => {
+  if (ctx.hdr === null) return null
+  if (next !== undefined) Object.assign(ctx.hdr.exposure.params, next)
+  const [adapted, factor, baseline] = ctx.hdr.exposure.read()
+  return { ...ctx.hdr.exposure.params, adapted, factor, baseline, on: ctx.hdr.options.autoExposure }
+}
+
+/** 槍焰在光暈開著時取最大值（**量測出口**）：給 false 改回加法，同一格比較。回傳目前的值 */
+;(window as unknown as Record<string, unknown>)['__muzzle'] = (max?: boolean) => {
+  if (max !== undefined) MUZZLE_MAX.on = max
+  return MUZZLE_MAX.on
+}
+
+/**
+ * 曳光彈的光暈依粗細調（**量測出口**）：給參數就改 `TRACER_GLOW`，下一幀生效。回傳目前的值
+ */
+;(window as unknown as Record<string, unknown>)['__tracer'] = (
+  next?: Partial<Record<keyof typeof TRACER_GLOW, number>>,
+) => {
+  for (const [k, v] of Object.entries(next ?? {})) TRACER_GLOW[k as keyof typeof TRACER_GLOW].value = v
+  return Object.fromEntries(Object.entries(TRACER_GLOW).map(([k, u]) => [k, u.value]))
+}
+
+/**
+ * 環境反射（**量測出口**）：給強度就改、立刻套用；`on` 整個關掉或開回來（金屬一起）；
+ * `metalness`／`roughness` 改裸金屬，`glossRoughness` 改光面漆。回傳目前的值。畫面效果關著時沒有反射
+ */
+;(window as unknown as Record<string, unknown>)['__env'] = (
+  next?: Partial<typeof REFLECTION> & { on?: boolean; metalness?: number; roughness?: number; glossRoughness?: number },
+) => {
+  if (next !== undefined) {
+    const { on, metalness, roughness, glossRoughness, ...strength } = next
+    Object.assign(REFLECTION, strength)
+    if (metalness !== undefined) METAL_FINISH.metalness = metalness
+    if (roughness !== undefined) METAL_FINISH.roughness.value = roughness
+    if (glossRoughness !== undefined) GLOSS_FINISH.roughness = glossRoughness
+    if (on === undefined) refreshReflection()
+    else enableReflection(on)
+  }
+  return {
+    ...REFLECTION, metalness: METAL_FINISH.metalness, roughness: METAL_FINISH.roughness.value,
+    glossRoughness: GLOSS_FINISH.roughness, ...reflectionState(),
+  }
+}
+
+/**
+ * 高砲空爆（**量測出口**）：在鏡頭前方 `dist` m、左右上下 `spread` m 內排 `n` 發，殺傷半徑與
+ * 傷害都是 0，閃光、黑雲、震動照正常的表現路徑出。要在模擬走著的時候叫（事件在下一步消費）
+ */
+;(window as unknown as Record<string, unknown>)['__flak'] = (n = 6, dist = 800, spread = 150) => {
+  const c = ctx.camera.position
+  const f = new Vector3(0, 0, -1).applyQuaternion(ctx.camera.quaternion)
+  const r = new Vector3(1, 0, 0).applyQuaternion(ctx.camera.quaternion)
+  const u = new Vector3(0, 1, 0).applyQuaternion(ctx.camera.quaternion)
+  for (let k = 0; k < n; k++) {
+    const a = (hash01(k * 7919 + 3) * 2 - 1) * spread
+    const b = (hash01(k * 7919 + 4) * 2 - 1) * spread * 0.5
+    pushBurst(world.burstEvents,
+      c.x + f.x * dist + r.x * a + u.x * b, c.y + f.y * dist + r.y * a + u.y * b, c.z + f.z * dist + r.z * a + u.z * b,
+      player.team === 'blue' ? 0 : 1, 0, 0)
+  }
+  return world.burstEvents.count
+}
+
+/**
+ * 在鏡頭前方 `dist` m 點 `n` 枚照明彈（**量測出口**），左右散開 `spread` m。回傳池裡的枚數
+ */
+;(window as unknown as Record<string, unknown>)['__flare'] = (n = 3, dist = 1500, spread = 400) => {
+  const c = ctx.camera.position
+  const f = new Vector3(0, 0, -1).applyQuaternion(ctx.camera.quaternion)
+  const r = new Vector3(1, 0, 0).applyQuaternion(ctx.camera.quaternion)
+  for (let k = 0; k < n; k++) {
+    const a = n > 1 ? (k / (n - 1) - 0.5) * 2 * spread : 0
+    spawnFlare(world.flares, c.x + f.x * dist + r.x * a, c.y + f.y * dist, c.z + f.z * dist + r.z * a, k * 1.1)
+  }
+  return world.flares.count
+}
+
+/** 第一架活著的 `specId` 機種的位置（**量測出口**），沒有就回 null */
+;(window as unknown as Record<string, unknown>)['__find'] = (specId: string) => {
+  const c = world.combatants.find((k) => k.alive && k.aircraft.spec.id === specId)
+  return c === undefined ? null : c.aircraft.state.position.toArray()
+}
+
+/** 把玩家的飛機搬到 (x, y, z)，速度不變（**量測出口**）。回傳新位置 */
+;(window as unknown as Record<string, unknown>)['__teleport'] = (x: number, y: number, z: number) => {
+  player.aircraft.state.position.set(x, y, z)
+  return player.aircraft.state.position.toArray()
+}
+
+/**
+ * 探照燈光束（**量測出口**）：給參數就改 `BEAM_LOOK`，下一幀生效。回傳目前的值與各座燈的位置
+ */
+;(window as unknown as Record<string, unknown>)['__beam'] = (
+  next?: Partial<Record<keyof typeof BEAM_LOOK, number>>,
+) => {
+  for (const [k, v] of Object.entries(next ?? {})) BEAM_LOOK[k as keyof typeof BEAM_LOOK].value = v
+  return {
+    ...Object.fromEntries(Object.entries(BEAM_LOOK).map(([k, u]) => [k, u.value])),
+    sites: world.groundTargets.filter((t) => t.unit.id === 'searchlight')
+      .map((t) => ({ x: t.position.x, y: t.position.y, z: t.position.z, alive: t.alive })),
+  }
+}
+
+/**
+ * 半浮點畫面此刻的亮度統計（**量測出口**）：讀回上一幀畫好的整張畫面，回傳各線性亮度門檻
+ * 以上的像素數與最亮值（`hdrProbe.ts`）。畫面效果沒開時回 null。
+ */
+;(window as unknown as Record<string, unknown>)['__hdrPeak'] = (thresholds: number[] = [1, 1.5, 2.05, 4]) => {
+  if (ctx.hdr === null) return null
+  const t = ctx.hdr.target
+  const data = new Uint16Array(t.width * t.height * 4)
+  ctx.renderer.readRenderTargetPixels(t, 0, 0, t.width, t.height, data)
+  return hdrPeakStats(data, thresholds)
 }
 
 /**
@@ -2467,6 +2737,15 @@ if (initialRecoveryFailure !== null) {
  * 真實幀率比對，兩者對不上就是覆蓋層量錯了東西。
  */
 ;(window as unknown as Record<string, unknown>)['__perfFps'] = (): number => perf.fps
+/**
+ * 換解析度檔位（**量測出口**）：與設定頁按確定同一條路，只是不存檔。回傳實際給 renderer 的
+ * pixel ratio（夾過螢幕的上限）
+ */
+;(window as unknown as Record<string, unknown>)['__quality'] = (pixelRatio: number): number => {
+  ctx.setQuality(pixelRatio)
+  terrain.fieldClip?.setInnerRadius(fieldInnerFor(pixelRatio))
+  return ctx.renderer.getPixelRatio()
+}
 /**
  * 主選單短片的**量測出口**：不給參數回目前放到哪；給 `(段名, 秒)` 就跳過去，
  * 事件從頭重放到那一刻。`hold` = 跳過去之後定格（截圖驗收分鏡用）。
@@ -2616,9 +2895,12 @@ Object.assign(window, createSceneryInspection({
  * 打一片彈幕：`n` 顆落在 (`cx`, `cz`) 附近 `spread` 公尺內，走的是與炸彈
  * 落地**逐字相同**的那一支 `emitBlast(LAND_BLAST)`。省略座標時以地面目標
  * 的形心為準。
+ *
+ * `full`：改走選單短片的 `reelBomb`，連閃光、碎片、火星、地面火一起（陸上配方，
+ * 落在水面也噴火星）。只有 `emitBlast` 的那一路不噴火星
  */
 ;(window as unknown as Record<string, unknown>)['__bombs'] = (
-  n = 48, spread = 700, fires = false, cx?: number, cz?: number,
+  n = 48, spread = 700, fires = false, cx?: number, cz?: number, full = false,
 ) => {
   if (fires) {
     for (const t of world.groundTargets) {
@@ -2635,7 +2917,8 @@ Object.assign(window, createSceneryInspection({
   for (let k = 0; k < n; k++) {
     const bx = ox + (hash01(k * 7919 + 1) * 2 - 1) * spread
     const bz = oz + (hash01(k * 7919 + 2) * 2 - 1) * spread
-    emitBlast(BLAST_POOLS, LAND_BLAST, bx, world.groundAt(bx, bz), bz, k * 97, 0, 0, 0)
+    if (full) blastPresentation.reelBomb(bx, world.groundAt(bx, bz), bz, false, terrain, elapsed)
+    else emitBlast(BLAST_POOLS, LAND_BLAST, bx, world.groundAt(bx, bz), bz, k * 97, 0, 0, 0)
   }
   return {
     at: { x: +ox.toFixed(0), z: +oz.toFixed(0) },

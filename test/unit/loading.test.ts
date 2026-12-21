@@ -188,7 +188,7 @@ describe('載入畫面的接線', () => {
     const body = main.slice(from, main.indexOf('\n}', from))
     const stages = [
       'startWorld(cfg)', 'terrain.settle?.()',
-      'await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation)',
+      'await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation, cameraSmoke)',
       "await loading.finish('brief.go')", 'loadingBattle = false', 'audio.fadeIn(BATTLE_FADE_IN)',
     ]
     let previous = -1

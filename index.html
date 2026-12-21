@@ -962,14 +962,28 @@
       <section id="settings" class="screen command-overlay" style="--v:.60" hidden>
         <div class="ask command-panel settings-panel">
           <header class="command-heading"><h2 data-i18n="settings.title">設定</h2><span class="command-heading-rule" aria-hidden="true"></span></header>
+          <!-- 三頁共用一份草稿：切頁不套用，按確定才一起套用（menuSettings.ts） -->
+          <div class="opt narrow settings-tabs" id="set-tab" role="group"></div>
           <div class="settings-fields">
+          <div class="settings-page" data-settings-page="general">
           <div class="setting-field">
             <div class="setting-label" id="set-lang-label" data-i18n="settings.lang">語言</div>
             <!-- 語言名稱各用自己的語言寫，兩種語言下都一樣 -->
             <div class="opt narrow" id="set-lang" role="group" aria-labelledby="set-lang-label"></div>
           </div>
           <div class="setting-field">
-            <div class="setting-label" id="set-quality-label" data-i18n="settings.quality">畫質</div>
+            <div class="setting-label" id="set-volume-label" data-i18n="settings.volume">音量</div>
+            <div class="opt narrow" id="set-volume" role="group" aria-labelledby="set-volume-label"></div>
+          </div>
+          </div>
+          <div class="settings-page" data-settings-page="graphics">
+          <div class="setting-field">
+            <div class="setting-label" id="set-preset-label" data-i18n="settings.quality">畫質</div>
+            <!-- 預設：一次設定下面畫面那幾列；不另外存，由那幾列的值認出來（render/quality.ts） -->
+            <div class="opt narrow" id="set-preset" role="group" aria-labelledby="set-preset-label"></div>
+          </div>
+          <div class="setting-field">
+            <div class="setting-label" id="set-quality-label" data-i18n="settings.res">解析度</div>
             <!-- 只調 3D 那張畫布的解析度；HUD 是另一張 2D 畫布，維持原生清晰度 -->
             <div class="opt narrow" id="set-quality" role="group" aria-labelledby="set-quality-label"></div>
           </div>
@@ -978,14 +992,21 @@
             <!-- 建立 WebGL context 時才決定得了，所以改它要重新載入 -->
             <div class="opt narrow" id="set-aa" role="group" aria-labelledby="set-aa-label"></div>
           </div>
+          <!-- 下面幾列畫在畫面效果的半浮點畫面上：裝置畫不了時按不下去；改了不必重新載入 -->
           <div class="setting-field">
-            <div class="setting-label" id="set-volume-label" data-i18n="settings.volume">音量</div>
-            <div class="opt narrow" id="set-volume" role="group" aria-labelledby="set-volume-label"></div>
+            <div class="setting-label" id="set-bloom-label" data-i18n="settings.bloom">光暈</div>
+            <div class="opt narrow" id="set-bloom" role="group" aria-labelledby="set-bloom-label"></div>
           </div>
           <div class="setting-field">
-            <div class="setting-label" id="set-assist-label" data-i18n="settings.assist">瞄準輔助</div>
-            <div class="opt narrow" id="set-assist" role="group" aria-labelledby="set-assist-label"></div>
+            <div class="setting-label" id="set-reflection-label" data-i18n="settings.reflection">反光</div>
+            <div class="opt narrow" id="set-reflection" role="group" aria-labelledby="set-reflection-label"></div>
           </div>
+          <div class="setting-field">
+            <div class="setting-label" id="set-motion-blur-label" data-i18n="settings.motionBlur">動態模糊</div>
+            <div class="opt narrow" id="set-motion-blur" role="group" aria-labelledby="set-motion-blur-label"></div>
+          </div>
+          </div>
+          <div class="settings-page" data-settings-page="controls">
           <div class="setting-field">
             <div class="setting-label" id="set-control-label" data-i18n="settings.control">操控方式</div>
             <div class="opt narrow" id="set-control" role="group" aria-labelledby="set-control-label"></div>
@@ -1002,6 +1023,11 @@
               <input type="range" id="set-mouse" min="0.5" max="4" step="0.1" value="1" aria-labelledby="set-mouse-label">
               <output id="set-mouse-value" for="set-mouse">1.0x</output>
             </div>
+          </div>
+          <div class="setting-field">
+            <div class="setting-label" id="set-assist-label" data-i18n="settings.assist">瞄準輔助</div>
+            <div class="opt narrow" id="set-assist" role="group" aria-labelledby="set-assist-label"></div>
+          </div>
           </div>
           </div>
           <!-- 【選了不算數，按確定才套用】要重新載入的項目得先問過；

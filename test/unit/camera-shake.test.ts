@@ -328,14 +328,14 @@ describe('main.ts 的接線', () => {
   /**
    * 【一定要排在相機算完之後】`rig.update` 與 `applyBlend` 每一幀從頭寫
    * 相機姿態，排在它們之前的震動會被整個蓋掉，而畫面上只是「沒有震動」。
-   * 也一定要在 `renderer.render` 之前。
+   * 也一定要在 `ctx.draw` 之前。
    */
   it('震動只套用一次，排在玩家鏡頭、導覽與轉場之後、渲染之前', () => {
     const blend = CAMERA.indexOf('applyBlend(godBlend')
     const apply = MAIN.indexOf('applyCameraShake(cameraShake')
     const intro = MAIN.indexOf('missionIntro.applyCamera(')
     // 第一個 render 是戰鬥每一幀那一次；檔案後面的是暫停與機庫畫面的
-    const render = MAIN.indexOf('ctx.renderer.render(ctx.scene, ctx.camera)')
+    const render = MAIN.indexOf('ctx.draw(ctx.scene, ctx.camera)')
     expect(blend).toBeGreaterThan(0)
     expect(CAMERA).not.toContain('applyCameraShake(')
     expect(MAIN.match(/applyCameraShake\(cameraShake/g)).toHaveLength(1)

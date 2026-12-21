@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_QUALITY, QUALITY_LEVELS, fieldInnerFor, pixelRatioFor,
-  qualityAvailable, readQuality,
+  ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_QUALITY, QUALITY_LEVELS,
+  antialiasNeedsReload, effectiveAntialias, fieldInnerFor, pixelRatioFor, qualityAvailable, readAntialias, readQuality,
+  saveAntialias,
 } from '../../src/render/quality'
+import { en } from '../../src/i18n/en'
 import { zh } from '../../src/i18n/zh'
 
 /**
@@ -10,11 +12,11 @@ import { zh } from '../../src/i18n/zh'
  * 這裡守的是換算與上限的邊界，不是標籤長什麼樣。
  */
 describe('畫質檔位', () => {
-  /** 【沒設定過的玩家看到平衡】平衡是 pixel ratio 1 */
-  it('預設是平衡那一檔，pixel ratio 1', () => {
+  /** 【沒設定過的玩家看到中間那一檔】pixel ratio 1 */
+  it('預設是中間那一檔，pixel ratio 1', () => {
     expect(DEFAULT_QUALITY).toBe(1)
     expect(QUALITY_LEVELS.find((lv) => lv.pixelRatio === DEFAULT_QUALITY)?.labelKey)
-      .toBe('settings.quality.balanced')
+      .toBe('settings.res.medium')
   })
 
   /** 【由高到低】順序即按鈕順序；亂序的話選單看起來像壞了 */
@@ -75,15 +77,57 @@ describe('畫質檔位', () => {
     expect(fieldInnerFor(0.7)).toBe(QUALITY_LEVELS[0]!.fieldInner)
   })
 
-  /**
-   * 抗鋸齒只有開與關：WebGL 不讓呼叫端指定樣本數，所以這一列不該長出第三個
-   * 選項；預設是開。
-   */
-  it('抗鋸齒是兩個選項，預設開啟且排在第一顆', () => {
-    expect(ANTIALIAS_LEVELS.map((lv) => lv.value)).toEqual([true, false])
-    expect(DEFAULT_ANTIALIAS).toBe(true)
+  it('抗鋸齒是多重取樣、FXAA、關三個選項，預設多重取樣且排在第一顆', () => {
+    expect(ANTIALIAS_LEVELS.map((lv) => lv.value)).toEqual(['msaa', 'fxaa', 'none'])
+    expect(DEFAULT_ANTIALIAS).toBe('msaa')
     expect(ANTIALIAS_LEVELS[0]!.value).toBe(DEFAULT_ANTIALIAS)
-    for (const lv of ANTIALIAS_LEVELS) expect(zh[lv.labelKey].length).toBeGreaterThan(0)
+    for (const lv of ANTIALIAS_LEVELS) {
+      expect(zh[lv.labelKey].length).toBeGreaterThan(0)
+      expect(en[lv.labelKey].length).toBeGreaterThan(0)
+    }
+  })
+
+  it('沒有畫面效果時 FXAA 等於關；只有那時多重取樣的開關有變才要重新載入', () => {
+    expect(effectiveAntialias('fxaa', false)).toBe('none')
+    expect(effectiveAntialias('fxaa', true)).toBe('fxaa')
+    expect(effectiveAntialias('msaa', false)).toBe('msaa')
+    const all = ['msaa', 'fxaa', 'none'] as const
+    for (const a of all) for (const b of all) expect(antialiasNeedsReload(a, b, true)).toBe(false)
+    expect(antialiasNeedsReload('msaa', 'none', false)).toBe(true)
+    expect(antialiasNeedsReload('fxaa', 'msaa', false)).toBe(true)
+    expect(antialiasNeedsReload('fxaa', 'none', false)).toBe(false)
+    expect(antialiasNeedsReload('msaa', 'msaa', false)).toBe(false)
+  })
+})
+
+describe('readAntialias', () => {
+  const store = new Map<string, string>()
+  const g = globalThis as Record<string, unknown>
+  const saved = g['localStorage']
+  afterEach(() => {
+    store.clear()
+    g['localStorage'] = saved
+  })
+
+  it('三個值照讀、開關兩種時的 1／0 讀成多重取樣／關、壞值與讀不了回預設；存的是名字', () => {
+    g['localStorage'] = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+    }
+    expect(readAntialias()).toBe(DEFAULT_ANTIALIAS)
+    for (const aa of ['msaa', 'fxaa', 'none'] as const) {
+      saveAntialias(aa)
+      expect(store.get('gfx.antialias')).toBe(aa)
+      expect(readAntialias()).toBe(aa)
+    }
+    store.set('gfx.antialias', '1')
+    expect(readAntialias()).toBe('msaa')
+    store.set('gfx.antialias', '0')
+    expect(readAntialias()).toBe('none')
+    store.set('gfx.antialias', 'x')
+    expect(readAntialias()).toBe(DEFAULT_ANTIALIAS)
+    g['localStorage'] = { getItem: () => { throw new Error('blocked') } }
+    expect(readAntialias()).toBe(DEFAULT_ANTIALIAS)
   })
 })
 

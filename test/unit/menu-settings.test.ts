@@ -17,7 +17,11 @@ class Element {
   click() { if (!this.disabled) this.clickHandler() }
   /** 設定頁與重載確認框裡的固定文字（`applyStaticText` 掃的那些） */
   statics: { dataset: Record<string, string>; textContent: string }[] = []
-  querySelectorAll(sel: string) { return sel === '[data-i18n]' ? this.statics : [] }
+  /** 設定頁的三頁（`data-settings-page`） */
+  pages: { dataset: Record<string, string>; hidden: boolean }[] = []
+  querySelectorAll(sel: string) {
+    return sel === '[data-i18n]' ? this.statics : sel === '[data-settings-page]' ? this.pages : []
+  }
 }
 
 /** 拉桿：只有 value 與 input 事件 */
@@ -28,16 +32,18 @@ class Range {
   drag(value: string) { this.value = value; this.inputHandler() }
 }
 
-function fixture() {
+function fixture(devicePixelRatio = 1) {
   vi.stubGlobal('document', { createElement: () => new Element() })
-  vi.stubGlobal('window', { devicePixelRatio: 1 })
+  vi.stubGlobal('window', { devicePixelRatio })
   const rows = {
-    lang: new Element(), aimAssist: new Element(), quality: new Element(),
+    tab: new Element(), lang: new Element(), aimAssist: new Element(), preset: new Element(), quality: new Element(),
     antialias: new Element(), volume: new Element(),
+    bloom: new Element(), reflection: new Element(), motionBlur: new Element(),
     mouse: new Range(), mouseValue: { textContent: '' },
     control: new Element(), recenter: new Element(),
   }
   const settings = new Element()
+  settings.pages = ['general', 'graphics', 'controls'].map((p) => ({ dataset: { settingsPage: p }, hidden: false }))
   const reload = new Element()
   const events: unknown[][] = []
   const view = createMenuSettings(
@@ -50,7 +56,9 @@ function fixture() {
       onMouseSensitivity: v => { events.push(['mouse', v]); view.renderMouseSensitivity(v) },
       onControl: (m, r) => { events.push(['control', m, r]); view.renderControl(m, r) },
       onLang: v => { events.push(['lang', v, settings.hidden]); view.renderLang(v) },
-      onAntialias: v => { events.push(['reload', v]); view.renderAntialias(v) },
+      onReload: aa => { events.push(['reload', aa]); view.renderAntialias(aa) },
+      onAntialias: aa => { events.push(['aa', aa]); view.renderAntialias(aa) },
+      onPostFx: fx => { events.push(['postFx', fx]); view.renderPostFx(fx) },
     },
     element => { element.hidden = false }, element => { element.hidden = true },
   )
@@ -59,6 +67,25 @@ function fixture() {
 
 afterEach(() => vi.unstubAllGlobals())
 
+describe('設定頁的三頁', () => {
+  it('只顯示選中的那一頁；切頁不動草稿；再打開回到第一頁', () => {
+    const f = fixture()
+    const shown = () => f.settings.pages.filter((p) => !p.hidden).map((p) => p.dataset['settingsPage'])
+    f.view.openSettings()
+    expect(shown()).toEqual(['general'])
+    f.rows.volume.children[3]!.click()
+    f.rows.tab.children[2]!.click()
+    expect(shown()).toEqual(['controls'])
+    expect(f.rows.tab.children[2]!.className).toBe('on')
+    expect(f.rows.volume.children[3]!.className).toBe('on')
+    expect(f.events).toEqual([])
+    f.view.applySettings()
+    expect(f.events.map((e) => e[0])).toEqual(['volume'])
+    f.view.openSettings()
+    expect(shown()).toEqual(['general'])
+  })
+})
+
 describe('設定頁的確定才套用', () => {
   it('草稿不套用；取消後再打開，顯示的是已套用的值', () => {
     const f = fixture()
@@ -66,12 +93,12 @@ describe('設定頁的確定才套用', () => {
     f.view.renderVolume(null)
     f.view.openSettings()
     f.rows.quality.children[4]!.click()
-    f.rows.volume.children[3]!.click()
+    f.rows.volume.children[0]!.click()
     expect(f.events).toEqual([])
     f.settings.hidden = true
     f.view.openSettings()
     expect(f.rows.quality.children[3]!.className).toBe('on')
-    expect(f.rows.volume.children[0]!.className).toBe('on')
+    expect(f.rows.volume.children[3]!.className).toBe('on')
     f.view.applySettings()
     expect(f.events).toEqual([])
     expect(f.settings.hidden).toBe(true)
@@ -79,13 +106,14 @@ describe('設定頁的確定才套用', () => {
 
   it('等重載確認之後，先套用其他設定再重載', () => {
     const f = fixture()
+    f.view.renderEffectsAvailable(false)
     f.view.openSettings()
     f.rows.quality.children[4]!.click()
-    f.rows.volume.children[0]!.click()
+    f.rows.volume.children[3]!.click()
     f.rows.lang.children.find(e => e.className !== 'on')!.click()
     f.rows.aimAssist.children.find(e => e.className !== 'on')!.click()
     f.rows.mouse.drag('3.2')
-    f.rows.antialias.children[1]!.click()
+    f.rows.antialias.children[2]!.click()
     f.view.applySettings()
     expect(f.events).toEqual([])
     expect(f.reload.hidden).toBe(false)
@@ -95,16 +123,17 @@ describe('設定頁的確定才套用', () => {
     expect(f.events[3]).toEqual(['mouse', 3.2])
     expect(f.events[0]).toEqual(['quality', 0.5])
     expect(f.events[1]).toEqual(['volume', null])
-    expect(f.events[5]).toEqual(['reload', false])
+    expect(f.events[5]).toEqual(['reload', 'none'])
     expect(f.reload.hidden).toBe(true)
   })
 
   it('拒絕重載只退回反鋸齒；語言在設定頁關掉之後才換', () => {
     const f = fixture()
+    f.view.renderEffectsAvailable(false)
     f.view.openSettings()
     f.rows.quality.children[3]!.click()
     f.rows.lang.children.find(e => e.className !== 'on')!.click()
-    f.rows.antialias.children[1]!.click()
+    f.rows.antialias.children[2]!.click()
     f.view.applySettings()
     f.view.cancelReload()
     expect(f.reload.hidden).toBe(true)
@@ -115,6 +144,157 @@ describe('設定頁的確定才套用', () => {
     f.view.applySettings()
     expect(f.events.map(e => e[0])).toEqual(['quality', 'lang'])
     expect(f.events[1]![2]).toBe(true)
+  })
+})
+
+describe('設定頁的畫質預設', () => {
+  const on = (row: Element) => row.children.findIndex(e => e.className === 'on')
+  const ULTRA = 0
+  const BALANCED = 2
+  const FAST = 4
+  const CUSTOM = 5
+
+  it('沒設定過亮的是平衡；點預設改下面各列的草稿，按確定才送', () => {
+    const f = fixture(2)
+    f.view.openSettings()
+    expect(on(f.rows.preset)).toBe(BALANCED)
+    f.rows.preset.children[ULTRA]!.click()
+    expect(f.events).toEqual([])
+    expect(on(f.rows.preset)).toBe(ULTRA)
+    expect(on(f.rows.quality)).toBe(0)
+    f.view.applySettings()
+    expect(f.reload.hidden).toBe(true)
+    expect(f.events).toEqual([['quality', 2], ['postFx', { bloom: true, reflection: true, motionBlur: 'full' }]])
+  })
+
+  it('有畫面效果時預設動到抗鋸齒不問重新載入，按確定直接送', () => {
+    const f = fixture(2)
+    f.view.openSettings()
+    f.rows.preset.children[FAST]!.click()
+    expect(on(f.rows.antialias)).toBe(1)
+    f.view.applySettings()
+    expect(f.reload.hidden).toBe(true)
+    expect(f.events).toEqual([
+      ['quality', 0.5], ['aa', 'fxaa'], ['postFx', { bloom: false, reflection: true, motionBlur: 'off' }],
+    ])
+  })
+
+  it('沒有畫面效果時預設的 FXAA 換成關，先問重新載入，確認後其餘先送', () => {
+    const f = fixture(2)
+    f.view.renderEffectsAvailable(false)
+    f.view.openSettings()
+    f.rows.preset.children[FAST]!.click()
+    expect(on(f.rows.antialias)).toBe(2)
+    expect(on(f.rows.preset)).toBe(FAST)
+    f.view.applySettings()
+    expect(f.reload.hidden).toBe(false)
+    expect(f.events).toEqual([])
+    f.view.commitReload()
+    expect(f.events).toEqual([['quality', 0.5], ['reload', 'none']])
+  })
+
+  it('沒有畫面效果時 FXAA 按不下去；FXAA 與關互換不問重新載入', () => {
+    const f = fixture(2)
+    f.view.renderEffectsAvailable(false)
+    f.view.renderAntialias('fxaa')
+    f.view.openSettings()
+    expect(f.rows.antialias.children.map(e => e.disabled)).toEqual([false, true, false])
+    f.rows.antialias.children[2]!.click()
+    f.view.applySettings()
+    expect(f.reload.hidden).toBe(true)
+    expect(f.events).toEqual([['aa', 'none']])
+  })
+
+  it('下面的列改成對不上任何預設時亮自訂；自訂按了不做事', () => {
+    const f = fixture(2)
+    f.view.openSettings()
+    expect(f.rows.preset.children[CUSTOM]!.disabled).toBe(true)
+    f.rows.quality.children[1]!.click()
+    expect(on(f.rows.preset)).toBe(CUSTOM)
+    f.rows.motionBlur.children[0]!.click()
+    expect(on(f.rows.preset)).toBe(1)
+    f.rows.reflection.children[1]!.click()
+    expect(on(f.rows.preset)).toBe(CUSTOM)
+    expect(f.rows.preset.children[CUSTOM]!.disabled).toBe(false)
+    f.rows.preset.children[CUSTOM]!.click()
+    expect(on(f.rows.quality)).toBe(1)
+    expect(on(f.rows.reflection)).toBe(1)
+  })
+
+  it('裝置畫不了畫面效果時，細項按不下去', () => {
+    const f = fixture(2)
+    f.view.openSettings()
+    expect(f.rows.bloom.children.every(e => !e.disabled)).toBe(true)
+    f.view.renderEffectsAvailable(false)
+    for (const row of [f.rows.bloom, f.rows.reflection, f.rows.motionBlur]) {
+      expect(row.children.every(e => e.disabled)).toBe(true)
+    }
+  })
+
+  it('裝置畫不了畫面效果時，選預設與恢復預設都不動細項的存檔', () => {
+    const f = fixture(2)
+    f.view.renderEffectsAvailable(false)
+    f.view.renderPostFx({ bloom: false, reflection: false, motionBlur: 'off' })
+    f.view.openSettings()
+    f.rows.preset.children[ULTRA]!.click()
+    f.view.resetSettings()
+    f.rows.preset.children[ULTRA]!.click()
+    f.view.applySettings()
+    expect(f.events.map(e => e[0])).toContain('quality')
+    expect(f.events.map(e => e[0])).not.toContain('postFx')
+  })
+
+  it('只改細項：按確定直接送、不問重新載入；取消再打開回到已套用的值', () => {
+    const f = fixture(2)
+    f.view.openSettings()
+    f.rows.reflection.children[1]!.click()
+    f.settings.hidden = true
+    f.view.openSettings()
+    expect(on(f.rows.reflection)).toBe(0)
+    f.rows.reflection.children[1]!.click()
+    f.view.applySettings()
+    expect(f.reload.hidden).toBe(true)
+    expect(f.events).toEqual([['postFx', { bloom: true, reflection: false, motionBlur: 'objects' }]])
+  })
+
+  it('有畫面效果時細項與抗鋸齒一起改：三種抗鋸齒都直接送、不問重新載入', () => {
+    const f = fixture(2)
+    for (const [i, aa] of [[1, 'fxaa'], [2, 'none'], [0, 'msaa']] as const) {
+      f.view.openSettings()
+      f.rows.antialias.children[i]!.click()
+      f.view.applySettings()
+      expect(f.reload.hidden).toBe(true)
+      expect(f.events.pop()).toEqual(['aa', aa])
+    }
+    f.view.openSettings()
+    f.rows.antialias.children[1]!.click()
+    f.rows.bloom.children[1]!.click()
+    f.view.applySettings()
+    expect(f.events.map(e => e[0])).toEqual(['aa', 'postFx'])
+  })
+
+  it('恢復預設：細項回到預設', () => {
+    const f = fixture(2)
+    f.view.renderPostFx({ bloom: false, reflection: false, motionBlur: 'off' })
+    f.view.openSettings()
+    f.view.resetSettings()
+    expect(on(f.rows.bloom)).toBe(0)
+    expect(on(f.rows.reflection)).toBe(0)
+    expect(on(f.rows.motionBlur)).toBe(1)
+  })
+
+  it('動態模糊三格：只改它也直接送；選極致跳到完整', () => {
+    const f = fixture(2)
+    f.view.openSettings()
+    expect(f.rows.motionBlur.children.length).toBe(3)
+    expect(on(f.rows.motionBlur)).toBe(1)
+    f.rows.motionBlur.children[2]!.click()
+    expect(on(f.rows.preset)).toBe(CUSTOM)
+    f.view.applySettings()
+    expect(f.events).toEqual([['postFx', { bloom: true, reflection: true, motionBlur: 'off' }]])
+    f.view.openSettings()
+    f.rows.preset.children[ULTRA]!.click()
+    expect(on(f.rows.motionBlur)).toBe(0)
   })
 })
 
@@ -203,10 +383,11 @@ describe('設定頁的操控方式與搖桿回中', () => {
 
   it('等重載確認的那一條路也送出', () => {
     const f = fixture()
+    f.view.renderEffectsAvailable(false)
     f.view.renderControl('aim', 'off')
     f.view.openSettings()
     f.rows.control.children[1]!.click()
-    f.rows.antialias.children[1]!.click()
+    f.rows.antialias.children[2]!.click()
     f.view.applySettings()
     f.view.commitReload()
     expect(f.events.map((e) => e[0])).toEqual(['control', 'reload'])
@@ -225,7 +406,7 @@ describe('設定頁的恢復預設值', () => {
     f.view.resetSettings()
     expect(f.events).toEqual([])
     expect(f.rows.quality.children.find(e => e.className === 'on')).toBe(f.rows.quality.children[2])
-    expect(f.rows.volume.children[3]!.className).toBe('on')
+    expect(f.rows.volume.children[0]!.className).toBe('on')
     expect(f.rows.aimAssist.children[0]!.className).toBe('on')
     expect(f.rows.mouse.value).toBe('1')
     expect(f.rows.mouseValue.textContent).toBe('1.0x')
@@ -234,9 +415,10 @@ describe('設定頁的恢復預設值', () => {
     expect(f.events).toEqual([['quality', 1], ['volume', 0], ['assist', true], ['mouse', 1]])
   })
 
-  it('抗鋸齒回到預設時照樣先問重新載入', () => {
+  it('沒有畫面效果時抗鋸齒回到預設照樣先問重新載入', () => {
     const f = fixture()
-    f.view.renderAntialias(false)
+    f.view.renderEffectsAvailable(false)
+    f.view.renderAntialias('none')
     f.view.openSettings()
     f.view.resetSettings()
     f.view.applySettings()
@@ -251,7 +433,7 @@ describe('設定頁的恢復預設值', () => {
     f.view.resetSettings()
     f.settings.hidden = true
     f.view.openSettings()
-    expect(f.rows.volume.children[1]!.className).toBe('on')
+    expect(f.rows.volume.children[2]!.className).toBe('on')
   })
 })
 

@@ -1,6 +1,6 @@
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide,
-  Group, Mesh, MeshBasicMaterial, Quaternion, ShaderMaterial, Sprite, SpriteMaterial, Texture, Vector3,
+  AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry,
+  Group, Mesh, Quaternion, ShaderMaterial, Sprite, SpriteMaterial, Texture, Vector2, Vector3,
 } from 'three'
 import type { GroundTarget } from '../world/groundTargets'
 import { GROUND_FLAK_SPEC } from '../world/shipGuns'
@@ -12,8 +12,9 @@ type SearchlightBase = Pick<GroundTarget, 'unit' | 'alive' | 'position'>
 /**
  * # 探照燈的光束
  *
- * 每一座 `searchlight` 地面目標一根圓錐柱：加法混色、雙面、不寫深度，
- * 從裡面看出去和從外面看都有光柱。**有敵機進到偵測距離才亮**，亮了就
+ * 每一座 `searchlight` 地面目標一根光錐：加法混色、不寫深度，每個像素算視線穿過光錐裡
+ * 被照亮的空氣（`BEAM_LOOK`），軸上最亮、柱壁淡到 0。從裡面看出去和從外面看都有
+ * 光柱。**有敵機進到偵測距離才亮**，亮了就
  * 追燈最少的那一架，追的速度有上限；沒有目標就關。
  * 純畫面 —— 不接砲火、不改砲的散布。
  *
@@ -37,8 +38,116 @@ const BEAM_TOP = 24
  * 大過張角的話光束會掃過去而不是罩著，眩光一閃一閃。
  */
 const WOBBLE_AMPLITUDE = 0.125 * Math.PI / 180
-const BEAM_OPACITY = 0.06
 const BEAM_COLOR = 0xdfe8ff
+
+/**
+ * 光柱裡的空氣有多亮（所有光束共用，`__beam` 可即時改）。
+ *
+ * - `density`：軸上每公尺的散射量。每個像素的亮度 = 1 − exp(−density × 視線在光柱裡走過的
+ *   加權長度)；權重在軸上是 1、到柱壁是 0，所以邊緣沒有硬邊，周圍是暗的
+ * - `nearFrom`／`nearTo`：離鏡頭這段距離內的空氣不算，m。鏡頭在光柱裡時，眼前的空氣不會
+ *   把整個畫面糊成一片
+ */
+export const BEAM_LOOK = {
+  density: { value: 0.02 },
+  nearFrom: { value: 3 },
+  nearTo: { value: 15 },
+}
+
+/** 沿光束的亮度：燈座 1，線性淡到末端 0，末端沒有一條硬邊 */
+export function beamFade(axial: number): number {
+  return Math.min(1, Math.max(0, 1 - axial / BEAM_LENGTH))
+}
+/** `beamFade` 的著色器版，`a` 是離燈座的軸向距離 */
+const BEAM_FADE_GLSL = 'clamp( 1.0 - a / len, 0.0, 1.0 )'
+
+/** 沿視線取樣幾次 */
+const BEAM_STEPS = 16
+
+/**
+ * 光束的頂點：網格本地座標裡燈座在原點、軸是 +Y。網格只有旋轉與平移，鏡頭位置用旋轉的
+ * 轉置換進本地座標，每座燈共用同一支材質
+ */
+const BEAM_VERTEX = /* glsl */ `
+varying vec3 vLocal;
+varying vec3 vLocalCam;
+void main() {
+  vLocal = position;
+  mat3 r = mat3( modelMatrix );
+  vLocalCam = transpose( r ) * ( cameraPosition - modelMatrix[3].xyz );
+  gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4( position, 1.0 );
+}
+`
+
+/**
+ * 光束的片元：只畫包圍錐的背面，每個像素一次。算出視線落在光錐裡的那一段（錐面是二次式，
+ * 再夾在燈座與末端之間），沿這段取樣累加權重。錐角極小，視線幾乎平行光軸時二次項趨近
+ * 0，改用一次式求交；任何非有限值輸出 0，否則光暈會把它擴散成一大塊
+ */
+const BEAM_FRAGMENT = /* glsl */ `
+uniform vec3 color;
+uniform float density;
+uniform float nearFrom;
+uniform float nearTo;
+uniform float len;
+uniform vec2 radii;
+varying vec3 vLocal;
+varying vec3 vLocalCam;
+const int STEPS = ${BEAM_STEPS};
+void main() {
+  vec3 o = vLocalCam;
+  vec3 toEnd = vLocal - o;
+  float tEnd = length( toEnd );
+  vec3 d = toEnd / tEnd;
+  float da = d.y;
+  float oa = o.y;
+  float t0 = 0.0, t1 = tEnd;
+  if ( abs( da ) > 1e-5 ) {
+    float ta = -oa / da, tb = ( len - oa ) / da;
+    t0 = max( t0, min( ta, tb ) );
+    t1 = min( t1, max( ta, tb ) );
+  } else if ( oa < 0.0 || oa > len ) discard;
+  float k = ( radii.y - radii.x ) / len;
+  float aV = -radii.x / k;
+  float k2 = k * k;
+  float A = 1.0 - da * da - k2 * da * da;
+  float B = 2.0 * ( dot( o, d ) - oa * da - k2 * ( oa - aV ) * da );
+  float C = dot( o, o ) - oa * oa - k2 * ( oa - aV ) * ( oa - aV );
+  if ( abs( A ) < 1e-6 ) {
+    if ( abs( B ) > 1e-6 ) {
+      float root = -C / B;
+      if ( B > 0.0 ) t1 = min( t1, root ); else t0 = max( t0, root );
+    } else if ( C > 0.0 ) discard;
+  } else {
+    float disc = B * B - 4.0 * A * C;
+    if ( disc < 0.0 ) { if ( A > 0.0 ) discard; }
+    else {
+      float q = sqrt( disc );
+      float r1 = ( -B - q ) / ( 2.0 * A ), r2 = ( -B + q ) / ( 2.0 * A );
+      float lo = min( r1, r2 ), hi = max( r1, r2 );
+      if ( A > 0.0 ) { t0 = max( t0, lo ); t1 = min( t1, hi ); }
+      else {
+        float s0 = t0, s1 = min( t1, lo ), u0 = max( t0, hi ), u1 = t1;
+        if ( s1 - s0 >= u1 - u0 ) { t0 = s0; t1 = s1; } else { t0 = u0; t1 = u1; }
+      }
+    }
+  }
+  if ( !( t1 > t0 ) ) discard;
+  float dt = ( t1 - t0 ) / float( STEPS );
+  float sum = 0.0;
+  for ( int i = 0; i < STEPS; i++ ) {
+    float t = t0 + ( float( i ) + 0.5 ) * dt;
+    vec3 p = o + d * t;
+    float a = p.y;
+    float r = length( p.xz ) / ( radii.x + k * a );
+    float soft = clamp( 1.0 - r * r, 0.0, 1.0 );
+    sum += soft * soft * ${BEAM_FADE_GLSL} * smoothstep( nearFrom, nearTo, t );
+  }
+  float light = 1.0 - exp( -density * sum * dt );
+  light = light >= 0.0 ? min( light, 1.0 ) : 0.0;
+  gl_FragColor = vec4( color * light, 1.0 );
+}
+`
 /** 偵測距離，m：重砲射程（初速 × 引信上限）再多四分之一 */
 export const SEARCHLIGHT_RANGE = GROUND_FLAK_SPEC.muzzleVelocity * GROUND_FLAK_SPEC.maxFuse * 1.25
 /** 光束轉動的速率上限，rad/s */
@@ -191,24 +300,24 @@ function slewDir(dir: Vector3, want: Vector3, maxStep: number): void {
  */
 export function createSearchlights(targets: readonly SearchlightBase[], glareTexture: Texture): Searchlights {
   const object = new Group()
-  // 圓柱的軸沿 Y，底在 0、頂在 BEAM_LENGTH —— 姿態用 Euler 轉
-  const geometry = new CylinderGeometry(BEAM_TOP, BEAM_BOTTOM, BEAM_LENGTH, SEGMENTS, 1, true)
+  // 包圍錐：軸沿 Y，底在 0、頂在 BEAM_LENGTH，有蓋。多邊形的內切圓要包住光錐，半徑放大
+  // 1 / cos(π / 段數) 再多 2%；包不住的話光束的邊被多邊形切掉，成了一條硬邊
+  const grow = 1.02 / Math.cos(Math.PI / SEGMENTS)
+  const geometry = new CylinderGeometry(BEAM_TOP * grow, BEAM_BOTTOM * grow, BEAM_LENGTH, SEGMENTS, 1, false)
   geometry.translate(0, BEAM_LENGTH / 2, 0)
-  // 【尾端漸層消失】頂點色從底的 1 淡到頂的 0；加法混色下黑就是「沒有光」，
-  // 光柱的末端於是沒有一條硬邊
-  const pos = geometry.getAttribute('position')
-  const col = new Float32Array(pos.count * 3)
-  for (let i = 0; i < pos.count; i++) {
-    const v = 1 - pos.getY(i) / BEAM_LENGTH
-    col[i * 3] = v; col[i * 3 + 1] = v; col[i * 3 + 2] = v
-  }
-  geometry.setAttribute('color', new BufferAttribute(col, 3))
-  // 【forceSinglePass】透明雙面預設分兩趟、每次繪製重算兩次 shader program。
-  // 加法混色與順序無關，一趟畫出來的像素相同
-  const material = new MeshBasicMaterial({
-    color: BEAM_COLOR, vertexColors: true, transparent: true, opacity: BEAM_OPACITY,
-    blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false,
-    forceSinglePass: true,
+  // 【只畫背面】每個像素畫一次，視線的終點是背面（或擋在前面的東西）。鏡頭在光錐裡時只
+  // 剩背面看得到
+  const material = new ShaderMaterial({
+    vertexShader: BEAM_VERTEX, fragmentShader: BEAM_FRAGMENT,
+    uniforms: {
+      color: { value: new Color(BEAM_COLOR) },
+      density: BEAM_LOOK.density,
+      nearFrom: BEAM_LOOK.nearFrom,
+      nearTo: BEAM_LOOK.nearTo,
+      len: { value: BEAM_LENGTH },
+      radii: { value: new Vector2(BEAM_BOTTOM, BEAM_TOP) },
+    },
+    blending: AdditiveBlending, transparent: true, depthWrite: false, side: BackSide,
   })
   // 【不做深度測試】眩光是鏡頭裡的現象，不是場景裡的物體 —— 機翼擋在前面
   // 它也該炸開在機翼上
