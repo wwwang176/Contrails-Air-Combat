@@ -1,3 +1,4 @@
+import { createPilot } from '../ai/pilot'
 import type { BattleConfig } from './battleConfig'
 import { shipPriorityFor } from './shipPriority'
 import type { Battle } from './battleState'
@@ -236,6 +237,7 @@ export function createBattle(
     ai.board = board
     ai.selfIndex = c.index
     ai.profile = cfg.aiProfile
+    ai.pilot = createPilot(seed, c.index)
     ai.priorityGroundUnit = c.team === 'blue' ? cfg.tuning.priorityGroundUnit ?? null : null
     ai.priorityShipClass = shipPriorityFor(cfg.tuning, c)
     ai.priorityShip = c.priorityShip ?? -1

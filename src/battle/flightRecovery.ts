@@ -1,3 +1,4 @@
+import { createPilot } from '../ai/pilot'
 import type { Battle } from './battleState'
 import { Vector3 } from 'three'
 import type { Aircraft } from '../aircraft/Aircraft'
@@ -11,7 +12,7 @@ import { MESSAGE_SECONDS, type BeatState, type RecycleBeat } from './beats'
 /** 只暴露這個生命週期實際讀寫的戰局狀態；不建立執行期包裝物件。 */
 type RecoveryBattle = Pick<Battle,
   'batches' | 'beatsLeft' | 'board' | 'cfg' | 'convoy' | 'cruises' | 'flights' | 'message'
-  | 'messageUntil' | 'reviveAt' | 'reviveShips' | 'roster' | 'spawnOrientations' | 'world'>
+  | 'messageUntil' | 'reviveAt' | 'reviveShips' | 'roster' | 'seed' | 'spawnOrientations' | 'world'>
 
 /** 整隊重生的站位暫存；每架共用，不逐次配置。 */
 const SPAWN = new Vector3()
@@ -43,6 +44,7 @@ export function stepConveyor(b: RecoveryBattle): void {
     ai.board = b.board
     ai.selfIndex = seat
     ai.profile = b.cfg.aiProfile
+    ai.pilot = createPilot(b.seed, seat)
     ai.setDecisionPhase(seat / b.board.assignments.length)
     c.controller = ai
     b.board.assignments[seat] = -1
@@ -154,6 +156,7 @@ export function reviveFlight(b: RecoveryBattle, f: number, beat: RecycleBeat): v
     ai.board = b.board
     ai.selfIndex = c.index
     ai.profile = b.cfg.aiProfile
+    ai.pilot = createPilot(b.seed, c.index)
     ai.setDecisionPhase(c.index / b.board.assignments.length)
     c.controller = ai
     b.board.assignments[c.index] = -1

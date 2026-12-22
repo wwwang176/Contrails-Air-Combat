@@ -120,6 +120,7 @@ export function createWingmanState(): WingmanState {
  *
  * @param stationError 自己離站位點多遠，m。沒有站位時傳 0
  * @param dt 距離上次呼叫的秒數。呼叫端是 10 Hz 的決策節拍
+ * @param aware 自衛只認已經發現的敵機；null = 全部都知道
  *
  * 熱路徑之外（10 Hz），但仍然不配置。
  */
@@ -131,6 +132,7 @@ export function selectWingmanTarget(
   stationError: number,
   dt: number,
   cfg: WingmanConfig = DEFAULT_WINGMAN,
+  aware: { noticed(index: number): boolean } | null = null,
 ): Aircraft | null {
   const { candidates, assignments } = board
   const self = candidates[selfIndex]
@@ -160,6 +162,7 @@ export function selectWingmanTarget(
   for (let i = 0; i < candidates.length; i++) {
     const c = candidates[i]!
     if (!c.alive || c.team === self.team) continue
+    if (aware !== null && !aware.noticed(i)) continue
     const t = threatFactor(c.aircraft, self.aircraft)
     if (t <= 0) continue
     // 【切換成本只在同一級內部排序】通過這一級條件的候選一定會被選，

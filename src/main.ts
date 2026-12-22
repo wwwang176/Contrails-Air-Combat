@@ -168,6 +168,7 @@ import { AiController } from './ai/AiController'
 import { recoveryWorkerFailure } from './ai/recoveryWorkerClient'
 import { blockForRecoveryWorker } from './ui/recoveryBlocker'
 import { VETERAN } from './ai/profile'
+import { createPilot } from './ai/pilot'
 import { HEAD_ON } from './battle/entry'
 import { NEUTRAL_TUNING } from './battle/mission'
 import { BF109K4 } from './specs/bf109k4'
@@ -1326,6 +1327,7 @@ function restartBattle(): void {
     return
   }
   resetBattle(battle)
+  playerAi.pilot = createPilot(battle.seed, battle.playerSeat)
   // 【砲塔回正前方】這一條路不重建地面模型，上一場最後的砲塔角度會留著
   battleScenery.groundModels?.resetTurrets()
   // 【池子也要清】少了這一行，上一場的煙（最多 3.1 s）、碎片（1.5–2 s）、
@@ -1599,6 +1601,7 @@ function startWorld(cfg: BattleConfig): void {
    * 一邊低 697 m，而我一度以為那是混沌。
    */
   playerAi.profile = cfg.aiProfile
+  playerAi.pilot = createPilot(battle.seed, battle.playerSeat)
   // 【任務目標也要給代飛】玩家座位的手動控制器不經過 createBattle 的 AI 接線。
   // 省略時寫回 null，避免跨關沿用上一張卡的地面優先目標。
   playerAi.priorityGroundUnit = cfg.tuning.priorityGroundUnit ?? null
@@ -1608,8 +1611,8 @@ function startWorld(cfg: BattleConfig): void {
   // 找不回這一場。（設定, 種子, 秒數, 座位）四樣湊齊，無頭環境就能把
   // 同一場逐位元重跑 —— 人工試飛回報異常行為時，那是唯一的復現途徑。
   //
-  // 【種子不進物理路徑】它只配飛行員名字，但它是 `createBattle` 唯一的
-  // 非決定性輸入，所以仍然是鑰匙的一部分。
+  // 【種子決定飛行員】名字與每一架 AI 的個性（`createPilot`）都由它來，它是
+  // `createBattle` 唯一的非決定性輸入。
   //
   // 【印 `battle.cfg` 而不是 `setup`】任務模式下 `setup` 是**遭遇戰**的設定，
   // 與這一場毫無關係 —— 那會讓這把鑰匙在最需要它的時候（任務出問題）失效。

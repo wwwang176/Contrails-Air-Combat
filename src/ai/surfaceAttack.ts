@@ -10,6 +10,7 @@ import type { OrdnanceKind } from '../weapons/stores'
 import type { TargetBoard } from './target'
 import type { TerrainSource } from './terrainSense'
 import type { FireAim } from './fire'
+import type { GroundRunPlan } from './groundRun'
 import {
   createGroundStrafeState, groundAttackCommand, pickGroundTarget, pickShipTarget,
   resetGroundStrafe, shipAttackCommand, SHIP_ATTACK_RANGE,
@@ -44,6 +45,8 @@ export interface SurfaceAttackContext {
   readonly bombDrag: number
   /** 掛的那一顆炸彈的殺傷半徑，m（`blastRadiusOf`）。掛彈戰鬥機的內窗用 */
   readonly bombBlastRadius: number
+  /** 掃射一趟的飛法；null 或省略 = 直接對準壓下去，由防墜收尾 */
+  readonly groundRun?: GroundRunPlan | null
   readonly strikeProfile: StrikeProfile
   readonly strikeRef: StrikeRef
   readonly strike: ReturnType<typeof createStrikeState>
@@ -210,7 +213,9 @@ export function strafeGround(
     return false
   }
   groundAttackCommand(s.groundStrafe, self, t, decide, out, aim, ctx.terrain?.land ?? null,
-    usesFighterBombRun(ctx, self) ? FIGHTER_BOMB_EGRESS_SCALE : 1)
+    usesFighterBombRun(ctx, self) ? FIGHTER_BOMB_EGRESS_SCALE : 1,
+    // 【帶著彈的那一趟照投彈的飛法】投彈要壓得更低，高度與改出由落彈點那一層管
+    (ctx.bombBay?.load ?? 0) > 0 ? null : ctx.groundRun ?? null)
   // 【掃射也吃點放】瞄得準就咬住，瞄得爛只點兩下 —— 與打飛機同一條規則
   out.firing = out.firing && burstOpen
   bombGround(s, ctx, self, t, decide, out)

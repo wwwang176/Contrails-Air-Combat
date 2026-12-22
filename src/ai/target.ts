@@ -505,6 +505,10 @@ export interface TargetCandidate {
    * 與「已經升空」。測試用的最小候選可以省略。
    */
   readonly takeoff?: TakeoffRoll | null
+  /** 剩餘血量。AI 只拿自己的這一格分辨「我被打中了」與傷得多重 */
+  readonly hp?: number
+  /** 這一架目前的指令。只讀它在不在開火：對著我開火的人看得到曳光 */
+  readonly command?: { readonly firing: boolean }
 }
 
 /** 全場共享的目標指派板（M5 spec §6.3）。 */

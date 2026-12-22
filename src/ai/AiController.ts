@@ -1,4 +1,12 @@
 import { AttackManeuvers } from './attackManeuvers'
+import { Awareness } from './awareness'
+import { DangerGauge } from './dangerGauge'
+import { GAUGES } from './gauges'
+import { NEUTRAL_PILOT, type Pilot } from './pilot'
+import { Resolve } from './resolve'
+import { TARGET_WILL, TargetWill } from './targetWill'
+import { createGroundRunPlan, type GroundRunPlan } from './groundRun'
+import { STALEMATE, Stalemate } from './stalemate'
 import { createCommandOutputState, emitAiCommand, resetCommandOutputTerrain } from './commandOutput'
 import { DefenceManeuvers } from './defenceManeuvers'
 import { DefenceThreats } from './defenceThreats'
@@ -72,7 +80,7 @@ import type { FlightOrder } from './commandTypes'
 import { losBlocked } from '../world/occlusion'
 import { NO_INTERCEPT } from '../world/lead'
 import { bestSustainedTurnRadiusCached } from '../analysis/envelope'
-import { scanThreat } from './threatScan'
+import { scanThreat, type ThreatNotice } from './threatScan'
 import { ESCORT_OFFSETS, selectEscortIndex } from './escortStation'
 import { createConvoyInterceptState, resetConvoyIntercept, selectConvoyIntercept } from './convoyIntercept'
 
@@ -103,6 +111,26 @@ export { AI_RELEASE_FLOOR }
 
 const FWD = new Vector3(0, 0, -1)
 
+/** 這個距離內瞄準條件成立才算「有射擊機會」，m；再遠打得到也多半打不中 */
+const STALEMATE_SHOT_RANGE = 800
+/** 後方多近才開始越來越緊張，m */
+const DANGER_TAIL_RANGE = 1000
+/** 隊友在這個距離內會喊「你後面有人」，m */
+const MATE_WARN_RANGE = 2000
+/** 算敵我人數的範圍，m */
+const ODDS_RANGE = 2500
+const AWAY = new Vector3()
+
+/** 脫離時往遠離他的方向偏，一次最多偏 40°；俯仰沿用脫離本來的那一份 */
+function headAway(self: Aircraft, target: Aircraft, aim: Vector3): void {
+  const v = self.state.velocity, y = aim.y
+  AWAY.copy(self.state.position).sub(target.state.position)
+  const turn = Math.atan2(v.x * AWAY.z - v.z * AWAY.x, v.x * AWAY.x + v.z * AWAY.z)
+  const a = Math.max(-0.7, Math.min(0.7, turn)), c = Math.cos(a), s = Math.sin(a)
+  const h = Math.max(1, Math.hypot(v.x, v.z)), flat = Math.sqrt(Math.max(0, 1 - y * y))
+  aim.set((v.x * c - v.z * s) / h * flat, y, (v.x * s + v.z * c) / h * flat)
+}
+
 /**
  * 護航長機守在友軍轟炸機的哪裡（`escortStation`）：後方 150 m、左右各 350 m、上方 450 m。
  * 索引是 `selfIndex % 2`，兩側輪流。**起始值，由試飛裁定。**
@@ -115,7 +143,7 @@ const FWD = new Vector3(0, 0, -1)
  * 【全部的狀態都住在這裡】`assess` / `rules` / `steer` / `fire` / `safety`
  * 都是純函數（spec §4.3）——這是 L4 的對戰矩陣能在 node 裡跑幾百場的前提。
  */
-export class AiController implements Controller {
+export class AiController implements Controller, ThreatNotice {
   private readonly output = createCommandOutputState()
   /** 正式防禦換招預設啟用；展示區舊版對照可明確停用，避免疊加兩套操縱。 */
   defenceManeuversEnabled = true
@@ -123,6 +151,33 @@ export class AiController implements Controller {
   /** 攻擊換招預設啟用；展示區 A 組可停用以比較同一套正式流程。 */
   attackManeuversEnabled = true
   readonly offensive = new AttackManeuvers()
+  /** 追擊的僵持量表：繞太久就換打法 */
+  readonly stalemate = new Stalemate()
+  /** 危險量表：被追的時候多緊張，決定防禦守到什麼時候 */
+  readonly danger = new DangerGauge()
+  /** 察覺量表：每一架敵機發現了沒有 */
+  readonly awareness = new Awareness()
+  /** 換目標與掩護隊友的意願 */
+  readonly will = new TargetWill()
+  /** 戰意量表：想不想先離開 */
+  readonly resolve = new Resolve()
+  /** 上一步的血量，用來看有沒有被打中。NaN = 還沒量過 */
+  private lastHp = NaN
+  /** 上一個決策拍之後有沒有被打中 */
+  private hitSinceDecision = false
+  /** 上一個決策拍對現任有沒有射擊機會 */
+  private hadShot = false
+  private scanSelf: Aircraft | null = null
+  private matesNear = false
+  /** 這一架的個性。沒有接線時是中性的 */
+  pilot: Pilot = NEUTRAL_PILOT
+  /**
+   * 量表這一整層的開關。false = 只剩固定規則，供新舊對照。
+   */
+  gaugesEnabled = true
+  private readonly groundPlan = createGroundRunPlan()
+  /** 掃射一趟的飛法，內容由 `update` 每步更新 */
+  get groundRun(): GroundRunPlan | null { return this.gaugesEnabled && GAUGES.ground > 0 ? this.groundPlan : null }
   readonly defenceThreats = new DefenceThreats()
   /** 最近一筆有效 Worker 預演的連續改出風險；只供 HUD／探針觀測。 */
   get recoveryUrgency(): number { return this.output.recoveryAssist.urgency }
@@ -130,7 +185,12 @@ export class AiController implements Controller {
   get recoveryCapture(): boolean { return this.output.groundCapture.active }
   /** HUD 顯示的當前戰術階段；`off` 代表沒有比意圖更細的行為要補充。 */
   get hudPhase(): string { return this.defensive.label !== 'off' ? this.defensive.label
-    : this.offensive.phase !== 'off' ? this.offensive.phase : this.output.tacticalPhase }
+    : this.stalemate.phase !== 'off' ? this.stalemate.phase
+    : this.offensive.phase !== 'off' ? this.offensive.phase
+    : this.gaugeLabel() || this.output.tacticalPhase }
+  private gaugeLabel(): string {
+    return this.resolve.leaving ? '先脫離' : this.will.cover >= 0 ? '掩護隊友' : ''
+  }
   /** HUD 顯示的安全接管；`off` 代表原本意圖仍掌握控制權。 */
   get hudOverride(): string { return this.output.controlOverride }
   /** 這一格實際正在掃射的地面目標；只供探針與測試觀測。 */
@@ -312,6 +372,7 @@ export class AiController implements Controller {
     this.escortIndex = -1
     resetConvoyIntercept(this.convoyIntercept)
     this.resetAirTactics()
+    this.resetGauges()
   }
 
   /**
@@ -323,6 +384,9 @@ export class AiController implements Controller {
    */
   resetAirTactics(): void {
     this.offensive.reset()
+    this.stalemate.reset()
+    this.danger.reset()
+    this.hadShot = false
     this.defensive.reset()
     this.defenceThreats.reset()
     this.band.kind = 'off'
@@ -330,6 +394,20 @@ export class AiController implements Controller {
     clearBandPerch(this.band)
     this.bandTarget = null
     resetAirPass(this.airPass)
+  }
+
+  /**
+   * 清掉跨目標的量表：發現了誰、想打誰、想不想走。換場、重開一場、重生時呼叫。
+   *
+   * 【不能併進 `resetAirTactics`】那一支在沒有空中目標時每一步都會跑。察覺量表跟著
+   * 每步歸零的話，飛編隊的僚機永遠發現不了後方來的人，而且畫面上看不出原因
+   */
+  resetGauges(): void {
+    this.awareness.reset()
+    this.will.reset()
+    this.resolve.reset()
+    this.lastHp = NaN
+    this.hitSinceDecision = false
   }
 
   /** 丟掉反應延遲佇列裡排著的指令（見 `CommandDelay.reset`） */
@@ -619,6 +697,11 @@ export class AiController implements Controller {
     // 【投彈高度下限直接寫進輸出】不走延遲緩衝；每一條路徑都一樣，沒有要延遲的東西
     out.releaseFloor = AI_RELEASE_FLOOR
     clearStick(out)
+    const plan = this.groundPlan
+    plan.floor = Math.max(this.seaHeight, this.output.sense.floor)
+    plan.recoveryNeeded = this.output.recoveryNeeded
+    plan.rescued = this.output.groundRescue
+    plan.steepness = 1 + (this.pilot.nerve - 1) * 0.5
     // 【排定的放手每步倒數】要在任何一條分支讀 `bombAim.release` 之前
     stepBombReleaseWait(this.bombAim, dt)
 
@@ -651,6 +734,7 @@ export class AiController implements Controller {
     )
     const burstOpen = this.burstOpen
 
+    const hit = this.takeHit()
     // 【節拍先算，分支後用】決策這一步要不要跑，必須在「有沒有目標」之前
     // 決定 —— 否則沒有目標時計時器不會前進，board 一設上去就會變成每個
     // 物理步都在選目標。
@@ -695,6 +779,7 @@ export class AiController implements Controller {
           ? selectWingmanTarget(
             this.wingmanState, this.board, this.selfIndex,
             this.stationReferenceIndex, this.stationError, period, this.wingmanConfig,
+            this.gauged(self) && this.pilot.vigilance < Infinity && GAUGES.aware > 0 ? this.awareness : null,
           )
           : selectTarget(
             this.targetState, this.board, this.selfIndex, period, this.targetConfig,
@@ -703,6 +788,12 @@ export class AiController implements Controller {
         this.targetIndex = this.selfIndex >= 0
           && this.selfIndex < this.board.assignments.length
           ? this.board.assignments[this.selfIndex]! : -1
+        // 【評分只是提議】真的換要等意願量表滿。集合令與任務攔截照命令；集火令只
+        // 指定長機打誰，僚機照樣自己衡量什麼時候跟過去
+        const free = this.order === null || this.order.kind === 'focus'
+        if (this.gauged(self) && free && (reference !== null || this.focusTarget === null)) {
+          this.applyWill(period, reference !== null)
+        } else this.will.reset()
       }
       // 【命令對僚機的意思】不是「你也飛去集合點」—— 那會讓編隊在路上散成
       // 一排。是「停止出擊」，於是它掉進下面「沒有目標 → 飛站位」那一格，
@@ -950,10 +1041,20 @@ export class AiController implements Controller {
     const land = this.terrain?.land
     let danger = group ? Math.max(Math.min(threat, alarmInstant), alarm) : Math.max(threat, alarm)
     let attackerVisible = true
+    const gauged = group !== undefined && this.gauged(self)
     if ((danger > 0 || this.defensive.source !== null) && land !== undefined && land !== null) {
       const p = self.state.position
       const q = attacker.state.position
       if (losBlocked(p.x, p.y, p.z, q.x, q.y, q.z, land)) { danger = 0; attackerVisible = false }
+    }
+    if (gauged && GAUGES.danger > 0) {
+      const q = attacker.state.position, p = self.state.position
+      const range = q.distanceTo(p)
+      const tail = attackerVisible && group.tail && range < DANGER_TAIL_RANGE
+      danger = this.danger.update(
+        danger, tail, tail ? 1 - range / DANGER_TAIL_RANGE : 0, hit && attackerVisible, dt, this.pilot,
+      )
+      danger = this.danger.felt(this.hadShot, range, this.pilot)
     }
     // 警戒已成立但距離威脅因子仍為零時，也要朝實際來襲者防禦。
     // 此修正只適用戰鬥機；轟炸機與俯衝轟炸機保留原本的威脅方向判斷。
@@ -1006,6 +1107,10 @@ export class AiController implements Controller {
       )
       // 【俯衝中】上一格算出來的俯衝目標還沒到 —— 規則 3 的上限換成
       // trackDiveMax。讀上一格的 knobs 差 100 ms，對一個以秒計的上限沒差
+      this.sit.reengageRange = this.gaugesEnabled && GAUGES.stalemate > 0 && self.spec.role === 'fighter'
+        ? 2 * bestSustainedTurnRadiusCached(self.spec, self.state.position.y)
+          + self.state.velocity.length() * STALEMATE.settle
+        : Infinity
       const diving = this.knobs.diveIas > 0
         && self.diag.aero.tas * Math.sqrt(self.diag.air.sigma) < this.knobs.diveIas
       this.intent = stepRules(
@@ -1037,6 +1142,11 @@ export class AiController implements Controller {
 
     }
 
+    if (decide && gauged && GAUGES.resolve > 0) this.feelResolve(self, period)
+    // 【想先離開的時候】閃避照舊優先，命令照舊優先；其餘的意圖讓位給脫離
+    const leaving = this.resolve.leaving && order === null && this.intent !== 'defend'
+    if (leaving) this.intent = 'extend'
+
     // ── 240 Hz：轉向、開火 ────────────────────────────────
     engageKnobs(this.sit, this.knobs)
     // 【規則 3 的俯衝目標】steerCommand 讀不到 RuleState，這裡算好塞進 knobs。
@@ -1050,7 +1160,7 @@ export class AiController implements Controller {
     // 【意圖是上一個決策節拍的值】反轉的觸發只在進入的那一格用得上，晚一個
     // 物理步（4 ms）不影響；重要的是這裡讀到的意圖與下面 `steerCommand`
     // 讀到的是**同一個**，不能半新半舊。
-    stepDefend(this.defend, self, attacker, this.intent === 'defend', dt)
+    stepDefend(this.defend, self, attacker, this.intent === 'defend', dt, undefined, gauged && GAUGES.side > 0)
     if (group?.blocksReversal(attacker)) this.defend.reversal = 0
     // 【與 stepDefend 同一個位階】`extend` 的轉向側也是跨格記憶，必須由持有
     // 狀態的這一層決定 —— `steerCommand` 是純函數，它沒有「這是不是第一格」
@@ -1100,6 +1210,7 @@ export class AiController implements Controller {
       order === null || order.kind === 'focus' ? null : order.point,
       raw, DEFAULT_STEER, this.track.latched, this.band,
     )
+    if (leaving) headAway(self, target, raw.aimWorld)
     // 【迴轉時不壓機鼻】見 `holdTurnLevel`。只管朝敵人轉的意圖 —— 脫離、防禦、
     // 集合的瞄準方向不是朝敵人的
     if (this.intent === 'engage' || this.intent === 'approach' || this.intent === 'merge') {
@@ -1124,13 +1235,25 @@ export class AiController implements Controller {
     )
     // 攻擊換招只服務戰鬥機的空戰路徑，原版回升、緊急防禦與安全層優先。
     // 在 emit 前寫入，同樣經過既有反應延遲、地形感知與防墜，避免展示版的額外輸出層。
-    const offensiveChanged = this.offensive.update(
+    const attackAllowed = this.attackManeuversEnabled && self.spec.role === 'fighter' && !self.spec.diveBomber
+      && !this.transit && !this.evacuating && !defensiveChanged
+      && this.safetyAction === 'none' && mode !== 'speedRecover'
+      && alarmInstant < 0.35 && this.defend.reversal <= 0
+    const pressing = this.intent === 'engage' || this.intent === 'approach' || this.intent === 'merge'
+    // 【僵持量表排在小幅換招前面】它滿了才接手，平常那些小幅修正照做
+    const shooting = this.basis.interceptTime !== NO_INTERCEPT && this.sit.range < STALEMATE_SHOT_RANGE
+      && this.aim.error < DEFAULT_FIRE.trackingCone
+    if (decide) this.hadShot = shooting
+    const breaking = this.gaugesEnabled && GAUGES.stalemate > 0 && this.stalemate.update(
+      self, target, this.sit.range, this.sit.aspectAngle, this.sit.angleOffTail, shooting, dt, raw,
+      // 【掠襲拉回高處與「拉開」「回升」是同一個方向】擋在外面的話，他會在最有
+      // 本錢拉起來的那幾秒照舊規則轉回去跟著繞
+      attackAllowed && (this.stalemate.slashing ? pressing || this.intent === 'extend' : pressing && this.band.kind !== 'regain'),
+      this.pilot,
+    )
+    const offensiveChanged = breaking || this.offensive.update(
       self, target, this.basis, dt, raw,
-      this.attackManeuversEnabled && self.spec.role === 'fighter' && !self.spec.diveBomber
-        && !this.transit && !this.evacuating && !defensiveChanged
-        && (this.intent === 'engage' || this.intent === 'approach' || this.intent === 'merge')
-        && this.safetyAction === 'none' && mode !== 'speedRecover' && mode !== 'overshoot'
-        && alarmInstant < 0.35 && this.band.kind !== 'regain' && this.defend.reversal <= 0,
+      attackAllowed && pressing && mode !== 'overshoot' && this.band.kind !== 'regain',
       group,
     )
     if (offensiveChanged) {
@@ -1174,7 +1297,7 @@ export class AiController implements Controller {
     // 【寫在防墜之後】防墜與補高捕獲會清掉投彈：轟炸機與 Ju 87 的放手照航路算，航向被
     // 接管時清掉是對的。掛彈戰鬥機的判斷只看此刻的彈道，被拉起時落點掃過目標照樣放
     if (layered) out.bombing = this.bombAim.release
-    if (this.safetyAction !== 'none') { this.defensive.interrupt(); this.offensive.interrupt() }
+    if (this.safetyAction !== 'none') { this.defensive.interrupt(); this.offensive.interrupt(); this.stalemate.interrupt() }
   }
 
   /** 玩家切回代飛時呼叫：手飛期間這一趟的落點與放手判斷都過期了 */
@@ -1198,9 +1321,102 @@ export class AiController implements Controller {
     const group = this.defenceManeuversEnabled && self.spec.role === 'fighter' && !self.spec.diveBomber
       ? this.defenceThreats : undefined
     group?.beginScan(dt)
-    const source = scanThreat(this.board, this.selfIndex, self, this.sit, group, this.terrain?.land ?? null)
+    const wary = group !== undefined && this.gauged(self) && GAUGES.aware > 0
+    if (wary) {
+      this.scanSelf = self
+      this.matesNear = this.board!.candidates.some((c) => c.alive && c.index !== this.selfIndex
+        && c.team === this.board!.candidates[this.selfIndex]?.team
+        && c.aircraft.state.position.distanceTo(self.state.position) < MATE_WARN_RANGE)
+    }
+    const source = scanThreat(
+      this.board, this.selfIndex, self, this.sit, group, this.terrain?.land ?? null, wary ? this : null,
+    )
+    this.hitSinceDecision = false
     group?.endScan()
     return source
+  }
+
+  /** 量表只服務接上指派板的戰鬥機；轟炸機、俯衝轟炸機與被護送的照固定規則 */
+  private gauged(self: Aircraft): boolean {
+    return this.gaugesEnabled && this.board !== null && !this.transit && !this.evacuating
+      && self.spec.role === 'fighter' && !self.spec.diveBomber
+  }
+
+  /** `scanThreat` 對每一架敵機問一次：我知道他在嗎 */
+  notices(index: number, enemy: Aircraft, range: number, alarm: number, firing: boolean): boolean {
+    return this.awareness.observe(
+      index, this.board!.assignments.length, this.scanSelf!, enemy, range,
+      alarm > 0, firing, this.hitSinceDecision, this.matesNear, 1 / AI_DECISION_HZ, this.pilot,
+    )
+  }
+
+  /** 每步比一次血量：掉了就是被打中 */
+  private takeHit(): boolean {
+    const hp = this.board?.candidates[this.selfIndex]?.hp
+    if (hp === undefined) return false
+    const hit = hp < this.lastHp
+    this.lastHp = hp
+    if (hit) this.hitSinceDecision = true
+    return hit
+  }
+
+  /** 把評分選出來的目標過一次意願量表，並把結果寫回選目標的狀態與指派板 */
+  private applyWill(dt: number, wingman: boolean): void {
+    const board = this.board!
+    const me = board.candidates[this.selfIndex]
+    if (me === undefined || !me.alive) { this.will.reset(); return }
+    let wanted = this.targetIndex
+    const wing = this.wingmanState
+    const urgent = wingman && wing.level === LEVEL_SELF_DEFENCE
+    let now = false
+    const strayed = wingman && this.stationError > this.wingmanConfig.breakExit * 1.5
+    if (GAUGES.will > 0) {
+      if (wingman && wanted < 0 && !strayed) wanted = this.will.free(board, me)
+      // 【對這個人已經連續兩招沒辦法】附近還有別人就先換
+      if (this.stalemate.tired > 0 && wanted === this.will.held && !this.hadShot) {
+        const other = this.otherNear(board, me, wanted)
+        if (other >= 0) { wanted = other; now = true }
+      }
+      wanted = this.will.choose(board, me, wanted, now, urgent, this.hadShot, strayed, dt, this.pilot)
+    }
+    if (GAUGES.cover > 0) {
+      const busy = this.danger.level > this.rulesConfig.threatExit || this.hadShot || urgent
+      const foe = this.will.protect(board, me, busy, dt, this.pilot)
+      if (foe >= 0 && !urgent) { wanted = foe; this.will.held = foe }
+    }
+    if (wanted === this.targetIndex) return
+    this.targetIndex = wanted
+    this.target = wanted >= 0 ? board.candidates[wanted]!.aircraft : null
+    board.assignments[this.selfIndex] = wanted
+    if (wingman) wing.current = wanted
+    else this.targetState.current = wanted
+  }
+
+  /** 除了 `skip` 之外最近的敵機；太遠就算沒有 */
+  private otherNear(board: TargetBoard, me: TargetBoard['candidates'][number], skip: number): number {
+    let best = -1, near: number = TARGET_WILL.lostRange
+    for (let i = 0; i < board.candidates.length; i++) {
+      const c = board.candidates[i]!
+      if (i === skip || !c.alive || c.team === me.team) continue
+      const d = c.aircraft.state.position.distanceTo(me.aircraft.state.position)
+      if (d < near) { near = d; best = i }
+    }
+    return best
+  }
+
+  private feelResolve(self: Aircraft, dt: number): void {
+    const board = this.board!
+    const me = board.candidates[this.selfIndex]
+    if (me === undefined) return
+    let odds = 0
+    for (const c of board.candidates) {
+      if (!c.alive || c === me || c.aircraft.spec.role !== 'fighter') continue
+      if (c.aircraft.state.position.distanceTo(self.state.position) < ODDS_RANGE) odds += c.team === me.team ? -1 : 1
+    }
+    this.resolve.update(
+      me.hp === undefined ? 1 : me.hp / self.spec.hp, odds, this.sit.energyAdvantage, this.sit.nearestRange,
+      this.hadShot, dt, this.pilot,
+    )
   }
 
   /**

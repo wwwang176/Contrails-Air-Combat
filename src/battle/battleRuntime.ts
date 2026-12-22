@@ -1,3 +1,4 @@
+import { createPilot } from '../ai/pilot'
 import { AiController } from '../ai/AiController'
 import { PlayerController } from '../control/PlayerController'
 import { resetShip } from '../world/ships'
@@ -203,6 +204,8 @@ export function resetBattle(
     // 上一場記下的回升高度與離場（見 `AiController.resetAirTactics`）
     if (c.controller instanceof AiController) {
       c.controller.resetAirTactics()
+      c.controller.resetGauges()
+      c.controller.pilot = createPilot(seed, c.index)
       resetConvoyIntercept(c.controller.convoyIntercept)
       continue
     }
@@ -212,6 +215,7 @@ export function resetBattle(
     // 【難度也要抄回去】少了這一行，被玩家接手過的座位重開之後會悄悄
     // 變回 ACE —— 一場裡有一架敵人比其他人強，而且找不出原因。
     ai.profile = b.cfg.aiProfile
+    ai.pilot = createPilot(seed, c.index)
     ai.setDecisionPhase(c.index / combatants.length)
     c.controller = ai
   }

@@ -10,6 +10,7 @@ import { holdTurnLevel, TRACK_TURN_CONE } from './steer'
 import { manoeuvreSpeed } from './doctrine'
 import { DEFAULT_FIRE, type FireAim } from './fire'
 import { losBlocked, type LandField } from '../world/occlusion'
+import { GROUND_RUN, holdForHeight, pullOutDue, type GroundRunPlan } from './groundRun'
 import type { Aircraft } from '../aircraft/Aircraft'
 import type { Command } from '../control/Controller'
 import type { Ship, ShipClassId } from '../world/ships'
@@ -380,16 +381,16 @@ export function fighterShipAttackCommand(
 export function groundAttackCommand(
   state: GroundStrafeState, self: Aircraft, target: GroundTarget, replan: boolean, out: Command,
   fireAim?: FireAim, land: LandField | null = null,
-  reattackScale = 1,
+  reattackScale = 1, plan: GroundRunPlan | null = null,
 ): void {
   const p = target.position
   const aim = S.v[0]!.set(p.x, (p.y + target.impactY) / 2, p.z)
   if (target.speed === 0) {
-    groundStrafeCommand(state, target, self, aim, 0, 0, 0, replan, out, fireAim, land, reattackScale)
+    groundStrafeCommand(state, target, self, aim, 0, 0, 0, replan, out, fireAim, land, reattackScale, plan)
     return
   }
   const tv = S.v[3]!.set(0, 0, -1).applyQuaternion(target.orientation).multiplyScalar(target.speed)
-  groundStrafeCommand(state, target, self, aim, tv.x, tv.y, tv.z, replan, out, fireAim, land, reattackScale)
+  groundStrafeCommand(state, target, self, aim, tv.x, tv.y, tv.z, replan, out, fireAim, land, reattackScale, plan)
 }
 
 /** 掛炸彈的戰鬥機採較短航次；實際距離仍不得小於持續迴轉的直徑。 */
@@ -461,8 +462,11 @@ function groundStrafeCommand(
   out: Command,
   fireAim: FireAim | undefined,
   land: LandField | null,
-  reattackScale: number,
+  baseScale: number,
+  plan: GroundRunPlan | null = null,
 ): void {
+  // 離場中每次決策都重算回頭距離，所以倍率在最前面套一次
+  const reattackScale = plan === null ? baseScale : baseScale * GROUND_RUN.egressScale
   const los = S.v[1]!.copy(aim).sub(self.state.position)
   const horizontalRange = Math.hypot(los.x, los.z)
   const nose = S.v[2]!.copy(FWD).applyQuaternion(self.state.orientation)
@@ -494,6 +498,11 @@ function groundStrafeCommand(
     }
     if (horizontalRange < state.reattackRange) {
       commandGroundEgress(state, out)
+      // 【改出要拉得夠乾脆】還在往下掉時用離場的緩爬升角，會慢到又輪到防墜接手
+      if (plan !== null && self.state.velocity.y < 0) {
+        const c = Math.cos(GROUND_RUN.pullPitch), h = state.egressHeading
+        out.aimWorld.set(h.x * c, Math.sin(GROUND_RUN.pullPitch), h.z * c)
+      }
       return
     }
     state.phase = 'approach'
@@ -528,6 +537,14 @@ function groundStrafeCommand(
     return
   }
 
+  // 【這一趟到此為止】自己先拉起來；防墜已經接手的話也不再壓回去 —— 兩邊輪流
+  // 拉扯就是機頭上下點的那個動作。離場拉開之後重新取得高度再來
+  if (plan !== null && state.armed && (plan.rescued || pullOutDue(plan, self))) {
+    enterGroundEgress(state, self, reattackScale)
+    commandGroundEgress(state, out)
+    return
+  }
+
   los.divideScalar(range)
   // 【瞄預瞄點，與空戰相同：有解就用，不看射程】彈丸帶著飛機自己的速度，而飛機
   // 的速度方向與機鼻差一個攻角、又在下滑 —— 機鼻對著目標本身的話，彈道落在目標
@@ -540,6 +557,9 @@ function groundStrafeCommand(
   out.brake = cornerRatio > DEFAULT_STEER.brakeCornerRatio
     ? Math.min(1, cornerRatio - DEFAULT_STEER.brakeCornerRatio)
     : 0
+  if (plan !== null && state.armed && self.state.velocity.y < 0 && cornerRatio > GROUND_RUN.easeRatio) {
+    out.throttle = GROUND_RUN.easeThrottle
+  }
   // 【回頭進場不壓機鼻】與空戰同一條規則（`holdTurnLevel`）：目標還在機頭
   // 75° 以外就水平轉，轉到前方才往下。瞄準直接指著地上的目標的話，回頭會變成
   // 滾過 90° 的螺旋俯衝，γ −35° 左右被防墜硬拉起。
@@ -554,6 +574,14 @@ function groundStrafeCommand(
   )
   // 【跟瞄與空戰相同】瞄準貼著預瞄點時，指揮儀把改平改到那個轉彎要的坡度
   out.trackTurn = t !== NO_INTERCEPT && out.aimWorld.angleTo(lead) <= TRACK_TURN_CONE
+  // 【不夠高就先別壓下去】朝目標平飛或爬升，等目標落到機頭下方夠低再整個對準。
+  // 轉彎中（目標還在側後方）由上面那條水平轉的規則管
+  if (plan !== null && aspect <= DEFAULT_STEER.turnFrontCone && holdForHeight(
+    plan, self, los.x * range, los.y * range, los.z * range, out.aimWorld,
+  )) {
+    out.trackTurn = false
+    out.brake = 0
+  }
 
   // ── 開火：與空戰的 `shouldFire` 同一組條件 ──────────────────
   //
