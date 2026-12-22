@@ -357,6 +357,31 @@ describe.each(SHIPS)('%s 套塗裝', (id, want) => {
    * 走真的 `applyShipLivery`：UV 是從套完的網格讀回來的，區是照像素位置自己判的，
    * 朝向是自己算法線 —— 不借用分類函式回報的任何東西
    */
+  it('船殼緩折有連續法線，LST 同一網格的其他零件保持平面', async () => {
+    const scene = await loadShip(id)
+    const def = SHIP_LIVERIES[id]!
+    applyShipLivery(scene, def, new Texture())
+    let curved = 0
+    scene.traverse(o => {
+      const mesh = o as Mesh
+      if (!mesh.isMesh) return
+      const mat = mesh.material as MeshStandardMaterial
+      if (def.kinds[mat.name] !== 'body') return
+      if (id !== 'lst' && !mesh.parent?.name.endsWith('_Hull')) return
+      expect(mat.flatShading).toBe(false)
+      const g = mesh.geometry
+      const n = g.getAttribute('normal')
+      const parts = id === 'lst' ? shipParts(g) : null
+      for (let i = 0; i < n.count; i += 3) {
+        const delta = Math.hypot(n.getX(i) - n.getX(i + 1), n.getY(i) - n.getY(i + 1),
+          n.getZ(i) - n.getZ(i + 1))
+        if (parts && parts.extent[parts.of[i / 3]! * 3 + 2]! < 90) expect(delta).toBe(0)
+        else if (delta > 0.001) curved++
+      }
+    })
+    expect(curved).toBeGreaterThan(0)
+  })
+
   it('每一個船身／甲板面整面落在一區，而且那一區與它的朝向相符', async () => {
     const def = SHIP_LIVERIES[id]!
     const scene = await loadShip(id)

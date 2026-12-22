@@ -1,7 +1,8 @@
 import { Box3, BufferAttribute, Mesh, MeshStandardMaterial, Object3D, SRGBColorSpace, TextureLoader, type BufferGeometry, type Material, type Texture } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { createGltfLoader } from './geometry/gltfLoader'
-import { applyShipLiveryUv, partTones } from './shipLivery'
+import { smoothNormals } from './geometry/smoothNormals'
+import { applyShipLiveryUv, partTones, shipParts } from './shipLivery'
 import { fittingGrime, grimedLivery, grimeStamps } from './shipGrime'
 import { buildNumberDecal, numberBox, type ShipNumbersDef } from './shipNumbers'
 import { SHIP_LIVERIES, type ShipLiveryDef } from './shipLiveries'
@@ -68,6 +69,24 @@ export function liveryVariantOf(base: Object3D, from: Texture, to: Texture): Obj
   return out
 }
 
+/** 只改船殼法線。先完成分面 UV 和頂點色，保留甲板邊緣與艦首的銳角。 */
+function smoothHull(geo: BufferGeometry, merged: boolean): void {
+  const smooth = smoothNormals(geo, 50)
+  const normals = smooth.getAttribute('normal')
+  if (merged) {
+    // LST 的欄杆、艦橋等也在同一網格。只取長度超過 90 m 的船殼，其他維持平面。
+    const parts = shipParts(geo)
+    geo.computeVertexNormals()
+    const flat = geo.getAttribute('normal')
+    for (let i = 0; i < normals.count; i++) {
+      const part = parts.of[Math.floor(i / 3)]!
+      if (parts.extent[part * 3 + 2]! < 90) normals.setXYZ(i, flat.getX(i), flat.getY(i), flat.getZ(i))
+    }
+  }
+  geo.setAttribute('normal', normals)
+  smooth.dispose()
+}
+
 /**
  * 把塗裝套到剛載入的樣板上：船身與甲板的網格展開成無索引、算 UV，材質換成吃
  * 貼圖的那一份；細部換色。**同一個 GLB 材質換成同一份**，同艦級仍共用材質。
@@ -113,9 +132,13 @@ export function applyShipLivery(
         : new Float32Array(n * 3).fill(1)
       mesh.geometry.setAttribute('color', new BufferAttribute(tones, 3))
     }
+    const mergedHull = mesh.name === 'LST_Body_merged'
+    const hull = kind === 'body' && (mergedHull || mesh.parent?.name.endsWith('_Hull'))
+    if (hull) smoothHull(mesh.geometry, mergedHull)
     let dst = swapped.get(src)
     if (dst === undefined) {
       const m = (src as MeshStandardMaterial).clone()
+      if (hull) m.flatShading = false
       m.vertexColors = toned
       if (kind === 'accent') {
         m.color.set(def.accentColor)
