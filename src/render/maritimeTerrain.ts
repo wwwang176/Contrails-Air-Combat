@@ -76,6 +76,7 @@ export function createLeyteTerrain(): Terrain {
     land: { field, ceiling: LEYTE_PEAK_MAX, landAbove: 0 },
     fieldClip: null,
     oceanHeight: ocean.heightUniforms,
+    shipWakeSurface: ocean.shipWakeSurface,
     setPalette(p) {
       ocean.setPalette(p)
       flora.setPointLight(p.foliage, p.foliageTint)
@@ -125,6 +126,7 @@ export function createSeaTerrain(): Terrain {
     land: null,
     fieldClip: null,
     oceanHeight: ocean.heightUniforms,
+    shipWakeSurface: ocean.shipWakeSurface,
     setPalette(p) { ocean.setPalette(p) },
     update(time, centerX, centerZ) { ocean.update(time, centerX, centerZ) },
     cull(camera) { ocean.cull(camera) },
@@ -190,6 +192,7 @@ export function createArchipelagoTerrain(): Terrain {
     // 【群島的地色是頂點色】沒有田色算式可以烘
     fieldClip: null,
     oceanHeight: ocean.heightUniforms,
+    shipWakeSurface: ocean.shipWakeSurface,
     setPalette(p) {
       ocean.setPalette(p)
       flora.setPointLight(p.foliage, p.foliageTint)

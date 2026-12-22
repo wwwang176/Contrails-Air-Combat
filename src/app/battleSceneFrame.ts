@@ -122,7 +122,7 @@ export function updateBattleSceneFrame(
   // 重建，所以每幀接一次（沒換就只是比對參考）
   wakes.bindOcean(terrain.oceanHeight)
   wakes.step(worldSeconds, elapsed, terrain.heightAt)
-  battleScenery.shipWakes?.bindOcean(terrain.oceanHeight)
+  battleScenery.shipWakes?.bindOcean(terrain.oceanHeight, terrain.shipWakeSurface)
   battleScenery.shipWakes?.step(world.ships, worldSeconds, elapsed, terrain.heightAt)
   vortex.step(worldSeconds)
   spray.step(worldSeconds)

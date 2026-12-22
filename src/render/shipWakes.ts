@@ -1,3 +1,4 @@
+import { createHullFoam } from './hullFoam'
 import {
   Group, Vector3, type Texture,
 } from 'three'
@@ -5,6 +6,7 @@ import {
   createSinkBoxes, createWakes, type OceanHeightUniforms, type SinkBoxes, type WakeStyle,
   type Wakes,
 } from './wake'
+import { createShipWakeMask, type ShipWakeSurface } from './shipWakeMask'
 import type { Ship } from '../world/ships'
 export { shipFoamTexture } from './shipFoamTexture'
 
@@ -24,7 +26,7 @@ type WakeShip = Pick<Ship, 'cls' | 'position' | 'orientation' | 'speed' | 'alive
  * 所以沒有航跡。看的是航速不是死活：被擊沉的船照慣性滑行、航速慢慢降到 0，滑行的
  * 那一段照樣落，停下來才停；已經落的照常淡掉。
  *
- * 全部船的艦尾共用一個網格、艦首共用一個網格：多兩次繪製。
+ * 全艦共用艦尾與艦首兩個網格。有海面時只畫進遮罩，沒有渲染器時保留原本的白帶。
  */
 
 /**
@@ -34,7 +36,7 @@ type WakeShip = Pick<Ship, 'cls' | 'position' | 'orientation' | 'speed' | 'alive
  */
 export const SHIP_STERN_WAKE: WakeStyle = {
   nodes: 128, spacing: 10, life: 70, halfFrom: 0.7, halfTo: 8.0, spread: 0.5, alpha: 1.0,
-  foamTile: 160, columns: 9,
+  foamTile: 160, columns: 9, fadeIn: 1.6,
 }
 
 /**
@@ -120,7 +122,7 @@ export interface ShipWakes {
   step(ships: readonly WakeShip[], dt: number, time: number,
     heightAt: (x: number, z: number, t: number) => number): void
   /** 接上海面的浪高 uniform（`Terrain.oceanHeight`），浪高改在著色器裡算 */
-  bindOcean(ocean: OceanHeightUniforms | null): void
+  bindOcean(ocean: OceanHeightUniforms | null, surface?: ShipWakeSurface): void
   dispose(): void
 }
 
@@ -140,6 +142,10 @@ export function createShipWakes(ships: readonly WakeShip[], foam: Texture | null
     stern.widen(k, halfBeam)
     bow.widen(k, halfBeam)
   }
+  let heights: OceanHeightUniforms | null = null
+  const sides = foam ? createHullFoam(slots, foam) : null
+  let surface: ShipWakeSurface | undefined
+  let mask: ReturnType<typeof createShipWakeMask> | undefined
   const object = new Group()
   object.add(stern.object, bow.object)
 
@@ -178,12 +184,23 @@ export function createShipWakes(ships: readonly WakeShip[], foam: Texture | null
       }
       stern.step(dt, time, heightAt)
       bow.step(dt, time, heightAt)
+      if (surface) {
+        if (heights) sides?.update(list, heights, time, SHIP_WAKE_MIN_SPEED)
+        mask ??= createShipWakeMask(stern.object, bow.object, sides?.mesh)
+        mask.update(surface)
+      }
     },
-    bindOcean(ocean) {
+    bindOcean(ocean, next) {
+      if (surface !== next) mask?.release()
+      heights = ocean
+      surface = ocean ? next : undefined
+      object.visible = !surface
       stern.bindOcean(ocean)
       bow.bindOcean(ocean)
     },
     dispose() {
+      mask?.dispose()
+      sides?.dispose()
       stern.dispose()
       bow.dispose()
       foam?.dispose()
