@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import type { Aircraft } from '../aircraft/Aircraft'
+import { GAUGES } from './gauges'
 import type { Pilot } from './pilot'
 import type { TargetBoard, TargetCandidate } from './target'
 
@@ -19,6 +20,10 @@ export const TARGET_WILL = {
   recent: 8, recentHold: 2,
   /** 僚機手上沒人時，自己去打多近、離機頭幾度內的敵機 */
   freeRange: 1500, freeAspect: 70 * RAD,
+  /** 每已有一架隊友在追他，等於遠了這麼多，m */
+  freeCrowd: 600,
+  /** 打他要多花的每一秒，等於遠了這麼多，m */
+  freePick: 60,
   /** 掩護：隊友離我多近、咬他的人離他多近才算 */
   coverRange: 1800, coverTail: 900, coverCone: 20 * RAD,
   /** 想多久才去、咬尾的人離開多久才算幫完，s */
@@ -105,8 +110,12 @@ export class TargetWill {
    * 沒人可打的僚機：附近、機頭前方就有敵機時自己去打。回傳索引或 −1。
    *
    * 【手上那一個還在附近就繼續打他】每拍都挑最近的話，兩架交錯飛過時會來回換
+   *
+   * 【已經有人在追的算比較遠】少了這一項，剛接觸時附近每一架僚機都撲向最前面那一架
+   *
+   * @param extra 打每一架要多花幾秒；null = 不看
    */
-  free(board: TargetBoard, me: TargetCandidate): number {
+  free(board: TargetBoard, me: TargetCandidate, extra: Float64Array | null = null): number {
     const held = this.held >= 0 ? board.candidates[this.held] : undefined
     if (held !== undefined && held.alive && held.team !== me.team
       && held.aircraft.state.position.distanceTo(me.aircraft.state.position) < TARGET_WILL.freeRange * 1.3) return this.held
@@ -116,7 +125,10 @@ export class TargetWill {
       const c = board.candidates[i]!
       if (!c.alive || c.team === me.team) continue
       D.copy(c.aircraft.state.position).sub(me.aircraft.state.position)
-      const d = D.length()
+      let d = D.length()
+      if (d >= near) continue
+      if (GAUGES.spread > 0) d += this.chasers(board, me, i) * TARGET_WILL.freeCrowd
+      if (extra !== null) d += extra[i]! * TARGET_WILL.freePick
       if (d < near && N.angleTo(D) < TARGET_WILL.freeAspect) { near = d; best = i }
     }
     return best
@@ -163,11 +175,17 @@ export class TargetWill {
   }
 
   private taken(board: TargetBoard, me: TargetCandidate, enemy: number): boolean {
+    return this.chasers(board, me, enemy) > 0
+  }
+
+  /** 幾架隊友正在打他，同小隊的也算 */
+  private chasers(board: TargetBoard, me: TargetCandidate, enemy: number): number {
+    let n = 0
     for (let i = 0; i < board.candidates.length; i++) {
       const c = board.candidates[i]!
-      if (c !== me && c.alive && c.team === me.team && board.assignments[i] === enemy) return true
+      if (c !== me && c.alive && c.team === me.team && board.assignments[i] === enemy) n++
     }
-    return false
+    return n
   }
 }
 

@@ -58,7 +58,7 @@ describe('回頭時選轉法', () => {
   it('推算跟真的飛一次差不多：平著轉 180°', () => {
     const option = TURN_OPTIONS.findIndex((o) => o.side === 1 && o.pitch === 0)
     const self = me(3000, 150), target = foe(3000, 170)
-    const out: TurnForecast = { seconds: 0, drop: 0, rise: 0, speed: 0, under: 0, exposed: 0 }
+    const out: TurnForecast = { seconds: 0, drop: 0, rise: 0, speed: 0, under: 0, exposed: 0, flak: 0 }
     new TurnPlan().predict(self, target, option, out)
     const aim = new Vector3(), los = new Vector3()
     let t = 0
@@ -78,7 +78,7 @@ describe('回頭時選轉法', () => {
 
   it('掉的高度與結束時比他低的高度，都照自己的爬升率算成秒', () => {
     const climb = specificExcessPower(SPEC, 4000, bestSustainedTurnSpeedCached(SPEC, 4000) * 1.1, 1)
-    const out: TurnForecast = { seconds: 0, drop: 0, rise: 0, speed: 0, under: 0, exposed: 0 }
+    const out: TurnForecast = { seconds: 0, drop: 0, rise: 0, speed: 0, under: 0, exposed: 0, flak: 0 }
     const price = (target: Aircraft, option: number): number => {
       const plan = new TurnPlan(), self = me(4000, 150)
       plan.apply(self, target, new Vector3(0, -0.6, 0.8), Math.PI, CONE, 0, 0, NEUTRAL_PILOT, DT)

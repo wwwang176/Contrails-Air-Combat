@@ -6,6 +6,7 @@ import { recoveryAltitude } from './safety'
 import { HeightDiscipline, HEIGHT_POLICY } from './defenceHeight'
 import { ADAPTIVE, ManeuverMemory, StagedClimb, type OutcomeSnapshot } from './defenceAdaptive'
 import { MANEUVER, PassWindow, chooseOpportunity, type OpportunityPhase } from './defenceSelection'
+import type { DangerField } from './dangerField'
 import type { DefenceThreats } from './defenceThreats'
 import { DefencePlan } from './defencePlan'
 import { NEUTRAL_PILOT, type Pilot } from './pilot'
@@ -80,7 +81,7 @@ export class DefenceManeuvers {
     self: Aircraft, enemy: Aircraft, alarm: number, dt: number, out: Command,
     allowed: boolean, floor: number, safetyHold: boolean, legacyReversal: boolean,
     defending: boolean, group?: DefenceThreats, unloading = false,
-    planning = false, pilot: Pilot = NEUTRAL_PILOT,
+    planning = false, pilot: Pilot = NEUTRAL_PILOT, cones: DangerField | null = null,
   ): boolean {
     this.applied = false; this.planned = false
     // 威脅記憶供換招使用；保高只屬於當下的防禦，離開後清除高度基準。
@@ -126,7 +127,7 @@ export class DefenceManeuvers {
     this.memory.update(this.snapshot, dt)
 
     if (planning) {
-      return this.byCost(self, enemy, alarm, range, threatRange, tail, floor, safetyHold && !unloading, legacyReversal, defending, group, pilot, dt, out)
+      return this.byCost(self, enemy, alarm, range, threatRange, tail, floor, safetyHold && !unloading, legacyReversal, defending, group, pilot, dt, out, cones)
     }
     if (safetyHold || legacyReversal && this.phase !== '反向轉彎') {
       this.interrupt()
@@ -220,7 +221,7 @@ export class DefenceManeuvers {
   private byCost(
     self: Aircraft, enemy: Aircraft, alarm: number, range: number, threatRange: number, tail: boolean, floor: number,
     safetyHold: boolean, reversing: boolean, defending: boolean, group: DefenceThreats | undefined,
-    pilot: Pilot, dt: number, out: Command,
+    pilot: Pilot, dt: number, out: Command, cones: DangerField | null,
   ): boolean {
     if (safetyHold || reversing || !defending) {
       this.interrupt(); this.plan.stop()
@@ -235,7 +236,7 @@ export class DefenceManeuvers {
       this.jinkAim(self, out)
     } else if (tail || alarm > 0 || range < 1200 || this.plan.choice >= 0) {
       const before = this.plan.count
-      this.plan.update(self, enemy, floor, this.height.debt, group, pilot, dt, out)
+      this.plan.update(self, enemy, floor, this.height.debt, cones, pilot, dt, out)
       this.changes += this.plan.count - before
       this.planned = true
     } else return false

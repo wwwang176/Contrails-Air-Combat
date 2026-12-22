@@ -2,7 +2,7 @@ import type { Aircraft } from '../aircraft/Aircraft'
 import type { Command } from '../control/Controller'
 import { G0 } from '../core/math'
 import { WEP_THROTTLE } from '../physics/propulsion'
-import type { DefenceThreats } from './defenceThreats'
+import { CONES, type DangerField } from './dangerField'
 import { advance, AIM, body, LEAD, measure, rollTime, underFire } from './flightForecast'
 import { pilotRoll, type Pilot } from './pilot'
 
@@ -19,7 +19,7 @@ export const DEFENCE_PLAN = {
    * 多少要爬幾秒、整段防禦掉了多少高度、速度掉太低要加速幾秒、還差多遠才甩開。以下是權重。
    */
   exposed: 6.9, tailed: 1.8, position: 2.3, energy: 0.17, height: 2.6, slow: 0.66, near: 0.3,
-  /** 旁邊其他追我的敵機，槍口前那幾秒的權重 */
+  /** 沿路在旁邊其他敵機的危險錐體裡，每一秒的權重 */
   others: 3,
   /** 【高度越掉越貴】整段防禦一起算，掉到這麼多時的代價就是 `height` 秒，m */
   budget: 195,
@@ -76,13 +76,13 @@ export class DefencePlan {
 
   /** 每步一次：到時間就重新比，再把方向與油門寫進指令。`floor` 是地面或海面高度，`debt` 是這段防禦已經掉的高度 */
   update(
-    self: Aircraft, enemy: Aircraft, floor: number, debt: number, group: DefenceThreats | undefined, pilot: Pilot, dt: number, out: Command,
+    self: Aircraft, enemy: Aircraft, floor: number, debt: number, cones: DangerField | null, pilot: Pilot, dt: number, out: Command,
   ): void {
     this.wait -= dt
     if (enemy !== this.target || this.choice < 0 || this.wait <= 0) {
       if (enemy !== this.target) this.rolls++
       this.target = enemy; this.wait = DEFENCE_PLAN.every
-      this.choose(self, enemy, floor, debt, group, pilot)
+      this.choose(self, enemy, floor, debt, cones, pilot)
     }
     const v = self.state.velocity, speed = Math.max(1, v.length())
     const most = self.spec.limits.vne * 0.92 / Math.sqrt(Math.max(0.1, self.diag.air.sigma || 1))
@@ -91,10 +91,10 @@ export class DefencePlan {
     out.throttle = WEP_THROTTLE; out.brake = 0; out.trackTurn = false
   }
 
-  private choose(self: Aircraft, enemy: Aircraft, floor: number, debt: number, group: DefenceThreats | undefined, pilot: Pilot): void {
+  private choose(self: Aircraft, enemy: Aircraft, floor: number, debt: number, cones: DangerField | null, pilot: Pilot): void {
     let best = 0
     for (let i = 0; i < DEFENCE_OPTIONS.length; i++) {
-      let cost = this.cost(self, enemy, DEFENCE_OPTIONS[i]!, floor, debt, group)
+      let cost = this.cost(self, enemy, DEFENCE_OPTIONS[i]!, floor, debt, cones)
       if (i === this.choice) cost -= DEFENCE_PLAN.keep
       cost += pilotRoll(pilot, 9000 + this.rolls * DEFENCE_OPTIONS.length + i) * DEFENCE_PLAN.taste
       this.costs[i] = cost
@@ -104,14 +104,15 @@ export class DefencePlan {
     this.choice = best
   }
 
-  private cost(self: Aircraft, enemy: Aircraft, o: Option, floor: number, debt: number, group: DefenceThreats | undefined): number {
+  private cost(self: Aircraft, enemy: Aircraft, o: Option, floor: number, debt: number, cones: DangerField | null): number {
     const w = DEFENCE_PLAN, dt = w.step
     measure(self, ME); measure(enemy, HIM)
     const y0 = ME.y, mine = ME.y + ME.v * ME.v / (2 * G0), his = HIM.y + HIM.v * HIM.v / (2 * G0)
     const bullet = enemy.spec.battery.sight.muzzleVelocity
     const chase = Math.sqrt(1 + (HIM.rate * HIM.best / G0) ** 2) * w.chase
-    // 相對於自己起點的位置；其他敵機照此刻的速度直飛
-    let mx = 0, mz = 0
+    // 相對於自己起點的位置
+    const p = self.state.position
+    let mx = 0, mz = 0, look = CONES.step
     let x = enemy.state.position.x - self.state.position.x, z = enemy.state.position.z - self.state.position.z
     // 【換邊要先滾過去】滾的時候拉不了彎，等於直直飛給人打；少了這段，會在槍口前左右翻來翻去
     const roll = rollTime(self, ME, o.side)
@@ -122,7 +123,7 @@ export class DefencePlan {
       exposed += dt * underFire(ME, HIM, dx, dy, dz, range, bullet, dt, t === 0)
       // 【越正後方越糟】朝他轉會很快把角度拉開，背對他轉則一直留在正後方
       if (range < 1200) tailed += dt * Math.max(0, LEAD.facing) * Math.max(0, -(ME.dx * dx + ME.dy * dy + ME.dz * dz) / range)
-      if (group !== undefined) others += this.others(self, enemy, group, mx, mz, t) * dt
+      if (cones !== null && t >= look) { others += cones.at(p.x + mx, ME.y, p.z + mz, t, enemy) * CONES.step; look += CONES.step }
       aim(o, ME.dx, ME.dy, ME.dz, ME.v, ME.most)
       advance(ME, t < roll ? 1 : ME.gMax, dt)
       AIM.x = LEAD.x; AIM.y = LEAD.y; AIM.z = LEAD.z
@@ -145,21 +146,6 @@ export class DefencePlan {
     // 【離地不夠就不准再往下】本來就低時只罰比此刻還低的
     if (low < floor + w.floor && low < y0 - 20) cost += 100 + (floor + w.floor - low) / ME.climb
     return cost
-  }
-
-  /** 這一刻被幾架其他敵機指著（0..架數） */
-  private others(self: Aircraft, enemy: Aircraft, group: DefenceThreats, mx: number, mz: number, t: number): number {
-    let sum = 0
-    for (let i = 0; i < group.records.length; i++) {
-      const r = group.records[i]!
-      if (!r.active || r.aircraft === enemy) continue
-      const p = r.aircraft.state.position, v = r.aircraft.state.velocity, speed = Math.max(1, v.length())
-      const dx = self.state.position.x + mx - p.x - v.x * t, dy = ME.y - p.y - v.y * t, dz = self.state.position.z + mz - p.z - v.z * t
-      const range = Math.max(1, Math.hypot(dx, dy, dz))
-      if (range > 1100) continue
-      sum += Math.max(0, Math.min(1, ((dx * v.x + dy * v.y + dz * v.z) / range / speed - 0.85) / 0.12)) * (1 - range / 1100)
-    }
-    return sum
   }
 }
 

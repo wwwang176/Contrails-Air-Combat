@@ -5,6 +5,7 @@ import {
   specificExcessPower, thrustAt,
 } from '../analysis/envelope'
 import { G0 } from '../core/math'
+import { CONES, type DangerField } from './dangerField'
 import type { Pilot } from './pilot'
 import { pilotRoll } from './pilot'
 
@@ -27,6 +28,8 @@ export const TURN_PLAN = {
    * 幾秒、在他槍口前幾秒。以下是各項的權重；爬升與補能量都用這架飛機自己的爬升率。
    */
   drop: 1, energy: 0.5, below: 0.5, exposed: 1.5,
+  /** 沿路在敵方防空區裡，每一秒的權重 */
+  flak: 3,
   /** 跟他繞同一個圈繞煩了（僵持量表滿）時，平著轉多算幾秒 */
   stale: 3,
   /** 換掉正在做的轉法要贏這麼多才換，s */
@@ -51,6 +54,7 @@ export interface TurnForecast {
   /** 結束時的速度，m/s */ speed: number
   /** 結束時他比我高多少，m */ under: number
   /** 在他槍口前的秒數 */ exposed: number
+  /** 沿路在敵方防空區裡的分量 */ flak: number
 }
 
 /** 途中瞄準點，寫進 `W` */
@@ -103,10 +107,12 @@ function measure(self: Aircraft, target: Aircraft, turn: number): void {
 }
 
 /** 用第 `o` 種轉法往前推算。質點模型：滾轉、過載上限、阻力與重力都算 */
-function forecast(o: Option, out: TurnForecast): void {
+function forecast(o: Option, out: TurnForecast, self: Aircraft, zones: DangerField | null): void {
   const dt = TURN_PLAN.step
   let x = 0, y = 0, z = 0, v = K.v, dx = K.dx, dy = K.dy, dz = K.dz, ux = K.ux, uy = K.uy, uz = K.uz
   let tx = K.rx, ty = K.ry, tz = K.rz, ex = K.ex, ez = K.ez, low = 0, exposed = 0, time = 0, off = Math.PI
+  const p = self.state.position
+  let flak = 0, look = CONES.step
   const cone = Math.cos(TURN_PLAN.lead), turnC = Math.cos(K.turn * dt), turnS = Math.sin(K.turn * dt)
   const him = Math.hypot(K.ex, K.ey, K.ez) || 1
   while (time < TURN_PLAN.horizon) {
@@ -116,6 +122,7 @@ function forecast(o: Option, out: TurnForecast): void {
     const ahead = dx * lx + dy * ly + dz * lz
     off = Math.acos(Math.max(-1, Math.min(1, ahead)))
     if (off < TURN_PLAN.done) break
+    if (zones !== null && time >= look) { flak += zones.flak(p.x + x, p.y + y, p.z + z) * CONES.step; look += CONES.step }
     if (range < 900 && -(lx * ex + ly * K.ey + lz * ez) > him * 0.9) exposed += dt
     // 他進到前方就直接指著他；直上直下的要翻過一半才算
     if (ahead > cone) { W.x = lx; W.y = ly; W.z = lz } else waypoint(dx, dz, lx, lz, o)
@@ -152,7 +159,7 @@ function forecast(o: Option, out: TurnForecast): void {
     time += dt
   }
   out.seconds = time + (off > TURN_PLAN.done ? (off - TURN_PLAN.done) / K.rate : 0)
-  out.drop = -low; out.rise = y; out.speed = v; out.under = ty - y; out.exposed = exposed
+  out.drop = -low; out.rise = y; out.speed = v; out.under = ty - y; out.exposed = exposed; out.flak = flak
 }
 
 /**
@@ -167,7 +174,7 @@ export class TurnPlan {
   choice = -1
   /** 上一次比較時各種轉法的代價，s */
   readonly costs = new Float64Array(TURN_OPTIONS.length)
-  private readonly result: TurnForecast = { seconds: 0, drop: 0, rise: 0, speed: 0, under: 0, exposed: 0 }
+  private readonly result: TurnForecast = { seconds: 0, drop: 0, rise: 0, speed: 0, under: 0, exposed: 0, flak: 0 }
   private wait = 0
   private rolls = 0
   private heading = NaN
@@ -186,14 +193,14 @@ export class TurnPlan {
    */
   apply(
     self: Aircraft, target: Aircraft, aim: Vector3, aspect: number, cone: number, floor: number,
-    stale: number, pilot: Pilot, dt: number,
+    stale: number, pilot: Pilot, dt: number, zones: DangerField | null = null,
   ): void {
     this.watch(target, dt)
     if (!(aspect > cone)) { this.choice = -1; this.wait = 0; return }
     this.wait -= dt
     const sink = aim.y < 0
     if (this.wait <= 0 || (!sink && TURN_OPTIONS[this.choice]!.pitch < 0)) {
-      this.choose(self, target, sink, floor, stale, pilot); this.wait = TURN_PLAN.every
+      this.choose(self, target, sink, floor, stale, pilot, zones); this.wait = TURN_PLAN.every
     }
     const v = self.state.velocity, o = TURN_OPTIONS[this.choice]!
     const lx = target.state.position.x - self.state.position.x, lz = target.state.position.z - self.state.position.z
@@ -213,7 +220,7 @@ export class TurnPlan {
     this.heading = h; this.headingAge = 0
   }
 
-  private choose(self: Aircraft, target: Aircraft, sink: boolean, floor: number, stale: number, pilot: Pilot): void {
+  private choose(self: Aircraft, target: Aircraft, sink: boolean, floor: number, stale: number, pilot: Pilot, zones: DangerField | null): void {
     measure(self, target, this.turnRate)
     const spec = self.spec, y = self.state.position.y, r = this.result
     const climb = Math.max(5, specificExcessPower(spec, y, bestSustainedTurnSpeedCached(spec, y) * 1.1, 1))
@@ -225,9 +232,9 @@ export class TurnPlan {
     for (let i = 0; i < TURN_OPTIONS.length; i++) {
       const o = TURN_OPTIONS[i]!
       if (o.pitch < 0 && !sink) { this.costs[i] = Infinity; continue }
-      forecast(o, r)
+      forecast(o, r, self, zones)
       const lost = (K.v * K.v - r.speed * r.speed) / (2 * G0) - r.rise
-      let cost = r.seconds + r.exposed * TURN_PLAN.exposed
+      let cost = r.seconds + r.exposed * TURN_PLAN.exposed + r.flak * TURN_PLAN.flak
         + Math.max(0, r.drop - free) / climb * TURN_PLAN.drop
         + Math.max(0, lost) / climb * TURN_PLAN.energy
         + Math.max(0, r.under) / climb * TURN_PLAN.below
@@ -244,6 +251,6 @@ export class TurnPlan {
   /** 單獨推算一種轉法。只給量測用：拿來跟真的飛一次比 */
   predict(self: Aircraft, target: Aircraft, option: number, out: TurnForecast): void {
     measure(self, target, this.turnRate)
-    forecast(TURN_OPTIONS[option]!, out)
+    forecast(TURN_OPTIONS[option]!, out, self, null)
   }
 }

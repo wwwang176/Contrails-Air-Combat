@@ -8,6 +8,7 @@ import { sustainedTurnRate } from '../analysis/envelope'
 import { DEFAULT_STEER } from './steerConfig'
 import { holdTurnLevel, TRACK_TURN_CONE } from './steer'
 import { manoeuvreSpeed } from './doctrine'
+import type { DangerField } from './dangerField'
 import { DEFAULT_FIRE, type FireAim } from './fire'
 import { losBlocked, type LandField } from '../world/occlusion'
 import { GROUND_RUN, holdForHeight, pullOutDue, type GroundRunPlan } from './groundRun'
@@ -126,6 +127,23 @@ export interface GroundStrafeState {
   reattackRange: number
   /** 當前對地預瞄解的飛行時間，s；離場或無解時為 NO_INTERCEPT。 */
   interceptTime: number
+  /** 附近的敵機槍口與防空區；null = 不避，照原航向直直離場。由控制器接上，重設不清 */
+  danger: DangerField | null
+  /** 還要多久重新比一次離場方向，s */
+  egressWait: number
+}
+
+/** `replan` 多久來一次：控制器的決策節拍（10 Hz），s */
+const REPLAN_SECONDS = 0.1
+
+/** 選離場方向的旋鈕 */
+export const EGRESS_PLAN = {
+  /** 每一種多偏幾度、往前看幾秒 */
+  step: 30, seconds: 10,
+  /** 在危險區裡每一秒的權重；每偏一度算幾秒 */
+  danger: 3, turn: 0.02,
+  /** 每隔幾秒重比一次；換方向要贏這麼多，s */
+  every: 1, keep: 0.5,
 }
 
 export function createGroundStrafeState(): GroundStrafeState {
@@ -136,6 +154,8 @@ export function createGroundStrafeState(): GroundStrafeState {
     egressHeading: new Vector3(0, 0, -1),
     reattackRange: 0,
     interceptTime: NO_INTERCEPT,
+    danger: null,
+    egressWait: 0,
   }
 }
 
@@ -146,6 +166,7 @@ export function resetGroundStrafe(state: GroundStrafeState): void {
   state.egressHeading.set(0, 0, -1)
   state.reattackRange = 0
   state.interceptTime = NO_INTERCEPT
+  state.egressWait = 0
 }
 
 export function createShipAim(): ShipAim {
@@ -427,6 +448,33 @@ function enterGroundEgress(state: GroundStrafeState, self: Aircraft, reattackSca
   if (heading.lengthSq() < MIN_ERROR) heading.set(0, 0, -1)
   else heading.normalize()
   state.reattackRange = groundStrafeReattackRange(self, reattackScale)
+  state.egressWait = 0
+}
+
+/**
+ * 離場往哪邊走：原航向與左右各偏 30°、60°，挑沿路經過防空區與敵機槍口最少的。沒有危險時
+ * 不動航向。`dx, dz` 是到剛打完的目標的水平向量。
+ *
+ * 【少了它會怎樣】打完一律照原航向直直飛出去，前面是整排防空砲也照飛。
+ */
+export function chooseEgress(state: GroundStrafeState, self: Aircraft, dx: number, dz: number): void {
+  const danger = state.danger
+  if (danger === null || (danger.size === 0 && danger.gunCount === 0)) return
+  const h = state.egressHeading, p = self.state.position, v = Math.max(1, self.state.velocity.length())
+  const away = Math.max(1, Math.hypot(dx, dz)), climb = Math.sin(GROUND_STRAFE_EGRESS_CLIMB) * v
+  let best = Infinity, bx = h.x, bz = h.z
+  for (let k = -2; k <= 2; k++) {
+    const a = k * EGRESS_PLAN.step * DEG, c = Math.cos(a), s = Math.sin(a)
+    const x = h.x * c - h.z * s, z = h.x * s + h.z * c
+    // 【不准繞回目標】只有原航向可以朝著它（剛改出、還沒飛過去的時候）
+    if (k !== 0 && (x * dx + z * dz) / away > 0.3) continue
+    let cost = Math.abs(k) * EGRESS_PLAN.step * EGRESS_PLAN.turn + (k === 0 ? 0 : EGRESS_PLAN.keep)
+    for (let t = 1; t <= EGRESS_PLAN.seconds; t++) {
+      cost += danger.at(p.x + x * v * t, p.y + climb * t, p.z + z * v * t, t, null) * EGRESS_PLAN.danger
+    }
+    if (cost < best) { best = cost; bx = x; bz = z }
+  }
+  h.set(bx, 0, bz)
 }
 
 /** 這一趟現在就結束、轉入離場，並寫好這一步的離場指令 */
@@ -495,6 +543,11 @@ function groundStrafeCommand(
   if (state.phase === 'egress') {
     if (replan || !(state.reattackRange > 0)) {
       state.reattackRange = groundStrafeReattackRange(self, reattackScale)
+    }
+    // 【還在往下掉時不選】改出要先把機翼擺平拉起來，這時候帶坡度會撞地
+    if (replan && self.state.velocity.y >= 0) {
+      state.egressWait -= REPLAN_SECONDS
+      if (state.egressWait <= 0) { chooseEgress(state, self, los.x, los.z); state.egressWait = EGRESS_PLAN.every }
     }
     if (horizontalRange < state.reattackRange) {
       commandGroundEgress(state, out)

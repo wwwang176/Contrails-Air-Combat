@@ -2,7 +2,7 @@ import { Vector3 } from 'three'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createCommand } from '../../src/control/Controller'
 import { DEFENCE_OPTIONS, DEFENCE_PLAN, DefencePlan } from '../../src/ai/defencePlan'
-import { DefenceThreats } from '../../src/ai/defenceThreats'
+import { DangerField } from '../../src/ai/dangerField'
 import { NEUTRAL_PILOT } from '../../src/ai/pilot'
 import { Aircraft } from '../../src/aircraft/Aircraft'
 import { A6M5 } from '../../src/specs/a6m5'
@@ -28,7 +28,7 @@ function plane(spec: AircraftSpec, x: number, y: number, z: number, heading: num
 /** 各招的代價 */
 function costs(self: Aircraft, foe: Aircraft, floor = 0, debt = 0): Float64Array {
   const plan = new DefencePlan()
-  plan.update(self, foe, floor, debt, undefined, NEUTRAL_PILOT, DT, createCommand())
+  plan.update(self, foe, floor, debt, null, NEUTRAL_PILOT, DT, createCommand())
   return plan.costs
 }
 const cheapest = (c: Float64Array, wanted: (o: typeof DEFENCE_OPTIONS[number]) => boolean): number =>
@@ -83,29 +83,27 @@ describe('用哪一招防禦', () => {
   it('另一架敵機指著的那一側比較貴', () => {
     const self = plane(MUSTANG, 0, 3000, 0, 0, 150), foe = plane(ZERO, 0, 3000, 400, 0, 160)
     // 第二架從右前方迎面飛來，向右轉會轉進他的槍口
-    const second = plane(ZERO, 1300, 3000, -400, -90, 140), group = new DefenceThreats()
-    second.state.orientation.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2)
-    group.beginScan(DT)
-    group.observe(self, foe, 1, 400, null); group.observe(self, second, 1, 1360, null); group.endScan()
+    const second = plane(ZERO, 1300, 3000, -400, -90, 140), cones = new DangerField()
+    cones.add(foe, 400); cones.add(second, 1360); cones.ready()
     const plan = new DefencePlan()
-    plan.update(self, foe, 0, 0, group, NEUTRAL_PILOT, DT, createCommand())
+    plan.update(self, foe, 0, 0, cones, NEUTRAL_PILOT, DT, createCommand())
     const alone = costs(self, foe)
     expect(plan.costs[0]! - alone[0]!).toBeGreaterThan(plan.costs[1]! - alone[1]! + 0.5)
   })
 
   it('還沒到下一次比較就不換招', () => {
     const self = plane(MUSTANG, 0, 3000, 0, 0, 150), foe = plane(ZERO, 0, 3000, 400, 0, 160), out = createCommand()
-    plan.update(self, foe, 0, 0, undefined, NEUTRAL_PILOT, DT, out)
+    plan.update(self, foe, 0, 0, null, NEUTRAL_PILOT, DT, out)
     const first = plan.choice
     foe.state.position.set(-400, 3000, 200)
-    for (let t = DT; t < DEFENCE_PLAN.every - 0.1; t += DT) plan.update(self, foe, 0, 0, undefined, NEUTRAL_PILOT, DT, out)
+    for (let t = DT; t < DEFENCE_PLAN.every - 0.1; t += DT) plan.update(self, foe, 0, 0, null, NEUTRAL_PILOT, DT, out)
     expect(plan.choice).toBe(first)
     expect(plan.count).toBe(1)
   })
 
   it('方向是單位向量，油門全開，停下來就忘掉', () => {
     const out = createCommand()
-    plan.update(plane(MUSTANG, 0, 3000, 0, 0, 150), plane(ZERO, 0, 3000, 400, 0, 160), 0, 0, undefined, NEUTRAL_PILOT, DT, out)
+    plan.update(plane(MUSTANG, 0, 3000, 0, 0, 150), plane(ZERO, 0, 3000, 400, 0, 160), 0, 0, null, NEUTRAL_PILOT, DT, out)
     expect(out.aimWorld.length()).toBeCloseTo(1, 5)
     expect(out.throttle).toBeGreaterThanOrEqual(1)
     expect(plan.label).not.toBe('off')
