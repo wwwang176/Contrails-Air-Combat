@@ -5,6 +5,7 @@ import {
   UnsignedByteType, Vector2, Vector3, WebGLRenderTarget,
   type WebGLProgramParametersWithUniforms,
 } from 'three'
+import { shipWakeUniforms } from './shipWakeMask'
 import { GLOW_GAIN } from './glowGain'
 import { SKY_GRADIENT_POWER, SKY_HORIZON, SKY_ZENITH } from './sky'
 import type { DayPalette } from './timeOfDay'
@@ -94,7 +95,9 @@ export function createOceanMaterials(
    * 碎光的 uniform。**細浪面與遠海共用同一組物件** —— 同 `SEA_COLOR` 的理由，
    * 兩份會漂開，症狀是近海與遠海的接縫兩側顏色不一樣。
    */
+  const shipWake = shipWakeUniforms()
   const sparkle = {
+    ...shipWake,
     uWaveDir: { value: WAVES.map((w) => new Vector2(w.dirX, w.dirZ)) },
     uWaveAmp: { value: WAVES.map((w) => w.amplitude) },
     uWaveLen: { value: WAVES.map((w) => w.wavelength) },
@@ -342,7 +345,7 @@ ${SPARKLE_COMMON}${displace ? '\n  attribute float oceanCell;' : ''}`,
   applySparkle(farMaterial, false, 'ocean-far-flat')
 
   return {
-    material, farMaterial, uTime, uOrigin, sparkle,
+    material, farMaterial, uTime, uOrigin, sparkle, shipWake,
     tableTarget, tableScene, tableCamera,
     heightUniforms: {
       uTime, uOrigin,

@@ -35,6 +35,7 @@ export interface OceanPaletteUniforms {
 }
 
 export interface Ocean {
+  readonly shipWakeSurface: import('./shipWakeMask').ShipWakeSurface | undefined
   /**
    * 細浪面。**一組以相機為中心的巢狀方環**（clipmap），不是單一網格。
    * 設計與各層的尺寸見 `OCEAN_BASE_CELL`。
@@ -199,6 +200,9 @@ export function createOcean(shore: ShoreFieldData | null, ground: HeightFieldDat
     farMesh,
     origin: uOrigin.value,
     heightUniforms: surface.heightUniforms,
+    shipWakeSurface: oceanRenderer ? {
+      renderer: oceanRenderer, center: sparkle.uCenter.value, uniforms: surface.shipWake,
+    } : undefined,
     paletteUniforms: surface.paletteUniforms,
     setPalette: surface.setPalette,
     update(time, centerX, centerZ) {

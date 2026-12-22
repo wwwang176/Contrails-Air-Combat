@@ -109,6 +109,8 @@ export interface WakeStyle {
    * 橫條。照公尺算，帶子變寬時是多鋪幾格。兩邊的軟邊另外由 `aAcross` 算
    */
   readonly foamTile?: number
+  /** 艦尾與舷浪交接時淡入的秒數。 */
+  readonly fadeIn?: number
   /**
    * 橫向切幾段。**省略 = 1**（只有左右兩緣，魚雷）。
    *
@@ -501,7 +503,8 @@ export function createWakes(
       // 【頭端的年齡是 0】它就是這一幀的位置
       const age = jj < count[slot]! ? nAge[slotOf(slot, jj)]! : 0
       const w = wakeHalfWidth(age, style) * widthK[slot]!
-      const al = j < n ? wakeAlpha(age, style) : 0
+      const ramp = style.fadeIn ? Math.min(1, age / style.fadeIn) : 1
+      const al = j < n ? wakeAlpha(age, style) * ramp : 0
       const f = Math.min(1, age / style.life)
       const tile = style.foamTile ?? 1
       const v = (jj < count[slot]! ? nOdo[slotOf(slot, jj)]! : odo[slot]!) / tile

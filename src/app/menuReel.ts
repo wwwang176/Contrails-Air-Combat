@@ -78,6 +78,7 @@ export interface ReelFx extends ReelBombardmentFx {
 /** 放映機看得到的地形。地形每一場重建，所以每次都重新問 */
 export interface ReelTerrain {
   readonly islands: readonly IslandDesc[]
+  readonly shipWakeSurface?: import('../render/shipWakeMask').ShipWakeSurface | undefined
   readonly oceanHeight: OceanHeightUniforms | null
   heightAt(x: number, z: number, t: number): number
   /** 判定用的地面高度：海面是 0、陸地讀高度場。炸彈落地看它 */
@@ -592,7 +593,7 @@ export function createMenuReel(stage: ReelStage): MenuReel {
     shipModels?.update(ships, NO_GUN_LOST, dt)
     const terrain = stage.terrain()
     if (shipWakes !== null) {
-      shipWakes.bindOcean(terrain.oceanHeight)
+      shipWakes.bindOcean(terrain.oceanHeight, terrain.shipWakeSurface)
       shipWakes.step(ships, dt, time, terrain.heightAt)
     }
     // 開動的地面物件照時間往前開、貼著地形；炸毀的停在原地。開了多遠是 `propTravel`

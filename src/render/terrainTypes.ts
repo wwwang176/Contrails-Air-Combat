@@ -84,6 +84,7 @@ export interface Terrain {
    * 東西（航跡）在自己的著色器裡配 `OCEAN_HEIGHT_GLSL` 用它
    */
   readonly oceanHeight: Readonly<Record<string, { value: unknown }>> | null
+  readonly shipWakeSurface?: import('./shipWakeMask').ShipWakeSurface | undefined
   /**
    * 換時段。**海的那一半**（陸地與植被的顏色這一期不跟著換，見
    * `timeOfDay.ts`）。

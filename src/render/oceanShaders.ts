@@ -133,6 +133,11 @@ ${OCEAN_HEIGHT_GLSL}
   uniform float uAerialLo;
   uniform float uAerialStrength;
   uniform vec3 uHorizonColor;
+  uniform vec3 uTrailColor;
+  uniform sampler2D uShipTrail;
+  uniform sampler2D uShipDetail;
+  uniform vec3 uTrailArea;
+  uniform vec3 uDetailArea;
   uniform sampler2D uTerrainH;
   uniform float uFoamMode;
   uniform float uFoamAngle;
@@ -529,6 +534,23 @@ export const FACE_FRAGMENT = /* glsl */ `
           float foam = clamp(max(caps, surf) * uFoamFill, 0.0, 1.0);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.79, 0.89, 0.91),
             0.83 * foam * visibility);
+        }
+      }
+      // 正交遮罩的上方是 -Z。沿用航跡材質的紅色通道，還原原本的近白色。
+      if (uTrailArea.z > 0.0) {
+        vec2 offset = (vOceanWorld.xz - uTrailArea.xy) * uTrailArea.z;
+        if (max(abs(offset.x), abs(offset.y)) < 0.5) {
+          float trail = textureLod(uShipTrail, 0.5 + offset * vec2(1, -1), 0.0).r;
+          if (uDetailArea.z > 0.0) {
+            vec2 local = (vOceanWorld.xz - uDetailArea.xy) * uDetailArea.z;
+            float edge = max(abs(local.x), abs(local.y));
+            if (edge < 0.5) {
+              float fine = textureLod(uShipDetail, 0.5 + local * vec2(1, -1), 0.0).r;
+              trail = mix(fine, trail, smoothstep(0.38, 0.5, edge));
+            }
+          }
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uTrailColor,
+            min(1.0, trail / uTrailColor.r) * fade);
         }
       }
       float sparkleGlow = 1.0 + (pow( uGlowSea, 2.4 ) - 1.0) * smoothstep(0.85, 1.0, sparkleLit);
