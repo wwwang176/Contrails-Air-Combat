@@ -13,6 +13,7 @@
  *   duel    兩架 AI 單挑
  *   team    四架對四架 AI
  *   slash   從高處俯衝打一架會還手的 AI：看打完是跟著轉還是拉回高處
+ *   bitten  敵機開局就在後方指著我，兩邊都是 AI：看多久甩開、掉多少高度、之後誰打誰
  *   around  敵機在側後方直飛離開：看回頭那一下掉多少高度、有沒有翻過去往下拉
  *   twin    兩架一樣好打的靶機並排直飛，看換目標的次數
  * ```
@@ -568,9 +569,14 @@ function fights(n: number): object {
 }
 
 /** 高處俯衝：一開始高 700…1,300 m。雙方都打不死，看整段怎麼飛 */
-function slashScene(): object {
+function slashScene(bitten = false): object {
   const alts = set === 'tune' ? [2500, 4500] : set === 'fresh' ? [3000, 5200] : [3500], ups = set === 'tune' ? [700, 1300] : set === 'fresh' ? [850] : [1000]
+  if (bitten) { alts.splice(0, 9, ...(set === 'tune' ? [1500, 4000] : set === 'fresh' ? [2200, 5000] : [3000])); ups.splice(0, 9, 0) }
   const starts = set === 'tune' ? [[0, 2500], [120, 2500]] : set === 'fresh' ? [[30, 2200], [-90, 2600], [150, 2800], [-20, 3200]] : [[60, 2000], [180, 3000]]
+  // 被咬的那一組：他從後方這個方位、這個距離指著我
+  if (bitten) starts.splice(0, 9, ...(set === 'tune' ? [[180, 450], [150, 650], [-160, 850]] : set === 'fresh' ? [[170, 550], [-145, 700], [-175, 950]] : [[-150, 500], [165, 750]]))
+  const SECS = bitten ? 60 : 120
+  let drop = 0, free = 0
   let total = 0, above = 0, follow = 0, tailed = 0, speed = 0, passes = 0, crash = 0
   // 寬鬆的被咬（1,200 m 內、他在後半球大致指著我）、接近與拉開來回切幾次、還在上方卻往下拉開掉的高度、收場的高度差
   let loose = 0, flips = 0, gave = 0, end = 0, runs = 0, shotAt = 0, foeLoose = 0
@@ -578,10 +584,12 @@ function slashScene(): object {
   for (const y of alts) for (const up of ups) for (const [brg, dist] of starts as [number, number][]) {
     const b = make(1, 1, y), [c, t] = b.world.combatants as [Combatant, Combatant]
     const a = brg * DEG
-    place(c, 0, y + up, 0, 0, 165); place(t, Math.sin(a) * dist, y, -Math.cos(a) * dist, a, 150)
+    if (bitten) { place(c, 0, y, 0, 0, 150); place(t, Math.sin(a) * dist, y, -Math.cos(a) * dist, wrap(a + Math.PI), 165) }
+    else { place(c, 0, y + up, 0, 0, 165); place(t, Math.sin(a) * dist, y, -Math.cos(a) * dist, a, 150) }
+    let lowest = y, shaken = SECS, calm = 0
     const ai = c.controller as Any
     let wide = true, h = headingOf(c.aircraft), run = 0, last = '', out = false, was = y + up
-    for (let s = 0; s < 120 * 240; s++) {
+    for (let s = 0; s < SECS * 240; s++) {
       stepBattle(b, DT); clearEvents(b)
       t.hp = t.aircraft.spec.hp; c.hp = c.aircraft.spec.hp
       if (!c.alive || !t.alive) { crash++; break }
@@ -599,7 +607,9 @@ function slashScene(): object {
       if (inPosition(t.aircraft, c.aircraft)) tailed += 0.1
       V[0].copy(q0).sub(p).divideScalar(range)
       const back = nose(c.aircraft, V[1]).dot(V[0]), facing = nose(t.aircraft, V[2]).dot(V[0])
-      if (range < 1200 && back < -0.5 && facing < -Math.cos(45 * DEG)) loose += 0.1
+      if (range < 1200 && back < -0.5 && facing < -Math.cos(45 * DEG)) { loose += 0.1; calm = 0 } else calm += 0.1
+      if (calm > 3 && shaken === SECS) shaken = s * DT - 3
+      if (s < 30 * 240) lowest = Math.min(lowest, p.y)
       if (range < 1200 && facing > 0.5 && back > Math.cos(45 * DEG)) foeLoose += 0.1
       if (t.command.firing && facing < -Math.cos(8 * DEG)) shotAt += 0.1
       if ((ai.intent === 'extend') !== out) { out = !out; flips++ }
@@ -609,10 +619,11 @@ function slashScene(): object {
       if (ph !== last && ph !== 'off') moves[ph] = (moves[ph] ?? 0) + 1
       last = ph
     }
+    drop += y + up - lowest; free += shaken
     runs++; end += c.aircraft.state.position.y - t.aircraft.state.position.y
   }
   return {
-    loosePct: r1(100 * loose / total), shotAt: r1(shotAt), foeLoosePct: r1(100 * foeLoose / total), foeChance: (foe.out() as Any).chance, foeHits: (foe.out() as Any).hits, flips: r1(60 * flips / total), gave: Math.round(gave / runs), end: Math.round(end / runs),
+    drop: Math.round(drop / runs), shaken: r1(free / runs), loosePct: r1(100 * loose / total), shotAt: r1(shotAt), foeLoosePct: r1(100 * foeLoose / total), foeChance: (foe.out() as Any).chance, foeHits: (foe.out() as Any).hits, flips: r1(60 * flips / total), gave: Math.round(gave / runs), end: Math.round(end / runs),
     crash, abovePct: r1(100 * above / total), followPct: r1(100 * follow / total), tailedPct: r1(100 * tailed / total),
     kmh: Math.round(speed / total * 3.6), passes, ...shots.out(), moves,
   }
@@ -695,7 +706,7 @@ function twinScene(): object {
 
 const run: Record<string, () => object> = {
   ground: () => groundScene(false), truck: () => groundScene(true), circle: () => chase('circle'), moves: () => chase('moves'),
-  defend: defendScene, duel: () => fights(1), team: () => fights(4), twin: twinScene, slash: slashScene, around: aroundScene,
+  defend: defendScene, duel: () => fights(1), team: () => fights(4), twin: twinScene, slash: () => slashScene(), bitten: () => slashScene(true), around: aroundScene,
 }
 const few = process.env['FEW'] === '1'
 if (process.env['SIDES']) sideModule = await import(`../../src/ai/${process.env['SIDES'].split('.')[0]!}.ts`)

@@ -7,6 +7,8 @@ import { HeightDiscipline, HEIGHT_POLICY } from './defenceHeight'
 import { ADAPTIVE, ManeuverMemory, StagedClimb, type OutcomeSnapshot } from './defenceAdaptive'
 import { MANEUVER, PassWindow, chooseOpportunity, type OpportunityPhase } from './defenceSelection'
 import type { DefenceThreats } from './defenceThreats'
+import { DefencePlan } from './defencePlan'
+import { NEUTRAL_PILOT, type Pilot } from './pilot'
 
 const RAD = Math.PI / 180
 const THREAT_MEMORY_SECONDS = 8
@@ -21,6 +23,10 @@ export class DefenceManeuvers {
   readonly height = new HeightDiscipline()
   readonly memory = new ManeuverMemory(false)
   readonly climb = new StagedClimb()
+  /** 用哪一招防禦 */
+  readonly plan = new DefencePlan()
+  /** 這一步的方向是 `plan` 給的；控制器據此套鬆桿的拉桿上限 */
+  planned = false
   phase: Phase = 'off'
   reason = ''
   pressure = 0
@@ -46,11 +52,12 @@ export class DefenceManeuvers {
   private snapshot: OutcomeSnapshot = {range:0, angle:0, alarm:0, tail:false, energy:0}
   get label(): string {
     if (!this.applied) return 'off'
+    if (this.planned) return this.plan.label
     return this.climb.stage ?? (this.phase === 'off' ? '防禦保高' : this.phase)
   }
 
   reset(): void {
-    this.source = null; this.remaining = 0; this.applied = false; this.height.reset(); this.resetManeuver()
+    this.source = null; this.remaining = 0; this.applied = false; this.planned = false; this.plan.reset(); this.height.reset(); this.resetManeuver()
   }
 
   /** 換威脅時清掉對舊對象的幾何記憶，但同一段防禦的高度預算不重置。 */
@@ -62,7 +69,7 @@ export class DefenceManeuvers {
 
   /** 安全層或既有反轉接管時只中止額外動作，不以換招重置保高基準。 */
   interrupt(): void {
-    this.applied = false
+    this.applied = false; this.planned = false
     if (this.climb.stage || this.phase !== 'off') {
       this.memory.finish(true); this.climb.stop('讓位給安全保護／原版反轉')
       this.phase = 'off'; this.phaseTime = 0; this.cooldown = 2; this.stagnation = 0
@@ -73,8 +80,9 @@ export class DefenceManeuvers {
     self: Aircraft, enemy: Aircraft, alarm: number, dt: number, out: Command,
     allowed: boolean, floor: number, safetyHold: boolean, legacyReversal: boolean,
     defending: boolean, group?: DefenceThreats, unloading = false,
+    planning = false, pilot: Pilot = NEUTRAL_PILOT,
   ): boolean {
-    this.applied = false
+    this.applied = false; this.planned = false
     // 威脅記憶供換招使用；保高只屬於當下的防禦，離開後清除高度基準。
     if (!defending) this.height.reset()
     if (!allowed) { if (this.source) this.reset(); return false }
@@ -117,6 +125,9 @@ export class DefenceManeuvers {
     this.snapshot.tail = tail; this.snapshot.energy = self.specificEnergy
     this.memory.update(this.snapshot, dt)
 
+    if (planning) {
+      return this.byCost(self, enemy, alarm, range, threatRange, tail, floor, safetyHold && !unloading, legacyReversal, defending, group, pilot, dt, out)
+    }
     if (safetyHold || legacyReversal && this.phase !== '反向轉彎') {
       this.interrupt()
       // 鬆桿防失速時不換招、也不收轉彎，只把瞄準方向抬回水平：小速度轉彎會一直停在鬆桿，
@@ -200,6 +211,53 @@ export class DefenceManeuvers {
       this.climb.stage === '斜爬・回到接戰' ? this.climb.entryAltitude : undefined)
     this.applied = changed || heightAdjusted
     return this.applied
+  }
+
+  /**
+   * 用代價選招。【這幾件不歸代價】快被打中時的短促換面、他衝過頭時的反咬、救速與防墜：
+   * 該做什麼很明確，也等不到下一次比較。
+   */
+  private byCost(
+    self: Aircraft, enemy: Aircraft, alarm: number, range: number, threatRange: number, tail: boolean, floor: number,
+    safetyHold: boolean, reversing: boolean, defending: boolean, group: DefenceThreats | undefined,
+    pilot: Pilot, dt: number, out: Command,
+  ): boolean {
+    if (safetyHold || reversing || !defending) {
+      this.interrupt(); this.plan.stop()
+      return false
+    }
+    const tas = self.state.velocity.length(), turnFloor = stallSpeed(self.spec, self.state.position.y, 3)
+    if (this.phase === '短促換面' && this.phaseTime > MANEUVER.jinkSeconds) { this.finish(false); this.plan.again() }
+    if (this.phase === 'off' && this.jinkCooldown === 0 && threatRange < 800 && this.aimedTime > 0.18 && tas > turnFloor * 1.08) {
+      this.jink(self, tas > turnFloor * 1.25 || this.height.debt >= HEIGHT_POLICY.budget, group)
+    }
+    if (this.phase === '短促換面') {
+      this.jinkAim(self, out)
+    } else if (tail || alarm > 0 || range < 1200 || this.plan.choice >= 0) {
+      const before = this.plan.count
+      this.plan.update(self, enemy, floor, this.height.debt, group, pilot, dt, out)
+      this.changes += this.plan.count - before
+      this.planned = true
+    } else return false
+    this.applied = true
+    return true
+  }
+
+  private jink(self: Aircraft, up: boolean, group: DefenceThreats | undefined): void {
+    const v = self.state.velocity, gamma = Math.asin(Math.max(-1, Math.min(1, v.y / Math.max(1, v.length()))))
+    this.start(self, '短促換面', '敵人持續取得近距離射擊窗口')
+    this.jinkPitch = Math.max(-20 * RAD, Math.min(20 * RAD, gamma + (up ? 1 : -1) * MANEUVER.jinkPitch))
+    this.jinkCooldown = MANEUVER.jinkCooldown
+    if (group) this.turnSign = group.chooseTurn(self, this.turnSign, 35 * RAD, this.jinkPitch)
+  }
+
+  private jinkAim(self: Aircraft, out: Command): void {
+    this.direction.copy(self.state.velocity).setY(0).normalize()
+    const turn = 35 * RAD * this.turnSign, x = this.direction.x, z = this.direction.z, flat = Math.cos(this.jinkPitch)
+    this.direction.set((x * Math.cos(turn) - z * Math.sin(turn)) * flat, Math.sin(this.jinkPitch),
+      (x * Math.sin(turn) + z * Math.cos(turn)) * flat)
+    out.aimWorld.lerp(this.direction, Math.min(1, this.phaseTime / 0.15)).normalize()
+    out.throttle = 1; out.brake = 0; out.trackTurn = false
   }
 
   private start(self: Aircraft, phase: Exclude<Phase, 'off'>, reason: string): void {

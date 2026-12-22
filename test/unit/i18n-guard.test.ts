@@ -28,6 +28,7 @@ const EXEMPT: readonly string[] = [
   'src/ai/attackManeuvers.ts',
   'src/ai/stalemate.ts',
   'src/ai/leavePlan.ts',
+  'src/ai/defencePlan.ts',
   'src/ai/AiController.ts#gaugeLabel',
   'src/ai/defenceAdaptive.ts',
   'src/ai/defenceHeight.ts',

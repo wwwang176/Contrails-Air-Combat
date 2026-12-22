@@ -3,5 +3,5 @@
  * `AiController.gaugesEnabled`。只給量測與展示區對照用；正式流程全開。
  */
 export const GAUGES = {
-  stalemate: 1, matchup: 1, ground: 1, danger: 1, side: 1, aware: 1, will: 1, cover: 1, resolve: 1, plan: 1, leave: 1,
+  stalemate: 1, matchup: 1, ground: 1, danger: 1, side: 1, aware: 1, will: 1, cover: 1, resolve: 1, plan: 1, leave: 1, defence: 1,
 }

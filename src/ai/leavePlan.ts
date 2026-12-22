@@ -1,12 +1,9 @@
 import type { Aircraft } from '../aircraft/Aircraft'
-import {
-  bestSustainedTurnRadiusCached, bestSustainedTurnRateCached, bestSustainedTurnSpeedCached, dragAt,
-  maxLoadFactorAero, specificExcessPower, thrustAt,
-} from '../analysis/envelope'
+import { bestSustainedTurnRadiusCached, bestSustainedTurnRateCached, bestSustainedTurnSpeedCached } from '../analysis/envelope'
 import type { Command } from '../control/Controller'
 import { G0 } from '../core/math'
 import { WEP_THROTTLE } from '../physics/propulsion'
-import type { FlightSpec } from '../specs/types'
+import { advance, AIM, body, measure } from './flightForecast'
 import { pilotRoll, type Pilot } from './pilot'
 import { matchup, slasher, type Matchup } from './stalemate'
 
@@ -70,53 +67,7 @@ export const LEAVE_OPTIONS: readonly Option[] = [
   { pitch: -45 * RAD, away: false, label: '俯衝脫離' }, { pitch: -45 * RAD, away: true, label: '俯衝脫離' },
 ]
 
-/** 一架飛機此刻的性能：阻力兩項、推力、可用過載、速度上下限 */
-interface Body {
-  y: number; v: number; dx: number; dy: number; dz: number
-  power: number; parasite: number; induced: number; load: number; gMax: number
-  /** 最佳轉彎速度、俯衝紅線（TAS）、持續轉彎率、爬升率 */
-  best: number; most: number; rate: number; climb: number
-}
-const body = (): Body => ({
-  y: 0, v: 0, dx: 0, dy: 0, dz: 0, power: 0, parasite: 0, induced: 0, load: 0, gMax: 0, best: 0, most: 0, rate: 0, climb: 0,
-})
 const ME = body(), HIM = body()
-const AIM = { x: 0, y: 0, z: 0 }
-
-function measure(a: Aircraft, b: Body): void {
-  const spec: FlightSpec & Aircraft['spec'] = a.spec, y = a.state.position.y, u = a.state.velocity
-  const v = Math.max(40, u.length())
-  b.y = y; b.v = v; b.dx = u.x / v; b.dy = u.y / v; b.dz = u.z / v
-  // 【性能只在起點查一次】寄生阻力隨動壓、誘導阻力隨動壓倒數、推力隨速度倒數
-  const most = maxLoadFactorAero(spec, y, v), lo = Math.min(1, most * 0.9), hi = Math.min(Math.max(1.5, spec.limits.gPositive * 0.6), most * 0.95)
-  const flat = dragAt(spec, y, v, lo), hard = dragAt(spec, y, v, hi), span = hi * hi - lo * lo
-  const k = span > 0.1 && Number.isFinite(hard) ? Math.max(0, hard - flat) / span : 0
-  b.induced = k * v * v / spec.mass; b.parasite = Math.max(0, flat - k * lo * lo) / (v * v) / spec.mass
-  b.power = thrustAt(spec, y, v) * v / spec.mass
-  b.load = most * 0.7 / (v * v); b.gMax = spec.limits.gPositive * 0.6
-  b.best = bestSustainedTurnSpeedCached(spec, y); b.rate = Math.max(0.05, bestSustainedTurnRateCached(spec, y))
-  b.most = spec.limits.vne * 0.92 / Math.sqrt(Math.max(0.1, a.diag.air.sigma || 1))
-  b.climb = Math.max(4, specificExcessPower(spec, y, b.best * 1.1, 1))
-}
-
-/** 航跡轉向瞄準方向一步，順便算速度。`limit` 是這架此刻拉幾 G */
-function advance(b: Body, limit: number, dt: number): void {
-  const along = Math.max(-1, Math.min(1, b.dx * AIM.x + b.dy * AIM.y + b.dz * AIM.z)), off = Math.acos(along)
-  let n = 1
-  if (off > 0.01) {
-    n = Math.max(1, Math.min(b.load * b.v * b.v, limit))
-    const turn = Math.min(off, Math.sqrt(Math.max(0.04, n * n - 1)) * G0 / b.v * dt), s = Math.sin(off)
-    if (turn >= off * 0.8) n = 1.5
-    if (s > 1e-3) {
-      const p = Math.sin(off - turn) / s, q = Math.sin(turn) / s
-      b.dx = b.dx * p + AIM.x * q; b.dy = b.dy * p + AIM.y * q; b.dz = b.dz * p + AIM.z * q
-    }
-  }
-  const q = b.v * b.v
-  b.v += (b.power / b.v - b.parasite * q - b.induced * n * n / q - G0 * b.dy) * dt
-  if (b.v > b.most) b.v = b.most
-  if (b.v < 40) b.v = 40
-}
 
 /** 此刻該飛的航跡角：拉高拉到最佳轉彎速度為止、俯衝到紅線附近為止 */
 function pitchNow(o: Option, v: number, best: number, most: number): number {

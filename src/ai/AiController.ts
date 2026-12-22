@@ -1279,7 +1279,16 @@ export class AiController implements Controller, ThreatNotice {
       this.intent === 'defend',
       group,
       mode === 'unload' && this.safetyAction === 'none',
+      gauged && GAUGES.defence > 0, this.pilot,
     )
+    if (this.defensive.planned) {
+      const up = raw.aimWorld.y
+      shrinkTowardNose(
+        self, Math.min(mode === 'unload' ? unloadPull(this.sit.stallMargin) : 1, this.sit.pullCeiling), raw.aimWorld,
+      )
+      // 【往機鼻收只收左右】連高低角一起收的話，水平轉彎會一路往下沉，一分鐘掉五百公尺
+      if (raw.aimWorld.y < up) raw.aimWorld.setY(up).normalize()
+    }
     // 攻擊換招只服務戰鬥機的空戰路徑，原版回升、緊急防禦與安全層優先。
     // 在 emit 前寫入，同樣經過既有反應延遲、地形感知與防墜，避免展示版的額外輸出層。
     const attackAllowed = this.attackManeuversEnabled && self.spec.role === 'fighter' && !self.spec.diveBomber
