@@ -8,6 +8,7 @@ import { TARGET_WILL, TargetWill } from './targetWill'
 import { createGroundRunPlan, type GroundRunPlan } from './groundRun'
 import { STALEMATE, Stalemate } from './stalemate'
 import { TurnPlan } from './turnPlan'
+import { LEAVE_PLAN, LeavePlan } from './leavePlan'
 import { createCommandOutputState, emitAiCommand, resetCommandOutputTerrain } from './commandOutput'
 import { DefenceManeuvers } from './defenceManeuvers'
 import { DefenceThreats } from './defenceThreats'
@@ -155,6 +156,8 @@ export class AiController implements Controller, ThreatNotice {
   /** 追擊的僵持量表：繞太久就換打法 */
   readonly stalemate = new Stalemate()
   readonly turnPlan = new TurnPlan()
+  /** 打完一輪怎麼離開 */
+  readonly leavePlan = new LeavePlan()
   /** 危險量表：被追的時候多緊張，決定防禦守到什麼時候 */
   readonly danger = new DangerGauge()
   /** 察覺量表：每一架敵機發現了沒有 */
@@ -188,6 +191,7 @@ export class AiController implements Controller, ThreatNotice {
   /** HUD 顯示的當前戰術階段；`off` 代表沒有比意圖更細的行為要補充。 */
   get hudPhase(): string { return this.defensive.label !== 'off' ? this.defensive.label
     : this.stalemate.phase !== 'off' ? this.stalemate.phase
+    : this.leavePlan.choice >= 0 && this.intent === 'extend' ? this.leavePlan.label
     : this.offensive.phase !== 'off' ? this.offensive.phase
     : this.gaugeLabel() || this.output.tacticalPhase }
   private gaugeLabel(): string {
@@ -388,6 +392,7 @@ export class AiController implements Controller, ThreatNotice {
     this.offensive.reset()
     this.stalemate.reset()
     this.turnPlan.reset()
+    this.leavePlan.reset()
     this.danger.reset()
     this.hadShot = false
     this.defensive.reset()
@@ -1149,6 +1154,22 @@ export class AiController implements Controller, ThreatNotice {
     // 【想先離開的時候】閃避照舊優先，命令照舊優先；其餘的意圖讓位給脫離
     const leaving = this.resolve.leaving && order === null && this.intent !== 'defend'
     if (leaving) this.intent = 'extend'
+    // 【離開的理由各條規則自己判斷，怎麼離開歸這裡】選定就做完；被咬、接到命令、有射擊
+    // 機會時放手。對手不是戰鬥機的照舊：他不會追過來
+    if (gauged && GAUGES.leave > 0 && (order === null || order.kind === 'focus') && target.spec.role === 'fighter'
+      && this.intent !== 'defend' && this.intent !== 'rally' && !this.hadShot && this.stalemate.phase === 'off') {
+      const ground = Math.max(this.seaHeight, this.output.sense.floor), plan = this.leavePlan
+      const r = this.rules, poor = r.extendEnergyLatch && !r.extendRecoveredLatch
+      const slow = r.extendFloorLatch || r.altFloorLatch, weak = slow || poor
+      // 【只是自己太慢或太低】他沒對著我、或已經有要爬回去的高度時，補回來就好，照舊由
+      // 規則與空層鎖處理；當成離開的話，會把正後方的位置白白讓掉，也爬不回原本那一層
+      const wanted = this.intent === 'extend' && (poor || r.trackExtend > 0 || leaving
+        || this.sit.angleOffTail > LEAVE_PLAN.facing && !Number.isFinite(this.band.perch))
+      if (plan.update(self, target, wanted, weak, this.sit.aspectAngle, ground, this.pilot, dt)) this.intent = 'extend'
+      // 已經夠遠、或剛離完：回頭去找機會，規則那邊的理由可能還沒消失。自己太慢或太低時
+      // 不回頭，照規則先補回來，慢慢迎上去只是給他打
+      else if (wanted && !leaving && !slow) { this.intent = 'approach'; this.rules.trackExtend = 0 }
+    } else this.leavePlan.stop()
 
     // ── 240 Hz：轉向、開火 ────────────────────────────────
     engageKnobs(this.sit, this.knobs)
@@ -1214,6 +1235,12 @@ export class AiController implements Controller, ThreatNotice {
       raw, DEFAULT_STEER, this.track.latched, this.band,
     )
     if (leaving) headAway(self, target, raw.aimWorld)
+    if (this.leavePlan.choice >= 0) {
+      this.leavePlan.command(self, target, raw)
+      shrinkTowardNose(
+        self, Math.min(mode === 'unload' ? unloadPull(this.sit.stallMargin) : 1, this.sit.pullCeiling), raw.aimWorld,
+      )
+    }
     // 【迴轉時不壓機鼻】見 `holdTurnLevel`。只管朝敵人轉的意圖 —— 脫離、防禦、
     // 集合的瞄準方向不是朝敵人的
     if (this.intent === 'engage' || this.intent === 'approach' || this.intent === 'merge') {
@@ -1268,7 +1295,7 @@ export class AiController implements Controller, ThreatNotice {
       self, target, this.sit.range, this.sit.aspectAngle, this.sit.angleOffTail, shooting, dt, raw,
       // 【掠襲拉回高處與「拉開」「回升」是同一個方向】擋在外面的話，他會在最有
       // 本錢拉起來的那幾秒照舊規則轉回去跟著繞
-      attackAllowed && (this.stalemate.slashing ? pressing || this.intent === 'extend' : pressing && this.band.kind !== 'regain'),
+      attackAllowed && this.leavePlan.choice < 0 && (this.stalemate.slashing ? pressing || this.intent === 'extend' : pressing && this.band.kind !== 'regain'),
       this.pilot,
     )
     const offensiveChanged = breaking || this.offensive.update(

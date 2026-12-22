@@ -18,7 +18,8 @@
  * ```
  *
  * 跑法：`npx vite-node test/tools/ai-sandbox.probe.ts <情境> <機種[:對手]> [tune|hold] [種子]`
- * 環境變數 `TUNE="stalemate.STALEMATE.laps=0.8 …"` 暫時改 `src/ai/` 的旋鈕；`FEW=1` 只跑一半擺位。
+ * 環境變數 `TUNE="stalemate.STALEMATE.laps=0.8 …"` 暫時改 `src/ai/` 的旋鈕；`FEW=1` 只跑一半擺位；
+ * `SIDES="gauges.GAUGES.leave=1,0"` 讓藍、紅兩邊用不同的值對打。
  * `hold` 是另一組擺位，只拿來驗收、不拿來調參數。每一次輸出一行 JSON。
  */
 import { Vector3 } from 'three'
@@ -50,7 +51,24 @@ type Any = any // eslint-disable-line
 
 function make(n: number, m: number, altitude: number, s = seed): Battle {
   const setup = uniform(blueId as Any, n, redId as Any, m)
-  return createBattle(new AiController(), { ...battleConfigFrom(setup), altitude }, s)
+  const b = createBattle(new AiController(), { ...battleConfigFrom(setup), altitude }, s)
+  if (process.env['SIDES']) splitSides(b, process.env['SIDES'])
+  return b
+}
+
+/** `SIDES` 指名的那個檔案，跑之前載好 */
+let sideModule: Any = null
+
+/** 兩邊用不同的旋鈕對打：`檔名.常數.鍵=藍,紅`。旋鈕是全域的，輪到誰更新就先換成誰的 */
+function splitSides(b: Battle, text: string): void {
+  const [path, values] = text.split('=') as [string, string], [, name, key] = path.split('.') as [string, string, string]
+  const knob = sideModule[name], pair = values.split(',').map(Number)
+  if (typeof knob[key] !== 'number') throw new Error(`沒有這個旋鈕：${path}`)
+  const blue = b.world.combatants[0]!.team
+  for (const c of b.world.combatants) {
+    const ai = c.controller as Any, update = ai.update.bind(ai), mine = pair[c.team === blue ? 0 : 1]
+    ai.update = (...a: Any[]) => { knob[key] = mine; update(...a) }
+  }
 }
 
 /** 擺一架：位置、航向（0 = −Z，正 = 往右）、速度 m/s，機翼水平 */
@@ -437,7 +455,7 @@ function fights(n: number): object {
   const alts = set === 'tune' ? [1500, 3500, 5500] : [2500, 4500]
   const seeds = n === 1 ? [seed] : [seed, seed + 1]
   const SECS = 150
-  let circ = 0, near = 0, dead = 0, crash = 0, dmg = 0, fire = 0, pos = 0, defs = 0, defEndTail = 0, short = 0
+  let circ = 0, near = 0, dead = 0, crash = 0, dmg = 0, dealt = 0, taken = 0, fire = 0, pos = 0, defs = 0, defEndTail = 0, short = 0
   let swW = 0, swL = 0, backW = 0, tW = 0, tL = 0, idle = 0, idleNear = 0, wNear = 0, planes = 0, dropShot = 0
   let coverAsk = 0, coverGo = 0, coverFire = 0, flip5 = 0, decisions = 0
   const shots = new ShotMeter()
@@ -463,7 +481,7 @@ function fights(n: number): object {
       const now = s * DT
       for (let i = 0; i < cs.length; i++) {
         const c = cs[i]!
-        if (c.hp < st[i]!.hp) dmg += st[i]!.hp - Math.max(0, c.hp)
+        if (c.hp < st[i]!.hp) { const d = st[i]!.hp - Math.max(0, c.hp); dmg += d; if (c.team === cs[0]!.team) taken += d; else dealt += d }
         st[i]!.hp = c.hp
         if (c.alive && c.command.firing) fire += DT
         // 目標已經墜毀的話控制器停在最後一次的偏角，不算射擊機會
@@ -538,7 +556,7 @@ function fights(n: number): object {
   }
   const min = (x: number): number => x / 60
   return {
-    planes, dead, crash, dmg: Math.round(dmg), ...shots.out(), fire: r1(fire), pos: r1(pos),
+    planes, dead, crash, dmg: Math.round(dmg), dealt: Math.round(dealt), taken: Math.round(taken), ...shots.out(), fire: r1(fire), pos: r1(pos),
     circPct: r1(100 * circ / near), lapsMax: r1(Math.max(...laps)), stuckMax: r1(Math.max(...stuck)), stuck2: stuck.filter((x) => x > 2).length, stuck1: stuck.filter((x) => x > 1).length,
     defs, defEndTailPct: r1(100 * defEndTail / Math.max(1, defs)), defShortPct: r1(100 * short / Math.max(1, defs)),
     flip5Pct: r1(100 * flip5 / Math.max(1, decisions)), changesPerMin: r1(decisions / min(planes / (alts.length * seeds.length) * SECS * alts.length * seeds.length)),
@@ -551,21 +569,23 @@ function fights(n: number): object {
 
 /** 高處俯衝：一開始高 700…1,300 m。雙方都打不死，看整段怎麼飛 */
 function slashScene(): object {
-  const alts = set === 'tune' ? [2500, 4500] : [3500], ups = set === 'tune' ? [700, 1300] : [1000]
-  const starts = set === 'tune' ? [[0, 2500], [120, 2500]] : [[60, 2000], [180, 3000]]
+  const alts = set === 'tune' ? [2500, 4500] : set === 'fresh' ? [3000, 5200] : [3500], ups = set === 'tune' ? [700, 1300] : set === 'fresh' ? [850] : [1000]
+  const starts = set === 'tune' ? [[0, 2500], [120, 2500]] : set === 'fresh' ? [[30, 2200], [-90, 2600], [150, 2800], [-20, 3200]] : [[60, 2000], [180, 3000]]
   let total = 0, above = 0, follow = 0, tailed = 0, speed = 0, passes = 0, crash = 0
-  const shots = new ShotMeter(), moves: Record<string, number> = {}
+  // 寬鬆的被咬（1,200 m 內、他在後半球大致指著我）、接近與拉開來回切幾次、還在上方卻往下拉開掉的高度、收場的高度差
+  let loose = 0, flips = 0, gave = 0, end = 0, runs = 0, shotAt = 0, foeLoose = 0
+  const shots = new ShotMeter(), foe = new ShotMeter(), moves: Record<string, number> = {}
   for (const y of alts) for (const up of ups) for (const [brg, dist] of starts as [number, number][]) {
     const b = make(1, 1, y), [c, t] = b.world.combatants as [Combatant, Combatant]
     const a = brg * DEG
     place(c, 0, y + up, 0, 0, 165); place(t, Math.sin(a) * dist, y, -Math.cos(a) * dist, a, 150)
     const ai = c.controller as Any
-    let wide = true, h = headingOf(c.aircraft), run = 0, last = ''
+    let wide = true, h = headingOf(c.aircraft), run = 0, last = '', out = false, was = y + up
     for (let s = 0; s < 120 * 240; s++) {
       stepBattle(b, DT); clearEvents(b)
       t.hp = t.aircraft.spec.hp; c.hp = c.aircraft.spec.hp
       if (!c.alive || !t.alive) { crash++; break }
-      shots.step(c)
+      shots.step(c); foe.step(t)
       if (s % 24 !== 0) continue
       const p = c.aircraft.state.position, q0 = t.aircraft.state.position, range = p.distanceTo(q0)
       total += 0.1; speed += c.aircraft.state.velocity.length() * 0.1
@@ -577,12 +597,22 @@ function slashScene(): object {
       run = Math.abs(d) > 0.3 * DEG * 1 && Math.sign(d) === Math.sign(run || d) ? run + d : 0
       if (range < 1500 && Math.abs(run) > 90 * DEG) follow += 0.1
       if (inPosition(t.aircraft, c.aircraft)) tailed += 0.1
+      V[0].copy(q0).sub(p).divideScalar(range)
+      const back = nose(c.aircraft, V[1]).dot(V[0]), facing = nose(t.aircraft, V[2]).dot(V[0])
+      if (range < 1200 && back < -0.5 && facing < -Math.cos(45 * DEG)) loose += 0.1
+      if (range < 1200 && facing > 0.5 && back > Math.cos(45 * DEG)) foeLoose += 0.1
+      if (t.command.firing && facing < -Math.cos(8 * DEG)) shotAt += 0.1
+      if ((ai.intent === 'extend') !== out) { out = !out; flips++ }
+      if (out && p.y > q0.y) gave += Math.max(0, was - p.y)
+      was = p.y
       const ph = ai.hudPhase as string
       if (ph !== last && ph !== 'off') moves[ph] = (moves[ph] ?? 0) + 1
       last = ph
     }
+    runs++; end += c.aircraft.state.position.y - t.aircraft.state.position.y
   }
   return {
+    loosePct: r1(100 * loose / total), shotAt: r1(shotAt), foeLoosePct: r1(100 * foeLoose / total), foeChance: (foe.out() as Any).chance, foeHits: (foe.out() as Any).hits, flips: r1(60 * flips / total), gave: Math.round(gave / runs), end: Math.round(end / runs),
     crash, abovePct: r1(100 * above / total), followPct: r1(100 * follow / total), tailedPct: r1(100 * tailed / total),
     kmh: Math.round(speed / total * 3.6), passes, ...shots.out(), moves,
   }
@@ -668,6 +698,7 @@ const run: Record<string, () => object> = {
   defend: defendScene, duel: () => fights(1), team: () => fights(4), twin: twinScene, slash: slashScene, around: aroundScene,
 }
 const few = process.env['FEW'] === '1'
+if (process.env['SIDES']) sideModule = await import(`../../src/ai/${process.env['SIDES'].split('.')[0]!}.ts`)
 for (const item of (process.env['TUNE'] ?? '').split(' ').filter(Boolean)) {
   const [path, value] = item.split('=') as [string, string]
   const [file, name, key] = path.split('.') as [string, string, string]
