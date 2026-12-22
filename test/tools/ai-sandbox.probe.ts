@@ -53,18 +53,18 @@ type Any = any // eslint-disable-line
 function make(n: number, m: number, altitude: number, s = seed): Battle {
   const setup = uniform(blueId as Any, n, redId as Any, m)
   const b = createBattle(new AiController(), { ...battleConfigFrom(setup), altitude }, s)
-  if (process.env['SIDES']) splitSides(b, process.env['SIDES'])
+  if (process.env['SIDES']) for (const item of process.env['SIDES'].split(' ')) splitSides(b, item)
   return b
 }
 
 /** `SIDES` 指名的那個檔案，跑之前載好 */
 let sideModule: Any = null
 
-/** 兩邊用不同的旋鈕對打：`檔名.常數.鍵=藍,紅`。旋鈕是全域的，輪到誰更新就先換成誰的 */
+/** 兩邊用不同的旋鈕對打：`檔名.常數.鍵=藍,紅`，同一個檔案的可以用空格隔開寫好幾個。旋鈕是全域的，輪到誰更新就先換成誰的 */
 function splitSides(b: Battle, text: string): void {
   const [path, values] = text.split('=') as [string, string], [, name, key] = path.split('.') as [string, string, string]
   const knob = sideModule[name], pair = values.split(',').map(Number)
-  if (typeof knob[key] !== 'number') throw new Error(`沒有這個旋鈕：${path}`)
+  if (typeof knob[key] !== 'number' || pair.length !== 2 || pair.some(Number.isNaN)) throw new Error(`沒有這個旋鈕：${path}`)
   const blue = b.world.combatants[0]!.team
   for (const c of b.world.combatants) {
     const ai = c.controller as Any, update = ai.update.bind(ai), mine = pair[c.team === blue ? 0 : 1]

@@ -3,7 +3,7 @@ import { bestSustainedTurnRadiusCached, bestSustainedTurnRateCached, bestSustain
 import type { Command } from '../control/Controller'
 import { G0 } from '../core/math'
 import { WEP_THROTTLE } from '../physics/propulsion'
-import { advance, AIM, body, measure } from './flightForecast'
+import { advance, AIM, body, LEAD, measure, rollTime, underFire } from './flightForecast'
 import { pilotRoll, type Pilot } from './pilot'
 import { matchup, slasher, type Matchup } from './stalemate'
 
@@ -12,21 +12,23 @@ const RAD = Math.PI / 180
 /** 選怎麼離開的旋鈕；展示與量測可以就地改，正式流程不改 */
 export const LEAVE_PLAN = {
   /** 往前推算的步長與時間，s */
-  step: 0.4, horizon: 12,
+  step: 0.4, horizon: 16,
   /** 每隔這麼久重新比一次；換掉正在做的要贏 `keep` 秒 */
-  every: 6, keep: 8,
+  every: 4, keep: 3,
   /**
    * 【代價一律換算成秒】在他槍口前幾秒、離他還差多遠要飛幾秒、總能量輸他多少要爬
-   * 幾秒、比他低多少要爬幾秒（比他高就倒扣）、飛太遠回來要幾秒、速度掉太低要加速
+   * 幾秒、留下來轉另外加幾秒（負的 = 差不多時寧可留下）、比他低多少要爬幾秒（比他高就倒扣）、飛太遠回來要幾秒、速度掉太低要加速
    * 幾秒。以下是各項的權重。
    */
-  exposed: 1.8, short: 1.5, energy: 2, below: 0.2, far: 1.1, slow: 0.35,
+  exposed: 5.5, stay: -4.6, short: 1.06, energy: 0.78, below: 0.41, far: 0.44, slow: 0.19,
   /** 最佳轉彎速度的幾倍才算有速度可用；低於這裡轉不動也跑不掉 */
   quick: 1.4,
   /** 比他高到這裡就夠了，再高不加分，m */
   enough: 1500,
   /** 他爬不到我這裡時，距離不夠的那一項只算這個比例 */
   safe: 0,
+  /** 選了留下來轉，過這麼久再比一次，s；轉的時候瞄準點離機頭多遠，度 */
+  look: 1.5, turn: 75,
   /** 個人偏好的幅度，s */
   taste: 1,
   /** 他多快反應過來追我，s */
@@ -57,14 +59,16 @@ export const LEAVE_PLAN = {
 }
 
 /** 離開的方式：航跡角，以及轉向正背對他（true）或維持此刻的航向（false） */
-interface Option { pitch: number; away: boolean; label: LeaveMove }
-export type LeaveMove = 'off' | '拉高離開' | '直直拉開' | '俯衝脫離'
+interface Option { pitch: number; away: boolean; label: LeaveMove; side?: number }
+export type LeaveMove = 'off' | '拉高離開' | '直直拉開' | '俯衝脫離' | '留下來轉'
 export const LEAVE_OPTIONS: readonly Option[] = [
   { pitch: 45 * RAD, away: false, label: '拉高離開' }, { pitch: 45 * RAD, away: true, label: '拉高離開' },
   { pitch: 22 * RAD, away: false, label: '拉高離開' }, { pitch: 22 * RAD, away: true, label: '拉高離開' },
   { pitch: 4 * RAD, away: false, label: '直直拉開' }, { pitch: 4 * RAD, away: true, label: '直直拉開' },
   { pitch: -12 * RAD, away: false, label: '直直拉開' }, { pitch: -12 * RAD, away: true, label: '直直拉開' },
   { pitch: -45 * RAD, away: false, label: '俯衝脫離' }, { pitch: -45 * RAD, away: true, label: '俯衝脫離' },
+  // 【現在走不划算】他正咬在後面時，直直離開是在他槍口前飛
+  { pitch: 0, away: false, label: '留下來轉', side: 1 }, { pitch: 0, away: false, label: '留下來轉', side: -1 },
 ]
 
 const ME = body(), HIM = body()
@@ -108,8 +112,8 @@ export class LeavePlan {
   stop(): void { this.choice = -1; this.elapsed = 0; this.wait = 0; this.target = null }
   reset(): void { this.stop(); this.rest = 0; this.count = 0; this.rolls = 0 }
 
-  /** 開始離開，記住此刻的航向。`floor` 是地面或海面高度 */
-  private begin(self: Aircraft, target: Aircraft, floor: number, pilot: Pilot): void {
+  /** 開始離開，記住此刻的航向。`floor` 是地面或海面高度。回傳 false = 留下來轉比較划算 */
+  private begin(self: Aircraft, target: Aircraft, floor: number, pilot: Pilot): boolean {
     this.stop()
     this.target = target; this.count++; this.rolls++
     const v = self.state.velocity, h = Math.max(1, Math.hypot(v.x, v.z))
@@ -122,8 +126,9 @@ export class LeavePlan {
       const c = Math.cos(30 * RAD), s = this.side * Math.sin(30 * RAD), x = this.hx
       this.hx = x * c - this.hz * s; this.hz = x * s + this.hz * c
     }
-    this.choose(self, target, floor, pilot)
+    if (!this.choose(self, target, floor, pilot)) { this.count--; return false }
     this.wait = LEAVE_PLAN.every
+    return true
   }
 
   /**
@@ -145,8 +150,7 @@ export class LeavePlan {
     if (!wanted || this.rest > 0 || aspect < LEAVE_PLAN.press) return false
     const goal = leaveRange(self, target, this.slash) * (weak ? LEAVE_PLAN.start : 1)
     if (self.state.position.distanceTo(target.state.position) >= goal) return false
-    this.begin(self, target, floor, pilot)
-    return true
+    return this.begin(self, target, floor, pilot)
   }
 
   private step(self: Aircraft, target: Aircraft, weak: boolean, floor: number, pilot: Pilot, dt: number): boolean {
@@ -161,7 +165,7 @@ export class LeavePlan {
       return false
     }
     if (this.elapsed >= LEAVE_PLAN.every && Math.floor(this.elapsed / LEAVE_PLAN.every) !== Math.floor((this.elapsed - 0.1) / LEAVE_PLAN.every)) {
-      this.choose(self, target, floor, pilot)
+      return this.choose(self, target, floor, pilot)
     }
     return true
   }
@@ -197,13 +201,15 @@ export class LeavePlan {
     let wx = this.hx, wz = this.hz
     if (o.away) { const a = Math.max(1e-3, Math.hypot(ax, az)); wx = ax / a; wz = az / a }
     let turn = Math.atan2(x * wz - z * wx, x * wx + z * wz)
-    if (Math.abs(turn) > 170 * RAD) turn = this.side * Math.abs(turn)
-    turn = Math.max(-60 * RAD, Math.min(60 * RAD, turn))
+    if (o.side !== undefined) turn = o.side * LEAVE_PLAN.turn * RAD
+    else if (Math.abs(turn) > 170 * RAD) turn = this.side * Math.abs(turn)
+    if (o.side === undefined) turn = Math.max(-60 * RAD, Math.min(60 * RAD, turn))
     const c = Math.cos(turn), s = Math.sin(turn), flat = Math.cos(pitch)
     AIM.x = (x * c - z * s) * flat; AIM.y = Math.sin(pitch); AIM.z = (x * s + z * c) * flat
   }
 
-  private choose(self: Aircraft, target: Aircraft, floor: number, pilot: Pilot): void {
+  /** 回傳 false = 留下來轉，`choice` 清掉 */
+  private choose(self: Aircraft, target: Aircraft, floor: number, pilot: Pilot): boolean {
     let best = 0
     for (let i = 0; i < LEAVE_OPTIONS.length; i++) {
       let cost = this.cost(self, target, LEAVE_OPTIONS[i]!, floor)
@@ -212,7 +218,9 @@ export class LeavePlan {
       this.costs[i] = cost
       if (cost < this.costs[best]!) best = i
     }
+    if (LEAVE_OPTIONS[best]!.side !== undefined) { this.stop(); this.rest = LEAVE_PLAN.look; return false }
     this.choice = best
+    return true
   }
 
   private cost(self: Aircraft, target: Aircraft, o: Option, floor: number): number {
@@ -220,17 +228,17 @@ export class LeavePlan {
     measure(self, ME); measure(target, HIM)
     let x = target.state.position.x - self.state.position.x, z = target.state.position.z - self.state.position.z
     let exposed = 0, low = ME.y, range = 0
+    const bullet = target.spec.battery.sight.muzzleVelocity, roll = o.side === undefined ? 0 : rollTime(self, ME, o.side)
     // 他沿著持續轉得動的過載追過來
     const chase = Math.sqrt(1 + (HIM.rate * HIM.best / G0) ** 2) * 1.15
     for (let t = 0; t < w.horizon; t += dt) {
       const y = HIM.y - ME.y
       range = Math.max(1, Math.hypot(x, y, z))
-      const facing = -(HIM.dx * x + HIM.dy * y + HIM.dz * z) / range
-      if (range < 900 && facing > 0.97) exposed += dt * (1 - range / 1200)
+      exposed += dt * underFire(ME, HIM, x, y, z, range, bullet, dt, t === 0)
       this.heading(o, ME.dx, ME.dz, -x, -z, pitchNow(o, ME.v, ME.best, ME.most))
-      advance(ME, ME.gMax, dt)
+      advance(ME, t < roll ? 1 : ME.gMax, dt)
       if (t >= w.react) {
-        AIM.x = -x / range; AIM.y = -y / range; AIM.z = -z / range
+        AIM.x = LEAD.x; AIM.y = LEAD.y; AIM.z = LEAD.z
         // 【他也不會爬到失速】慢下來就只能平飛追
         if (AIM.y > 0.05 && HIM.v < HIM.best * 0.85) { const f = Math.max(1e-3, Math.hypot(AIM.x, AIM.z)); AIM.x /= f; AIM.z /= f; AIM.y = 0 }
         advance(HIM, chase, dt)
@@ -242,7 +250,7 @@ export class LeavePlan {
     range = Math.hypot(x, HIM.y - ME.y, z)
     const goal = leaveRange(self, target, this.slash), energy = ME.y - HIM.y + (ME.v * ME.v - HIM.v * HIM.v) / (2 * G0)
     const reach = HIM.y + Math.max(0, HIM.v * HIM.v - (HIM.best * 0.8) ** 2) / (2 * G0)
-    let cost = exposed * w.exposed - energy / ME.climb * w.energy
+    let cost = exposed * w.exposed + (o.side === undefined ? 0 : w.stay) - energy / ME.climb * w.energy
       + Math.max(-w.enough, HIM.y - ME.y) / ME.climb * w.below
       + Math.max(0, goal - range) / ME.v * w.short * (ME.y > reach ? w.safe : 1)
       + Math.max(0, range - goal * 1.4) / ME.v * w.far

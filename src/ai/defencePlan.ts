@@ -1,11 +1,9 @@
-import { Vector3 } from 'three'
 import type { Aircraft } from '../aircraft/Aircraft'
-import { maxRollRate } from '../analysis/envelope'
 import type { Command } from '../control/Controller'
 import { G0 } from '../core/math'
 import { WEP_THROTTLE } from '../physics/propulsion'
 import type { DefenceThreats } from './defenceThreats'
-import { advance, AIM, body, measure } from './flightForecast'
+import { advance, AIM, body, LEAD, measure, rollTime, underFire } from './flightForecast'
 import { pilotRoll, type Pilot } from './pilot'
 
 const RAD = Math.PI / 180
@@ -29,10 +27,8 @@ export const DEFENCE_PLAN = {
   quick: 1.2,
   /** 拉開到這麼遠就算甩開，m */
   clear: 1500,
-  /** 急轉時瞄準點離機頭多遠，度；坡度壓到多少，度；換邊時用得出最大滾轉率的幾成 */
-  turn: 75, bank: 75, roll: 0.6,
-  /** 他跟瞄準點慢多久，s；打得到的機身大小與散布，m */
-  lag: 0.2, body: 5, spread: 20,
+  /** 急轉時瞄準點離機頭多遠，度 */
+  turn: 75,
   /** 追我的人拉多少：持續轉得動的過載乘這個倍數 */
   chase: 1.24,
   /** 個人偏好的幅度，s */
@@ -51,7 +47,7 @@ export const DEFENCE_OPTIONS: readonly Option[] = [
   { side: 0, pitch: -40 * RAD, label: '俯衝甩開' }, { side: 0, pitch: 3 * RAD, label: '放鬆加速' },
 ]
 
-const ME = body(), HIM = body(), LIFT = new Vector3()
+const ME = body(), HIM = body()
 
 /**
  * 被咬的時候用哪一招防禦：每一招用自己的性能往前推算，對手用他的性能咬過來，挑代價
@@ -118,38 +114,19 @@ export class DefencePlan {
     let mx = 0, mz = 0
     let x = enemy.state.position.x - self.state.position.x, z = enemy.state.position.z - self.state.position.z
     // 【換邊要先滾過去】滾的時候拉不了彎，等於直直飛給人打；少了這段，會在槍口前左右翻來翻去
-    LIFT.set(0, 1, 0).applyQuaternion(self.state.orientation)
-    const across = LIFT.z * ME.dx - LIFT.x * ME.dz
-    const roll = Math.abs(o.side * w.bank * RAD - Math.atan2(across, LIFT.y)) / Math.max(0.3, maxRollRate(self.spec, ME.y, ME.v) * w.roll)
+    const roll = rollTime(self, ME, o.side)
     let exposed = 0, tailed = 0, others = 0, low = y0, range = 0
-    // 上一步他該瞄的方向與我的航向：他跟得上多少、我轉多急
-    let px = 0, py = 0, pz = 0, ux = ME.dx, uy = ME.dy, uz = ME.dz
     for (let t = 0; t < w.horizon; t += dt) {
       const dx = x - mx, dy = HIM.y - ME.y, dz = z - mz
       range = Math.max(1, Math.hypot(dx, dy, dz))
-      // 他要瞄的是預瞄點：子彈飛到之前我會跑到哪裡
-      const flight = range / bullet
-      let ax = -dx + (ME.dx * ME.v - HIM.dx * HIM.v) * flight
-      let ay = -dy + (ME.dy * ME.v - HIM.dy * HIM.v) * flight
-      let az = -dz + (ME.dz * ME.v - HIM.dz * HIM.v) * flight
-      const a = Math.max(1, Math.hypot(ax, ay, az)); ax /= a; ay /= a; az /= a
-      const facing = HIM.dx * ax + HIM.dy * ay + HIM.dz * az
-      if (range < 900 && t > 0) {
-        // 【這一槍差幾公尺】機頭偏多少、瞄準點移動時他慢多少、子彈飛的這段時間我又轉開多少。
-        // 只看機頭有沒有大致指著我的話，急轉跟直直飛一樣危險
-        const swing = Math.hypot(ax - px, ay - py, az - pz) / dt * w.lag
-        const curve = Math.hypot(ME.dx - ux, ME.dy - uy, ME.dz - uz) / dt * ME.v
-        const miss = range * (Math.acos(Math.min(1, Math.max(0, facing))) + swing) + 0.5 * curve * flight * flight
-        exposed += dt * Math.max(0, Math.min(1, 1 - (miss - w.body) / w.spread)) * (1 - range / 1100)
-      }
-      px = ax; py = ay; pz = az; ux = ME.dx; uy = ME.dy; uz = ME.dz
+      exposed += dt * underFire(ME, HIM, dx, dy, dz, range, bullet, dt, t === 0)
       // 【越正後方越糟】朝他轉會很快把角度拉開，背對他轉則一直留在正後方
-      if (range < 1200) tailed += dt * Math.max(0, facing) * Math.max(0, -(ME.dx * dx + ME.dy * dy + ME.dz * dz) / range)
+      if (range < 1200) tailed += dt * Math.max(0, LEAD.facing) * Math.max(0, -(ME.dx * dx + ME.dy * dy + ME.dz * dz) / range)
       if (group !== undefined) others += this.others(self, enemy, group, mx, mz, t) * dt
       aim(o, ME.dx, ME.dy, ME.dz, ME.v, ME.most)
       advance(ME, t < roll ? 1 : ME.gMax, dt)
-      AIM.x = ax; AIM.y = ay; AIM.z = az
-      if (AIM.y > 0.05 && HIM.v < HIM.best * 0.8) { const f = Math.max(1e-3, Math.hypot(ax, az)); AIM.x = ax / f; AIM.z = az / f; AIM.y = 0 }
+      AIM.x = LEAD.x; AIM.y = LEAD.y; AIM.z = LEAD.z
+      if (AIM.y > 0.05 && HIM.v < HIM.best * 0.8) { const f = Math.max(1e-3, Math.hypot(AIM.x, AIM.z)); AIM.x /= f; AIM.z /= f; AIM.y = 0 }
       advance(HIM, chase, dt)
       mx += ME.dx * ME.v * dt; mz += ME.dz * ME.v * dt; ME.y += ME.dy * ME.v * dt
       x += HIM.dx * HIM.v * dt; z += HIM.dz * HIM.v * dt; HIM.y += HIM.dy * HIM.v * dt

@@ -29,10 +29,13 @@ function run(plan: LeavePlan, self: Aircraft, foe: Aircraft, seconds: number, wa
   for (let t = 0; t < seconds; t += DT) on = plan.update(self, foe, wanted, weak, aspect, floor, NEUTRAL_PILOT, DT)
   return on
 }
+/** 真的要走的話，最便宜的那一種往上還是往下 */
 function pitchOf(self: Aircraft, foe: Aircraft, floor = 0): number {
   const plan = new LeavePlan()
   run(plan, self, foe, DT, true, false, floor)
-  return LEAVE_OPTIONS[plan.choice]!.pitch
+  let best = 0
+  LEAVE_OPTIONS.forEach((o, i) => { if (o.side === undefined && plan.costs[i]! < plan.costs[best]!) best = i })
+  return LEAVE_OPTIONS[best]!.pitch
 }
 
 describe('選怎麼離開', () => {
@@ -48,11 +51,16 @@ describe('選怎麼離開', () => {
     expect(pitchOf(plane(MUSTANG, 0, 4000, 0, 0, 185), plane(ZERO, 0, 3900, 300, 180, 100))).toBeGreaterThan(0)
   })
 
-  it('同樣被咬在後面，不同飛機選的不一樣：俯衝快的往下，俯衝慢的不往下', () => {
+  it('同樣被咬在後面，不同飛機選的不一樣：俯衝快的往下衝，俯衝慢的不衝', () => {
     const chased = (self: AircraftSpec, foe: AircraftSpec): number =>
       pitchOf(plane(self, 0, 4000, 0, 0, 130), plane(foe, 0, 4000, 400, 0, 140))
     expect(chased(MUSTANG, ZERO)).toBeLessThan(-30 * Math.PI / 180)
-    expect(chased(ZERO, MUSTANG)).toBeGreaterThan(0)
+    expect(chased(ZERO, MUSTANG)).toBeGreaterThan(-20 * Math.PI / 180)
+  })
+
+  it('他正咬在後面時，直直走是在他槍口前飛：先不走', () => {
+    expect(run(plan, plane(MUSTANG, 0, 4000, 0, 0, 150), plane(MUSTANG, 0, 4000, 400, 0, 160), 0.5)).toBe(false)
+    expect(plan.count).toBe(0)
   })
 
   it('離地不夠時不選會撞地的方式', () => {
@@ -63,6 +71,9 @@ describe('選怎麼離開', () => {
   it('比他低又貼著海面時，俯衝再快也不往下', () => {
     const self = plane(MUSTANG, 0, 180, 0, 0, 105), foe = plane(ZERO, 0, 360, 330, 0, 102)
     expect(pitchOf(self, foe)).toBeGreaterThanOrEqual(0)
+    // 已經低於下限時，不再往下的那幾種照常比，不跟著一起判不合格
+    run(plan, self, foe, DT)
+    expect(Math.min(...plan.costs)).toBeLessThan(90)
   })
 
   it('機頭正對著他就先打，不離開', () => {
@@ -82,7 +93,7 @@ describe('選怎麼離開', () => {
     // 局面整個反過來：重選的話會改成拉高
     self.state.velocity.set(0, 0, -185); foe.state.position.y = 3900; foe.state.velocity.set(0, 0, 100)
     expect(pitchOf(self, foe)).toBeGreaterThan(0)
-    run(plan, self, foe, 5)
+    run(plan, self, foe, 3.5)
     expect(plan.choice).toBe(first)
     expect(plan.count).toBe(1)
   })

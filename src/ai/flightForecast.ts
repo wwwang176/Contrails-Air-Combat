@@ -1,6 +1,7 @@
+import { Vector3 } from 'three'
 import type { Aircraft } from '../aircraft/Aircraft'
 import {
-  bestSustainedTurnRateCached, bestSustainedTurnSpeedCached, dragAt, maxLoadFactorAero, specificExcessPower, thrustAt,
+  bestSustainedTurnRateCached, bestSustainedTurnSpeedCached, dragAt, maxLoadFactorAero, maxRollRate, specificExcessPower, thrustAt,
 } from '../analysis/envelope'
 import { G0 } from '../core/math'
 import type { FlightSpec } from '../specs/types'
@@ -57,4 +58,52 @@ export function advance(b: Body, limit: number, dt: number): void {
   b.v += (b.power / b.v - b.parasite * q - b.induced * n * n / q - G0 * b.dy) * dt
   if (b.v > b.most) b.v = b.most
   if (b.v < 40) b.v = 40
+}
+
+/** 判斷他打不打得到我、我滾得多快的旋鈕 */
+export const GUNLINE = {
+  /** 他跟瞄準點慢多久，s；打得到的機身大小與散布，m */
+  lag: 0.2, body: 5, spread: 20,
+  /** 轉彎時坡度壓到多少，度；換邊時用得出最大滾轉率的幾成 */
+  bank: 75, roll: 0.6,
+}
+
+/** 他該瞄的方向（預瞄點），單位向量；`underFire` 寫進來 */
+export const LEAD = { x: 0, y: 0, z: 0, facing: 0 }
+/** 上一步我的航向 */
+const LAST = { x: 0, y: 0, z: 0 }
+const LIFT = new Vector3()
+
+/**
+ * 這一步 `him` 打得到 `me` 幾成，0..1。(dx, dy, dz) 是他相對於我的位置，`first` 是推算的
+ * 第一步。每一步都要呼叫，順便把他該瞄的方向寫進 `LEAD`。
+ *
+ * 【這一槍差幾公尺】機頭偏多少、瞄準點移動時他慢多少、子彈飛的這段時間我又轉開多少。
+ * 只看機頭有沒有大致指著我的話，急轉跟直直飛一樣危險。
+ */
+export function underFire(me: Body, him: Body, dx: number, dy: number, dz: number, range: number, bullet: number, dt: number, first: boolean): number {
+  const flight = range / bullet, px = LEAD.x, py = LEAD.y, pz = LEAD.z
+  const x = -dx + (me.dx * me.v - him.dx * him.v) * flight
+  const y = -dy + (me.dy * me.v - him.dy * him.v) * flight
+  const z = -dz + (me.dz * me.v - him.dz * him.v) * flight
+  const a = Math.max(1, Math.hypot(x, y, z))
+  LEAD.x = x / a; LEAD.y = y / a; LEAD.z = z / a
+  LEAD.facing = him.dx * LEAD.x + him.dy * LEAD.y + him.dz * LEAD.z
+  let hit = 0
+  if (range < 900 && !first) {
+    const swing = Math.hypot(LEAD.x - px, LEAD.y - py, LEAD.z - pz) / dt * GUNLINE.lag
+    const curve = Math.hypot(me.dx - LAST.x, me.dy - LAST.y, me.dz - LAST.z) / dt * me.v
+    const miss = range * (Math.acos(Math.min(1, Math.max(0, LEAD.facing))) + swing) + 0.5 * curve * flight * flight
+    hit = Math.max(0, Math.min(1, 1 - (miss - GUNLINE.body) / GUNLINE.spread)) * (1 - range / 1100)
+  }
+  LAST.x = me.dx; LAST.y = me.dy; LAST.z = me.dz
+  return hit
+}
+
+/** 滾到往 `side` 那一側轉的坡度要幾秒；滾的時候拉不了彎。`me` 先用 `measure` 量好 */
+export function rollTime(self: Aircraft, me: Body, side: number): number {
+  LIFT.set(0, 1, 0).applyQuaternion(self.state.orientation)
+  const across = LIFT.z * me.dx - LIFT.x * me.dz
+  return Math.abs(side * GUNLINE.bank * Math.PI / 180 - Math.atan2(across, LIFT.y))
+    / Math.max(0.3, maxRollRate(self.spec, me.y, me.v) * GUNLINE.roll)
 }
