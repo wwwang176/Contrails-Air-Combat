@@ -108,6 +108,12 @@ export class DangerField {
     if (this.size < COUNT) this.size++
   }
 
+  /** 附近（`CONES.look` 以內）已發現的敵機戰鬥機，除了 `target` 沒有別架 */
+  alone(target: Aircraft): boolean {
+    for (let i = 0; i < this.size; i++) if (this.planes[i] !== target) return false
+    return true
+  }
+
   /** 算好每一架接下來幾秒在哪裡、指著哪裡 */
   ready(): void {
     const dt = 0.5

@@ -6,6 +6,7 @@ import { G0 } from '../core/math'
 import { WEP_THROTTLE } from '../physics/propulsion'
 import { advance, AIM, body, LEAD, measure, rollTime, underFire } from './flightForecast'
 import { pilotRoll, type Pilot } from './pilot'
+import { parted } from './parting'
 import { matchup, slasher, type Matchup } from './stalemate'
 
 const RAD = Math.PI / 180
@@ -149,6 +150,11 @@ export class LeavePlan {
     if (this.choice < 0 && wanted && this.rest <= 0) this.slash = slasher(matchup(self, target, this.edge))
     // 【轉得贏他的不等恢復】他本來就該靠轉彎打，直線又跑不掉，等下去只會一路給人追
     if (this.edge.turn > LEAVE_PLAN.turner) weak = false
+    // 【他也在飛走時不拉開】拉遠是為了掉頭時不被追上，沒人追就不必
+    if (parted(self, target)) {
+      if (this.choice >= 0) this.finish(self)
+      return false
+    }
     if (this.choice >= 0) return this.step(self, target, weak, floor, pilot, dt, cones)
     if (!wanted || this.rest > 0 || aspect < LEAVE_PLAN.press) return false
     const goal = leaveRange(self, target, this.slash) * (weak ? LEAVE_PLAN.start : 1)
@@ -162,15 +168,19 @@ export class LeavePlan {
     if (this.wait > 0) return true
     this.wait += 0.1
     if (this.done(self, target, weak)) {
-      this.stop()
-      // 掉頭再對準他要多久，由這架飛機的轉彎率決定
-      this.rest = Math.PI / Math.max(0.05, bestSustainedTurnRateCached(self.spec, self.state.position.y)) * LEAVE_PLAN.again
+      this.finish(self)
       return false
     }
     if (this.elapsed >= LEAVE_PLAN.every && Math.floor(this.elapsed / LEAVE_PLAN.every) !== Math.floor((this.elapsed - 0.1) / LEAVE_PLAN.every)) {
       return this.choose(self, target, floor, pilot, cones)
     }
     return true
+  }
+
+  private finish(self: Aircraft): void {
+    this.stop()
+    // 掉頭再對準他要多久，由這架飛機的轉彎率決定
+    this.rest = Math.PI / Math.max(0.05, bestSustainedTurnRateCached(self.spec, self.state.position.y)) * LEAVE_PLAN.again
   }
 
   private done(self: Aircraft, target: Aircraft, weak: boolean): boolean {

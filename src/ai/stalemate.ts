@@ -7,6 +7,7 @@ import {
 import { G0 } from '../core/math'
 import { WEP_THROTTLE } from '../physics/propulsion'
 import { GAUGES } from './gauges'
+import { parted } from './parting'
 import { NEUTRAL_PILOT, pilotRoll, type Pilot } from './pilot'
 
 const RAD = Math.PI / 180
@@ -187,8 +188,8 @@ export class Stalemate {
     if (this.timer >= 0.1) { this.gauge(self, target, range, aspect, angleOffTail, shooting, pilot); this.timer = 0 }
     if (this.phase !== 'off') {
       this.elapsed += dt
-      if (!eligible || this.done(self, range, shooting)) this.finish()
-    } else if (eligible && this.level >= 1 && !shooting) this.begin(self, target, range, aspect, pilot)
+      if (!eligible || this.done(self, range, shooting) || parted(self, target)) this.finish()
+    } else if (eligible && this.level >= 1 && !shooting && !parted(self, target)) this.begin(self, target, range, aspect, pilot)
     // 剛打斷的那一步交回正常流程
     if (this.phase === 'off') return false
     this.command(self, target, out)

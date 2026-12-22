@@ -9,6 +9,7 @@ import { TARGET_WILL, TargetWill } from './targetWill'
 import { createGroundRunPlan, type GroundRunPlan } from './groundRun'
 import { STALEMATE, Stalemate } from './stalemate'
 import { TurnPlan } from './turnPlan'
+import { LeadTurn } from './leadTurn'
 import { LEAVE_PLAN, LeavePlan } from './leavePlan'
 import { createCommandOutputState, emitAiCommand, resetCommandOutputTerrain } from './commandOutput'
 import { DefenceManeuvers } from './defenceManeuvers'
@@ -159,6 +160,8 @@ export class AiController implements Controller, ThreatNotice {
   readonly turnPlan = new TurnPlan()
   /** 打完一輪怎麼離開 */
   readonly leavePlan = new LeavePlan()
+  readonly leadTurn = new LeadTurn()
+  private readonly leadAim = new Vector3()
   /** 危險量表：被追的時候多緊張，決定防禦守到什麼時候 */
   readonly danger = new DangerGauge()
   /** 察覺量表：每一架敵機發現了沒有 */
@@ -400,6 +403,7 @@ export class AiController implements Controller, ThreatNotice {
     this.stalemate.reset()
     this.turnPlan.reset()
     this.leavePlan.reset()
+    this.leadTurn.reset()
     this.danger.reset()
     this.hadShot = false
     this.defensive.reset()
@@ -1166,6 +1170,20 @@ export class AiController implements Controller, ThreatNotice {
     // 【想先離開的時候】閃避照舊優先，命令照舊優先；其餘的意圖讓位給脫離
     const leaving = this.resolve.leaving && order === null && this.intent !== 'defend'
     if (leaving) this.intent = 'extend'
+    // 【迎面交錯前就開始轉】轉到一半不讓「打不到他就先離開」打斷，那正是要避免的事
+    const crossing = this.leadTurn.update(
+      self, target,
+      gauged && GAUGES.lead > 0 && !leaving && !this.transit && (order === null || order.kind === 'focus')
+        && self.spec.role === 'fighter' && !self.spec.diveBomber && target.spec.role === 'fighter'
+        // 【旁邊還有別的敵機就不用】混戰裡也用的話，8 對 8 受傷會多一成多
+        && this.dangerField.alone(target)
+        // 【路過的人看起來像在瞄我】他照直飛、機頭又朝著這邊，防禦會去閃他；沒打到我、也沒
+        // 人咬在後面時照樣提前轉
+        && (this.intent !== 'defend' || attacker === target && !hit && !group?.tail)
+        && this.intent !== 'rally' && (this.intent !== 'extend' || this.leadTurn.side !== 0),
+      dt, this.leadAim,
+    )
+    if (crossing) { this.intent = 'approach'; this.rules.trackExtend = 0 }
     // 【離開的理由各條規則自己判斷，怎麼離開歸這裡】選定就做完；被咬、接到命令、有射擊
     // 機會時放手。對手不是戰鬥機的照舊：他不會追過來
     if (gauged && GAUGES.leave > 0 && (order === null || order.kind === 'focus') && target.spec.role === 'fighter'
@@ -1255,7 +1273,17 @@ export class AiController implements Controller, ThreatNotice {
     }
     // 【迴轉時不壓機鼻】見 `holdTurnLevel`。只管朝敵人轉的意圖 —— 脫離、防禦、
     // 集合的瞄準方向不是朝敵人的
-    if (this.intent === 'engage' || this.intent === 'approach' || this.intent === 'merge') {
+    if (crossing) {
+      raw.aimWorld.copy(this.leadAim); raw.throttle = 1; raw.brake = 0
+      shrinkTowardNose(
+        self, Math.min(mode === 'unload' ? unloadPull(this.sit.stallMargin) : 1, this.sit.pullCeiling), raw.aimWorld,
+      )
+      holdTurnLevel(
+        raw.aimWorld, this.sit.aspectAngle, this.sit.altitudeAdvantage,
+        bestSustainedTurnRadiusCached(self.spec, self.state.position.y), self.state.velocity, DEFAULT_STEER,
+      )
+      this.turnPlan.reset()
+    } else if (this.intent === 'engage' || this.intent === 'approach' || this.intent === 'merge') {
       const radius = bestSustainedTurnRadiusCached(self.spec, self.state.position.y)
       holdTurnLevel(
         raw.aimWorld, this.sit.aspectAngle, this.sit.altitudeAdvantage, radius, self.state.velocity, DEFAULT_STEER,
@@ -1283,7 +1311,7 @@ export class AiController implements Controller, ThreatNotice {
     const defensiveChanged = this.defensive.update(
       self, attacker, attackerVisible ? alarmInstant : 0, dt, raw,
       this.defenceManeuversEnabled && self.spec.role === 'fighter' && !self.spec.diveBomber
-        && !this.transit && attackerVisible && defendingOrFighting
+        && !this.transit && attackerVisible && defendingOrFighting && !crossing
         && (!this.evacuating || this.intent === 'defend'),
       Math.max(this.seaHeight, this.output.sense.floor),
       this.safetyAction !== 'none' || mode === 'speedRecover' || mode === 'unload',
@@ -1305,7 +1333,7 @@ export class AiController implements Controller, ThreatNotice {
     // 在 emit 前寫入，同樣經過既有反應延遲、地形感知與防墜，避免展示版的額外輸出層。
     const attackAllowed = this.attackManeuversEnabled && self.spec.role === 'fighter' && !self.spec.diveBomber
       && !this.transit && !this.evacuating && !defensiveChanged
-      && this.safetyAction === 'none' && mode !== 'speedRecover'
+      && this.safetyAction === 'none' && mode !== 'speedRecover' && !crossing
       && alarmInstant < 0.35 && this.defend.reversal <= 0
     const pressing = this.intent === 'engage' || this.intent === 'approach' || this.intent === 'merge'
     // 【僵持量表排在小幅換招前面】它滿了才接手，平常那些小幅修正照做
