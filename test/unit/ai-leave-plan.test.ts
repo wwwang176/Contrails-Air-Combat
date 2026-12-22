@@ -63,6 +63,17 @@ describe('選怎麼離開', () => {
     expect(plan.count).toBe(0)
   })
 
+  it('同一個位置，他的機頭指著我時直直走比較貴', () => {
+    const straight = (heading: number): number => {
+      const p = new LeavePlan()
+      run(p, plane(MUSTANG, 0, 4000, 0, 0, 150), plane(MUSTANG, 0, 4000, 400, heading, 160), DT)
+      const at = (stay: boolean): number => Math.min(...LEAVE_OPTIONS.map((o, i) => (o.side !== undefined) === stay ? p.costs[i]! : Infinity))
+      return at(false) - at(true)
+    }
+    expect(straight(0)).toBeGreaterThan(10)
+    expect(straight(180)).toBeLessThan(0)
+  })
+
   it('離地不夠時不選會撞地的方式', () => {
     const self = plane(MUSTANG, 0, 450, 0, 0, 130), foe = plane(ZERO, 0, 700, 350, 0, 130)
     expect(pitchOf(self, foe)).toBeGreaterThan(-20 * Math.PI / 180)
@@ -100,8 +111,8 @@ describe('選怎麼離開', () => {
 
   it('轉得贏他的不等恢復：夠遠就回頭；轉不贏的要等', () => {
     const far = (self: AircraftSpec, foe: AircraftSpec): boolean => {
-      const p = new LeavePlan(), a = plane(self, 0, 4000, 0, 0, 190), b = plane(foe, 0, 4000, 300, 0, 120)
-      run(p, a, b, DT, true, true)
+      const p = new LeavePlan(), a = plane(self, 0, 4000, 0, 0, 190), b = plane(foe, 0, 4000, 300, 90, 120)
+      expect(run(p, a, b, DT, true, true)).toBe(true)
       b.state.position.z = leaveRange(a, b, self === MUSTANG ? 1 : 0) * 1.3
       return run(p, a, b, LEAVE_PLAN.every + 0.2, true, true)
     }
