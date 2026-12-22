@@ -7,6 +7,7 @@ import { Resolve } from './resolve'
 import { TARGET_WILL, TargetWill } from './targetWill'
 import { createGroundRunPlan, type GroundRunPlan } from './groundRun'
 import { STALEMATE, Stalemate } from './stalemate'
+import { TurnPlan } from './turnPlan'
 import { createCommandOutputState, emitAiCommand, resetCommandOutputTerrain } from './commandOutput'
 import { DefenceManeuvers } from './defenceManeuvers'
 import { DefenceThreats } from './defenceThreats'
@@ -153,6 +154,7 @@ export class AiController implements Controller, ThreatNotice {
   readonly offensive = new AttackManeuvers()
   /** 追擊的僵持量表：繞太久就換打法 */
   readonly stalemate = new Stalemate()
+  readonly turnPlan = new TurnPlan()
   /** 危險量表：被追的時候多緊張，決定防禦守到什麼時候 */
   readonly danger = new DangerGauge()
   /** 察覺量表：每一架敵機發現了沒有 */
@@ -385,6 +387,7 @@ export class AiController implements Controller, ThreatNotice {
   resetAirTactics(): void {
     this.offensive.reset()
     this.stalemate.reset()
+    this.turnPlan.reset()
     this.danger.reset()
     this.hadShot = false
     this.defensive.reset()
@@ -1214,12 +1217,28 @@ export class AiController implements Controller, ThreatNotice {
     // 【迴轉時不壓機鼻】見 `holdTurnLevel`。只管朝敵人轉的意圖 —— 脫離、防禦、
     // 集合的瞄準方向不是朝敵人的
     if (this.intent === 'engage' || this.intent === 'approach' || this.intent === 'merge') {
+      const radius = bestSustainedTurnRadiusCached(self.spec, self.state.position.y)
       holdTurnLevel(
-        raw.aimWorld, this.sit.aspectAngle, this.sit.altitudeAdvantage,
-        bestSustainedTurnRadiusCached(self.spec, self.state.position.y),
-        self.state.velocity, DEFAULT_STEER,
+        raw.aimWorld, this.sit.aspectAngle, this.sit.altitudeAdvantage, radius, self.state.velocity, DEFAULT_STEER,
       )
-    }
+      // 【終點歸上面，怎麼轉過去歸這裡】排在 `holdTurnLevel` 之後，蓋掉它的俯仰；
+      // 找回速度、快撞上與回升各有自己的俯仰，不搶
+      if (this.gaugesEnabled && GAUGES.plan > 0) {
+        if (mode !== 'speedRecover' && mode !== 'overshoot' && this.band.kind !== 'regain') {
+          this.turnPlan.apply(
+            self, target, raw.aimWorld, this.sit.aspectAngle, DEFAULT_STEER.turnFrontCone,
+            Math.max(this.seaHeight, this.output.sense.floor), this.stalemate.level, this.pilot, dt,
+          )
+          shrinkTowardNose(
+            self, Math.min(mode === 'unload' ? unloadPull(this.sit.stallMargin) : 1, this.sit.pullCeiling), raw.aimWorld,
+          )
+          // 鬆桿把瞄準點往機鼻收，機鼻低著的時候又會收到水平以下，再抬一次
+          holdTurnLevel(
+            raw.aimWorld, this.sit.aspectAngle, this.sit.altitudeAdvantage, radius, self.state.velocity, DEFAULT_STEER,
+          )
+        } else this.turnPlan.reset()
+      }
+    } else this.turnPlan.reset()
     const defendingOrFighting = this.intent === 'defend' || this.intent === 'engage'
       || this.intent === 'approach' || this.intent === 'merge'
     const defensiveChanged = this.defensive.update(
@@ -1232,6 +1251,7 @@ export class AiController implements Controller, ThreatNotice {
       this.defend.reversal > 0,
       this.intent === 'defend',
       group,
+      mode === 'unload' && this.safetyAction === 'none',
     )
     // 攻擊換招只服務戰鬥機的空戰路徑，原版回升、緊急防禦與安全層優先。
     // 在 emit 前寫入，同樣經過既有反應延遲、地形感知與防墜，避免展示版的額外輸出層。

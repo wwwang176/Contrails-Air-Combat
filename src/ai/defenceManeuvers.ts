@@ -72,7 +72,7 @@ export class DefenceManeuvers {
   update(
     self: Aircraft, enemy: Aircraft, alarm: number, dt: number, out: Command,
     allowed: boolean, floor: number, safetyHold: boolean, legacyReversal: boolean,
-    defending: boolean, group?: DefenceThreats,
+    defending: boolean, group?: DefenceThreats, unloading = false,
   ): boolean {
     this.applied = false
     // 威脅記憶供換招使用；保高只屬於當下的防禦，離開後清除高度基準。
@@ -118,7 +118,13 @@ export class DefenceManeuvers {
     this.memory.update(this.snapshot, dt)
 
     if (safetyHold || legacyReversal && this.phase !== '反向轉彎') {
-      this.interrupt(); return false
+      this.interrupt()
+      // 鬆桿防失速時不換招、也不收轉彎，只把瞄準方向抬回水平：小速度轉彎會一直停在鬆桿，
+      // 少了這一步，整段防禦都沒有保高，一分鐘漏掉將近一公里。收了轉彎則等於平飛讓人打
+      if (unloading && !legacyReversal && defending && this.height.recovering && out.aimWorld.y < 0) {
+        out.aimWorld.setY(0).normalize(); this.applied = true
+      }
+      return this.applied
     }
     const ended = this.climb.update(self, enemy, alarm, threatRange, dt)
     if (ended.ended) {

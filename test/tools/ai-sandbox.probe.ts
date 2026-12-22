@@ -13,6 +13,7 @@
  *   duel    兩架 AI 單挑
  *   team    四架對四架 AI
  *   slash   從高處俯衝打一架會還手的 AI：看打完是跟著轉還是拉回高處
+ *   around  敵機在側後方直飛離開：看回頭那一下掉多少高度、有沒有翻過去往下拉
  *   twin    兩架一樣好打的靶機並排直飛，看換目標的次數
  * ```
  *
@@ -24,7 +25,7 @@ import { Vector3 } from 'three'
 import type { Aircraft } from '../../src/aircraft/Aircraft'
 import { AiController } from '../../src/ai/AiController'
 import { installRecoveryWorkerPortForTest } from '../../src/ai/recoveryWorkerClient'
-import { createBattle, stepBattle, type Battle } from '../../src/battle/setup'
+import { createBattle, stepBattle as stepRaw, type Battle } from '../../src/battle/setup'
 import { battleConfigFrom, uniform } from '../../src/battle/skirmish'
 import type { Command, Controller } from '../../src/control/Controller'
 import { clearImpacts } from '../../src/world/events'
@@ -122,6 +123,49 @@ function steerTo(self: Aircraft, turn: number, y0: number, out: Command): void {
   const p = Math.max(-0.25, Math.min(0.25, (y0 - self.state.position.y) / 300 - self.state.velocity.y / 60))
   const c = Math.cos(turn), s = Math.sin(turn)
   out.aimWorld.set((v.x * c - v.z * s) * Math.cos(p), Math.sin(p), (v.x * s + v.z * c) * Math.cos(p))
+}
+
+// ── 回頭掉高度 ───────────────────────────────────────────
+
+/** 一次回頭：機頭離目標 70° 以外起，25° 以內止 */
+interface Around { y: number; low: number; nose: number; gap: number; time: number; from: number }
+const arounds: { drop: number; nose: number; gap: number; from: number; time: number }[] = []
+const turning = new WeakMap<Combatant, Around>()
+const ticks = new WeakMap<Battle, number>()
+
+/** 推一步，順便替每一架 AI 記回頭的那一段。防禦中的不算：那是在躲，不是在接近 */
+function stepBattle(b: Battle, dt: number): void {
+  stepRaw(b, dt)
+  const n = (ticks.get(b) ?? 0) + 1
+  ticks.set(b, n)
+  if (n % 24 !== 0) return
+  for (const c of b.world.combatants) {
+    if (!(c.controller instanceof AiController)) continue
+    const target = (c.controller as Any).target as Aircraft | null
+    if (!c.alive || target === null || c.controller.intent === 'defend') { turning.delete(c); continue }
+    const p = c.aircraft.state.position, f = nose(c.aircraft, V[1])
+    const off = f.angleTo(V[0].copy(target.state.position).sub(p))
+    const e = turning.get(c)
+    if (e === undefined) {
+      if (off > 70 * DEG) turning.set(c, { y: p.y, low: p.y, nose: 0, gap: target.state.position.y - p.y, time: 0, from: Math.asin(f.y) / DEG })
+      continue
+    }
+    e.low = Math.min(e.low, p.y); e.nose = Math.min(e.nose, Math.asin(f.y) / DEG); e.time += 0.1
+    if (off < 25 * DEG) arounds.push({ drop: e.y - e.low, nose: e.nose, gap: e.gap, from: e.from, time: e.time })
+    if (off < 25 * DEG || e.time > 20) turning.delete(c)
+  }
+}
+
+/**
+ * 只看目標不在下方、而且開始時機頭沒有低過 30° 的：那些掉下去的高度沒有換到東西。
+ * 開始時就在俯衝的是打完一輪正要改出，另外記一格。
+ */
+function aroundOut(): object {
+  const level = arounds.filter((x) => x.gap > -150), r = level.filter((x) => x.from > -30), n = Math.max(1, r.length)
+  return {
+    回頭: r.length, 秒: r1(mean(r.map((x) => x.time))), 俯衝後: r1(100 * (level.length - r.length) / Math.max(1, level.length)), 掉平均: r1(mean(r.map((x) => x.drop))), 掉p90: Math.round(q(r.map((x) => x.drop), 0.9)),
+    掉200: r1(100 * r.filter((x) => x.drop > 200).length / n), 栽45: r1(100 * r.filter((x) => x.nose < -45).length / n),
+  }
 }
 
 // ── 對地 ────────────────────────────────────────────────
@@ -544,6 +588,42 @@ function slashScene(): object {
   }
 }
 
+/** 回頭：敵機在 `brg` 方位、直飛。從開始到機頭對準 25° 以內為止 */
+function aroundScene(): object {
+  const alts = set === 'tune' ? [2000, 4500] : [3200], speeds = set === 'tune' ? [120, 165] : [140, 180]
+  const brgs = set === 'tune' ? [120, 150, 178, -178, -135] : [100, 165, -170], gaps = [0, -350, 300]
+  const pitches = set === 'tune' ? [0, -8, 12] : [-4, 6]
+  const rows: { lost: number; end: number; nose: number; inv: number; t: number; v: number; gap: number; done: boolean }[] = []
+  for (const y of alts) for (const v of speeds) for (const g of brgs) for (const gap of gaps) for (const p of pitches) {
+    if (few && (rows.length + 1) % 3 !== 0) { rows.length++; continue }
+    const b = make(1, 1, y), [c, t] = b.world.combatants as [Combatant, Combatant]
+    const a = g * DEG
+    place(c, 0, y, 0, 0, v)
+    c.aircraft.state.velocity.set(0, Math.sin(p * DEG) * v, -Math.cos(p * DEG) * v)
+    c.aircraft.state.orientation.setFromAxisAngle(new Vector3(1, 0, 0), p * DEG)
+    c.aircraft.prevOrientation.copy(c.aircraft.state.orientation)
+    place(t, Math.sin(a) * 900, y + gap, -Math.cos(a) * 900, a, 140)
+    t.controller = scripted((self, _t, out) => steerTo(self, 0, y + gap, out))
+    let low = y, nd = 0, inv = 0, time = 25, done = false
+    for (let s = 0; s < 25 * 240; s++) {
+      stepBattle(b, DT); clearEvents(b)
+      t.hp = t.aircraft.spec.hp; c.hp = c.aircraft.spec.hp
+      if (!c.alive) break
+      const o = c.aircraft.state.orientation, n = nose(c.aircraft, V[1])
+      low = Math.min(low, c.aircraft.state.position.y); nd = Math.min(nd, Math.asin(n.y) / DEG)
+      if (1 - 2 * (o.x * o.x + o.z * o.z) < -0.17) inv += DT
+      if (n.angleTo(V[0].copy(t.aircraft.state.position).sub(c.aircraft.state.position)) < 25 * DEG) { time = s * DT; done = true; break }
+    }
+    rows.push({ lost: y - low, end: c.aircraft.state.position.y - y, nose: nd, inv, t: time, v: c.aircraft.state.velocity.length() / v, gap, done })
+  }
+  const all = rows.filter(Boolean), out: Any = { n: all.length, undone: all.filter((r) => !r.done).length }
+  for (const gap of gaps) {
+    const r = all.filter((x) => x.gap === gap)
+    out[`差${gap}`] = { 掉: Math.round(q(r.map((x) => x.lost), 0.5)), 掉p90: Math.round(q(r.map((x) => x.lost), 0.9)), 終: Math.round(q(r.map((x) => x.end), 0.5)), 低頭: Math.round(q(r.map((x) => x.nose), 0.5)), 倒秒: r1(mean(r.map((x) => x.inv))), 翻: r.filter((x) => x.nose < -45).length, 秒: r1(q(r.map((x) => x.t), 0.5)), 速比: r1(100 * q(r.map((x) => x.v), 0.5)) }
+  }
+  return out
+}
+
 function inTail(e: Aircraft, c: Aircraft): boolean {
   const rel = V[0].copy(e.state.position).sub(c.state.position), dist = rel.length()
   if (dist > 900 || dist < 1) return false
@@ -585,7 +665,7 @@ function twinScene(): object {
 
 const run: Record<string, () => object> = {
   ground: () => groundScene(false), truck: () => groundScene(true), circle: () => chase('circle'), moves: () => chase('moves'),
-  defend: defendScene, duel: () => fights(1), team: () => fights(4), twin: twinScene, slash: slashScene,
+  defend: defendScene, duel: () => fights(1), team: () => fights(4), twin: twinScene, slash: slashScene, around: aroundScene,
 }
 const few = process.env['FEW'] === '1'
 for (const item of (process.env['TUNE'] ?? '').split(' ').filter(Boolean)) {
@@ -597,4 +677,4 @@ for (const item of (process.env['TUNE'] ?? '').split(' ').filter(Boolean)) {
 }
 const started = Date.now()
 const out = run[scene]!()
-console.log(JSON.stringify({ scene, pair, set, seed, ...out, ms: Date.now() - started }))
+console.log(JSON.stringify({ scene, pair, set, seed, ...out, 回: aroundOut(), ms: Date.now() - started }))

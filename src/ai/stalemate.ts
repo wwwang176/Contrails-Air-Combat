@@ -18,7 +18,7 @@ const TAU = Math.PI * 2
  */
 export const STALEMATE = {
   /** 中性飛行員同向繞幾圈會滿 */
-  laps: 0.75,
+  laps: 0.5,
   /** 這個距離以內才算纏鬥，m */
   range: 1800,
   /** 速度低於最佳持續轉彎速度時，量表最多多漲幾成 */

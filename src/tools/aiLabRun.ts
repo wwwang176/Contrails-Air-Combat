@@ -77,6 +77,7 @@ export interface Tally {
   /** 防墜接手次數 */ rescues: Float32Array
   lowest: Float32Array
   /** 比目標高 200 m 以上的秒數 */ above: Float32Array
+  /** 回頭找目標時掉的高度，m。目標本來就低、或開始時已經在俯衝的不算 */ sunk: Float32Array
 }
 
 const A = new Vector3(), B = new Vector3(), C = new Vector3(), N = new Vector3(), Q = new Quaternion()
@@ -86,9 +87,10 @@ export function tally(r: Recording, plane: number): Tally {
   const n = frames(r), dt = 1 / r.hz, make = (): Float32Array => new Float32Array(n)
   const t: Tally = {
     laps: make(), lapsBest: make(), chance: make(), hits: make(), tailed: make(), shotAt: make(),
-    switches: make(), rescues: make(), lowest: make(), above: make(),
+    switches: make(), rescues: make(), lowest: make(), above: make(), sunk: make(),
   }
   const m = r.mind[plane]!
+  let floor = NaN
   let run = 0, gap = 0, y0 = 0, foe = -1, held = -1, taken = 0, lowest = Infinity
   const heading = (k: number, f: number): number => {
     positionAt(r, k, f, A); positionAt(r, k, Math.max(0, f - 1), B); A.sub(B)
@@ -133,6 +135,17 @@ export function tally(r: Recording, plane: number): Tally {
       if (firing(r, k, f) && facing < -Math.cos(8 * RAD)) shotAt = true
     }
 
+    let sunk = 0
+    if (living && target >= 0 && alive(r, target, f) && r.words[m[i]!] !== 'defend') {
+      positionAt(r, target, f, A).sub(C)
+      const under = A.y
+      const facing = N.set(0, 0, -1).applyQuaternion(rotationAt(r, plane, f, Q))
+      const off = facing.angleTo(A)
+      if (off < 25 * RAD) floor = NaN
+      else if (Number.isNaN(floor)) { if (off > 70 * RAD) floor = under > -150 && facing.y > -0.5 ? y : -Infinity }
+      else if (y < floor) { sunk = floor - y; floor = y }
+    } else floor = NaN
+
     const rescue = m.length > 0 && living && r.words[m[i + 2]!]!.startsWith('防墜')
     taken = rescue ? taken + 1 : 0
     // 離場中偏角停在上一趟的最後一次，不算
@@ -151,6 +164,7 @@ export function tally(r: Recording, plane: number): Tally {
     // 不到 0.2 秒的擦邊不算一次
     t.rescues[f] = last(t.rescues) + (taken === 3 ? 1 : 0)
     t.lowest[f] = lowest
+    t.sunk[f] = last(t.sunk) + sunk
     t.above[f] = last(t.above) + (living && r.planes.length === 2 && y - positionAt(r, 1 - plane, f, A).y > 200 ? dt : 0)
   }
   return t

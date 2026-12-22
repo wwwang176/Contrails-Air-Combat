@@ -28,7 +28,7 @@ interface SceneInfo { label: string; watch: string; /** 機種，或「我方_�
 const FIVE = ['p51d', 'bf109k4', 'ki84', 'f6f5', 'fw190'] as const
 const SCENES: Record<string, SceneInfo> = {
   circle: { label: '追一直繞圈的敵機', watch: '看藍機會不會一直跟著紅機繞同一個圈。', types: FIVE },
-  duel: { label: '一對一', watch: '看兩架會不會黏在一起轉個不停，以及被咬住的一方多久放棄防禦。', types: FIVE },
+  duel: { label: '一對一', watch: '看交會之後怎麼回頭：是側著轉過去，還是翻過來往下栽、把高度倒光。', types: FIVE },
   slash: {
     label: '高處俯衝', watch: '看打完一輪之後是拉回高處，還是留下來跟著轉。打法由兩架的性能比出來：同一架 P-51 對不同對手飛得不一樣。',
     types: ['p51d_a6m5', 'p51d_ki84', 'p51d_bf109k4', 'bf109k4_a6m5', 'f6f5_a6m5', 'a6m5_p51d'],
@@ -234,6 +234,7 @@ function numbers(t: Tally, f: number): [string, string, boolean][] {
   }
   if (state.scene === 'slash') return [['在他上方 200 m 以上', s(t.above), false], ['被咬在後面', s(t.tailed), false], chance, hits]
   if (state.scene === 'defend') return [['被咬在後面', s(t.tailed), false], ['被瞄著開火', s(t.shotAt), false]]
+  if (state.scene === 'duel') return [['回頭時掉的高度', `${n(t.sunk)} m`, false], ['被咬在後面', s(t.tailed), false], chance, hits]
   if (state.scene === 'team') return [['換目標', `${n(t.switches)} 次`, false], ['被咬在後面', s(t.tailed), false], chance, hits]
   return [['正在繞同一個圈', `${t.laps[f]!.toFixed(1)} 圈`, t.laps[f]! > 2], ['最長一次', `${t.lapsBest[f]!.toFixed(1)} 圈`, t.lapsBest[f]! > 2], chance, hits]
 }
