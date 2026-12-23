@@ -7,6 +7,7 @@ import { NEUTRAL_PILOT, type Pilot } from './pilot'
 import { Resolve } from './resolve'
 import { TARGET_WILL, TargetWill } from './targetWill'
 import { TargetPlan, type TargetSituation } from './targetPlan'
+import { DodgeWill } from './dodge'
 import { HotEdge } from './hotEdge'
 import { createGroundRunPlan, type GroundRunPlan } from './groundRun'
 import { STALEMATE, Stalemate } from './stalemate'
@@ -169,6 +170,8 @@ export class AiController implements Controller, ThreatNotice {
   private readonly leadAim = new Vector3()
   /** 危險量表：被追的時候多緊張，決定防禦守到什麼時候 */
   readonly danger = new DangerGauge()
+  /** 俯衝轟炸機被戰鬥機咬住時想不想先閃 */
+  readonly dodge = new DodgeWill()
   /** 察覺量表：每一架敵機發現了沒有 */
   readonly awareness = new Awareness()
   /** 附近哪裡危險：其他敵機的槍口、敵方防空區 */
@@ -398,6 +401,7 @@ export class AiController implements Controller, ThreatNotice {
     // 新的一場 —— 與地形的承諾同一個理由，也同一個呼叫點。
     resetSurfaceAttack(this.surface, this)
     this.escortIndex = -1
+    this.dodge.reset()
     resetConvoyIntercept(this.convoyIntercept)
     this.resetAirTactics()
     this.resetGauges()
@@ -787,6 +791,7 @@ export class AiController implements Controller, ThreatNotice {
         this.stationError = 0
       }
       this.threatSource = this.scanThreat(self, period)
+      this.feelDodge(self, hit, period)
       // 任務選敵先於一般空戰；沒有護送目標時原路回退，不改其他場次。
       const intercepting = this.interceptConvoy && !this.transit && !this.evacuating
         && this.board !== null && selectConvoyIntercept(
@@ -887,6 +892,9 @@ export class AiController implements Controller, ThreatNotice {
       }
     }
 
+    // 【俯衝轟炸機在閃】不挑空中目標，只對付咬著它的那一架
+    const dodge = this.dodge.active
+    if (dodge) this.target = this.defenceThreats.reference ?? this.threatSource ?? this.target
     // 攔截期間不接受一般集火／集合改派；撤離與巡航在上面已排除。
     const intercepting = this.convoyIntercept.phase !== 'none'
     const order = intercepting ? null : this.order
@@ -912,7 +920,7 @@ export class AiController implements Controller, ThreatNotice {
     // 【任務指定了地面優先目標就不插隊】日 M2 灘頭擱淺的 LST 是紅隊的船，
     // 這一段排在卡車分支之前 —— 不擋的話疾風整隊掛著炸彈去炸 LST，車隊沒人管。
     // 地面目標打光之後，下面「沒有目標」那一支的對艦仍然接得住
-    if (!intercepting && this.bombBay !== null && this.bombBay.capacity > 0
+    if (!dodge && !intercepting && this.bombBay !== null && this.bombBay.capacity > 0
       && this.priorityGroundUnit === null && !this.evacuating
       && !(fighterShipSelfDefence && directThreat)
       && attackShip(this.surface, this, self, decide, dt, raw, this.aim, this.burstOpen)) {
@@ -928,7 +936,7 @@ export class AiController implements Controller, ThreatNotice {
     // 逐字走原路徑。敵機已經取得直接射擊解時，`threatFactor > 0` 與僚機的
     // LEVEL_SELF_DEFENCE 使用同一定義，先讓自衛插隊，不能為任務目標白白送命。
     const priorityGround = this.evacuating || intercepting ? null : this.priorityGroundUnit
-    if (priorityGround !== null && !directThreat
+    if (priorityGround !== null && !dodge && !(directThreat && !this.dives(self))
       && strafeGround(this.surface, this, self, decide, raw, this.aim, this.burstOpen, priorityGround)) {
       // 地面航次不沿用上一個空中目標的跟蹤／空層狀態；但 `target` 與指派板仍
       // 照常維護，直接威脅出現時下一格便有空戰目標可接手。
@@ -1045,7 +1053,7 @@ export class AiController implements Controller, ThreatNotice {
     // 【誰在打我】`scanThreat` 已經用 `alarmFactor` 掃過全場（含當前目標），
     // 所以它挑出來的那一架就是警戒值最大的。`board` 為 null 時退回目標。
     // 短暫偏離準星時仍觀察原追擊者；死亡或離場的記憶在決策節拍清除。
-    const group = this.defenceManeuversEnabled && self.spec.role === 'fighter' && !self.spec.diveBomber
+    const group = this.defenceManeuversEnabled && this.nimble(self)
       && this.board !== null ? this.defenceThreats : undefined
     if (decide && this.board !== null && this.defensive.source !== null && !group?.reference
       && !this.board.candidates.some(c => c.alive && c.aircraft === this.defensive.source)) this.defensive.reset()
@@ -1102,7 +1110,7 @@ export class AiController implements Controller, ThreatNotice {
     }
     // 警戒已成立但距離威脅因子仍為零時，也要朝實際來襲者防禦。
     // 此修正只適用戰鬥機；轟炸機與俯衝轟炸機保留原本的威脅方向判斷。
-    if (this.defenceManeuversEnabled && self.spec.role === 'fighter' && !self.spec.diveBomber
+    if (this.defenceManeuversEnabled && this.nimble(self)
       && (danger > 0 || group?.tail)) {
       this.sit.threatLos.copy(attacker.state.position).sub(self.state.position).normalize()
     }
@@ -1183,6 +1191,8 @@ export class AiController implements Controller, ThreatNotice {
       if (order !== null && order.kind !== 'focus') {
         this.intent = !this.transit && this.rules.defendLatch ? 'defend' : 'rally'
       }
+      // 它不跟戰鬥機纏鬥：在閃就只閃
+      if (dodge) this.intent = 'defend'
 
     }
 
@@ -1338,7 +1348,7 @@ export class AiController implements Controller, ThreatNotice {
       || this.intent === 'approach' || this.intent === 'merge'
     const defensiveChanged = this.defensive.update(
       self, attacker, attackerVisible ? alarmInstant : 0, dt, raw,
-      this.defenceManeuversEnabled && self.spec.role === 'fighter' && !self.spec.diveBomber
+      this.defenceManeuversEnabled && this.nimble(self)
         && !this.transit && attackerVisible && defendingOrFighting && !crossing
         && (!this.evacuating || this.intent === 'defend'),
       Math.max(this.seaHeight, this.output.sense.floor),
@@ -1446,10 +1456,11 @@ export class AiController implements Controller, ThreatNotice {
    * 10 Hz 掃描；多威脅紀錄只在敵機加入或離開追擊時增減。
    */
   private scanThreat(self: Aircraft, dt: number): Aircraft | null {
-    const group = this.defenceManeuversEnabled && self.spec.role === 'fighter' && !self.spec.diveBomber
+    const group = this.defenceManeuversEnabled && (this.nimble(self) || this.dives(self))
       ? this.defenceThreats : undefined
     group?.beginScan(dt)
-    const wary = group !== undefined && this.gauged(self) && GAUGES.aware > 0
+    // 【俯衝轟炸機沒有後方死角】後座的機槍手就面向那邊
+    const wary = group !== undefined && !self.spec.diveBomber && this.gauged(self) && GAUGES.aware > 0
     if (wary) {
       this.scanSelf = self
       this.matesNear = this.board!.candidates.some((c) => c.alive && c.index !== this.selfIndex
@@ -1466,8 +1477,36 @@ export class AiController implements Controller, ThreatNotice {
 
   /** 量表只服務接上指派板的戰鬥機；轟炸機、俯衝轟炸機與被護送的照固定規則 */
   private gauged(self: Aircraft): boolean {
-    return this.gaugesEnabled && this.board !== null && !this.transit && !this.evacuating
-      && self.spec.role === 'fighter' && !self.spec.diveBomber
+    return this.gaugesEnabled && this.board !== null && !this.transit && !this.evacuating && this.nimble(self)
+  }
+
+  /** 會照戰鬥機那一套閃避的：戰鬥機，以及正在閃的俯衝轟炸機 */
+  private nimble(self: Aircraft): boolean {
+    return self.spec.role === 'fighter' && !self.spec.diveBomber || this.dodge.active
+  }
+
+  /** 掛著彈、場上有地面目標的俯衝轟炸機 */
+  private dives(self: Aircraft): boolean {
+    return self.spec.diveBomber === true && this.groundTargets.length > 0 && (this.bombBay?.capacity ?? 0) > 0
+  }
+
+  /**
+   * 10 Hz，`scanThreat` 之後：俯衝轟炸機要不要先閃。
+   *
+   * 【翻轉、俯衝與拉起不閃】那一段停在半路會撞地，而且俯衝本身就會甩開後面的人
+   */
+  private feelDodge(self: Aircraft, hit: boolean, dt: number): void {
+    if (!this.dives(self)) return
+    const b = this.diveBomb, was = this.dodge.active
+    if (GAUGES.dodge === 0 || !this.gaugesEnabled || this.board === null || this.transit || this.evacuating
+      || b.phase !== 'level' && b.phase !== 'egress') { this.dodge.reset(); return }
+    const g = this.defenceThreats, r = g.reference, p = self.state.position, v = self.state.velocity
+    const alarm = Math.max(g.alarm, this.threatSource !== null ? alarmFactor(this.threatSource, self) : 0)
+    const loaded = this.bombBay!.load > 0
+    const away = b.phase === 'level' ? Math.hypot(b.aim.x - p.x, b.aim.z - p.z) / Math.max(1, v.length()) : 1e6
+    this.dodge.update(alarm, g.tail && r !== null ? r.state.position.distanceTo(p) : Infinity, hit, loaded ? away : Infinity, dt, this.pilot)
+    // 【閃完從脫離段接回去】高度與方向都變了，由它判斷要先爬回去還是直接進場
+    if (was && !this.dodge.active) { b.phase = 'egress'; b.holdAlt = 0; this.resetAirTactics(); this.intent = 'approach' }
   }
 
   /** `scanThreat` 對每一架敵機問一次：我知道他在嗎 */
@@ -1506,7 +1545,7 @@ export class AiController implements Controller, ThreatNotice {
     }
     this.dangerField.clear()
     if (me === undefined) return
-    const p = self.state.position, all = this.pilot.vigilance === Infinity
+    const p = self.state.position, all = this.pilot.vigilance === Infinity || self.spec.diveBomber === true
     let any = false
     for (let i = 0; i < n; i++) {
       const c = board.candidates[i]!
