@@ -1,5 +1,9 @@
 import type { Pilot } from './pilot'
 
+export interface DodgeTuning {
+  rise: number; tail: number; tailRange: number; clear: number; patience: number; rest: number; commit: number
+}
+
 /** 俯衝轟炸機「先閃再說」的旋鈕 */
 export const DODGE = {
   /** 他穩穩瞄著我時，想閃的意願多久漲滿，s；咬在後面還沒瞄準的照距離漲得慢 */
@@ -15,7 +19,16 @@ export const DODGE = {
 }
 
 /**
+ * 打任務地面目標的戰鬥機放下目標去自衛的旋鈕，意義同 `DODGE`。
+ *
+ * 【退得比俯衝轟炸機慢】敵機掃過一次，幾秒後常常又回來；太快回頭打地面的話，會在兩邊之間來回。
+ * 【只是跟在後面不算】`tail` 為 0：沒瞄著我就先把這一趟打完
+ */
+export const GUARD: DodgeTuning = { rise: 0.5, tail: 0, tailRange: 900, clear: 4, patience: 12, rest: 0.6, commit: 5 }
+
+/**
  * 俯衝轟炸機平飛進場與脫離時的閃避意願，0..1：滿了就暫停轟炸去閃，退完再回來投彈。
+ * 打地面的戰鬥機用同一套決定何時自衛。
  *
  * 【為什麼要有 `patience`】它跑不贏也甩不掉戰鬥機；一直閃下去彈永遠投不出去，
  * 飛到目標的那幾架也沒有意義
@@ -25,6 +38,8 @@ export class DodgeWill {
   level = 0
   /** 最近閃了多久，s */
   spent = 0
+
+  constructor(private readonly tuning: DodgeTuning = DODGE) {}
 
   reset(): void { this.active = false; this.level = 0; this.spent = 0 }
 
@@ -37,18 +52,18 @@ export class DodgeWill {
    * @param toTarget 還要幾秒飛到目標上空；沒有要投彈 = Infinity
    */
   update(alarm: number, tailRange: number, hit: boolean, toTarget: number, dt: number, pilot: Pilot): boolean {
-    const loaded = toTarget < Infinity
-    const near = Math.max(0, 1 - tailRange / DODGE.tailRange)
-    const push = Math.max(alarm / DODGE.rise, near * DODGE.tail / DODGE.rise)
+    const w = this.tuning, loaded = toTarget < Infinity
+    const near = Math.max(0, 1 - tailRange / w.tailRange)
+    const push = Math.max(alarm / w.rise, near * w.tail / w.rise)
     if (hit) this.level = 1
-    else this.level = Math.max(0, Math.min(1, this.level + (push > 0 ? push : -1 / DODGE.clear) * dt))
-    const most = DODGE.patience / pilot.nerve
+    else this.level = Math.max(0, Math.min(1, this.level + (push > 0 ? push : -1 / w.clear) * dt))
+    const most = w.patience / pilot.nerve
     if (this.active) {
       this.spent += dt
       if (this.level <= 0 || loaded && this.spent >= most) this.active = false
     } else {
-      this.spent = Math.max(0, this.spent - DODGE.rest * dt)
-      this.active = this.level >= 1 && toTarget > DODGE.commit && (!loaded || this.spent < most / 2)
+      this.spent = Math.max(0, this.spent - w.rest * dt)
+      this.active = this.level >= 1 && toTarget > w.commit && (!loaded || this.spent < most / 2)
     }
     if (!this.active && this.spent >= most) this.level = 0
     return this.active

@@ -7,7 +7,7 @@ import { NEUTRAL_PILOT, type Pilot } from './pilot'
 import { Resolve } from './resolve'
 import { TARGET_WILL, TargetWill } from './targetWill'
 import { TargetPlan, type TargetSituation } from './targetPlan'
-import { DodgeWill } from './dodge'
+import { DodgeWill, GUARD } from './dodge'
 import { HotEdge } from './hotEdge'
 import { createGroundRunPlan, type GroundRunPlan } from './groundRun'
 import { STALEMATE, Stalemate } from './stalemate'
@@ -172,6 +172,8 @@ export class AiController implements Controller, ThreatNotice {
   readonly danger = new DangerGauge()
   /** 俯衝轟炸機被戰鬥機咬住時想不想先閃 */
   readonly dodge = new DodgeWill()
+  /** 打地面目標的戰鬥機想放下目標去自衛的意願。滿了就插隊，退完才回去打目標 */
+  readonly guard = new DodgeWill(GUARD)
   /** 察覺量表：每一架敵機發現了沒有 */
   readonly awareness = new Awareness()
   /** 附近哪裡危險：其他敵機的槍口、敵方防空區 */
@@ -402,6 +404,7 @@ export class AiController implements Controller, ThreatNotice {
     resetSurfaceAttack(this.surface, this)
     this.escortIndex = -1
     this.dodge.reset()
+    this.guard.reset()
     resetConvoyIntercept(this.convoyIntercept)
     this.resetAirTactics()
     this.resetGauges()
@@ -792,6 +795,7 @@ export class AiController implements Controller, ThreatNotice {
       }
       this.threatSource = this.scanThreat(self, period)
       this.feelDodge(self, hit, period)
+      this.feelGuard(self, hit, period, fighterShipSelfDefence)
       // 任務選敵先於一般空戰；沒有護送目標時原路回退，不改其他場次。
       const intercepting = this.interceptConvoy && !this.transit && !this.evacuating
         && this.board !== null && selectConvoyIntercept(
@@ -870,8 +874,8 @@ export class AiController implements Controller, ThreatNotice {
 
       // 地面任務與掛炸彈戰鬥機攻艦都允許直接威脅插隊；空戰應接手來襲者，而非原本自由選的目標。
       if (!intercepting && (this.priorityGroundUnit !== null || fighterShipSelfDefence) && !this.evacuating) {
-        const threat = this.threatSource
-        const threatIndex = threat !== null && threatFactor(threat, self) > 0
+        const threat = this.guard.active ? this.threatSource ?? this.defenceThreats.reference : null
+        const threatIndex = threat !== null
           ? this.board?.candidates.findIndex((candidate) => candidate.aircraft === threat) ?? -1
           : -1
         const preferred = threatIndex >= 0 ? this.board?.candidates[threatIndex] : undefined
@@ -898,8 +902,9 @@ export class AiController implements Controller, ThreatNotice {
     // 攔截期間不接受一般集火／集合改派；撤離與巡航在上面已排除。
     const intercepting = this.convoyIntercept.phase !== 'none'
     const order = intercepting ? null : this.order
-    const directThreat = this.threatSource !== null
-      && threatFactor(this.threatSource, self) > 0
+    // 攻艦每一步都照當下的威脅；打任務地面目標的照累積的意願
+    const directThreat = this.priorityGroundUnit !== null ? this.guard.active
+      : this.threatSource !== null && threatFactor(this.threatSource, self) > 0
 
     // ── 轟炸機的對艦排在空中接戰與站位之前 ────────────────────
     //
@@ -1507,6 +1512,29 @@ export class AiController implements Controller, ThreatNotice {
     this.dodge.update(alarm, g.tail && r !== null ? r.state.position.distanceTo(p) : Infinity, hit, loaded ? away : Infinity, dt, this.pilot)
     // 【閃完從脫離段接回去】高度與方向都變了，由它判斷要先爬回去還是直接進場
     if (was && !this.dodge.active) { b.phase = 'egress'; b.holdAlt = 0; this.resetAirTactics(); this.intent = 'approach' }
+  }
+
+  /**
+   * 10 Hz，`scanThreat` 之後：打任務地面目標（或掛彈攻艦）的戰鬥機要不要先放下目標自衛。
+   *
+   * 【為什麼要累積】照「這一刻有沒有被瞄著」切換的話，敵機每掃過一次就丟下目標、一移開又回頭，
+   * 幾秒之內來回好幾次，兩邊都做不成
+   */
+  private feelGuard(self: Aircraft, hit: boolean, dt: number, antiShip: boolean): void {
+    const g = this.guard
+    if (this.transit || this.evacuating || this.priorityGroundUnit === null && !antiShip) { g.reset(); return }
+    const source = this.threatSource, direct = source !== null && threatFactor(source, self) > 0
+    // 【攻艦照這一刻的威脅】威脅一解除就回頭炸船，不等意願退完
+    if (GAUGES.guard === 0 || this.priorityGroundUnit === null || !this.gauged(self)) { g.active = direct; return }
+    const group = this.defenceThreats, r = group.reference, p = self.state.position, sf = this.surface
+    const alarm = Math.max(group.alarm, source !== null ? alarmFactor(source, self) : 0)
+    const t = sf.groundStrafe.phase === 'approach' && sf.groundAim >= 0 ? this.groundTargets[sf.groundAim] : undefined
+    const away = t !== undefined && t.alive ? t.position.distanceTo(p) / Math.max(1, self.state.velocity.length()) : 1e6
+    // 【已經有直接射擊解的立刻插隊】進去要快，退出來才慢
+    if (direct) g.level = 1
+    // 【有敵機威脅時才算被打中】灘頭的高砲一直在打；那個躲不掉，丟下目標去找敵機也沒有意義
+    g.update(alarm, group.tail && r !== null ? r.state.position.distanceTo(p) : Infinity, hit && (source !== null || r !== null),
+      (this.bombBay?.load ?? 0) > 0 ? away : Infinity, dt, this.pilot)
   }
 
   /** `scanThreat` 對每一架敵機問一次：我知道他在嗎 */
