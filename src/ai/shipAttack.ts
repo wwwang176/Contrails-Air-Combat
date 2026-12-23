@@ -9,6 +9,7 @@ import { DEFAULT_STEER } from './steerConfig'
 import { holdTurnLevel, TRACK_TURN_CONE } from './steer'
 import { manoeuvreSpeed } from './doctrine'
 import type { DangerField } from './dangerField'
+import { ROUTE_COST, type RouteCost } from './routeCost'
 import { DEFAULT_FIRE, type FireAim } from './fire'
 import { losBlocked, type LandField } from '../world/occlusion'
 import { GROUND_RUN, holdForHeight, pullOutDue, type GroundRunPlan } from './groundRun'
@@ -187,7 +188,8 @@ const P0 = /* @__PURE__ */ new Vector3()
  * 挑一個對艦目標：敵隊、還浮著、在接戰半徑內。
  *
  * 先看任務指定的那一艘（`priorityShip`），再看指定的艦級，同順位保留有效的既有目標，
- * 尚未鎖定才挑最近的。那一艘沉了或不在接戰半徑內就不在候選裡，自然落回艦級。
+ * 尚未鎖定才挑代價最低的（`route`；沒給就挑最近的）。那一艘沉了或不在接戰半徑內就不在
+ * 候選裡，自然落回艦級。
  * 選中之後取最近砲位；砲位打光改瞄船體。血量只決定耐打程度，不參與選船。
  *
  * @param priorityShip `ships` 的序號；−1 = 沒有指定
@@ -199,6 +201,7 @@ export function pickShipTarget(
   selfVel: Vector3 | null = null,
   priorityClass: ShipClassId | null = null,
   priorityShip = -1,
+  route: RouteCost | null = null,
 ): boolean {
   const heldShip = out.ship
   const heldPoint = out.point
@@ -207,7 +210,7 @@ export function pickShipTarget(
   out.point = -1
   const rangeSq = SHIP_ATTACK_RANGE * SHIP_ATTACK_RANGE
   let bestPriority = -1
-  let bestSq = Infinity
+  let bestCost = Infinity
   for (let i = 0; i < ships.length; i++) {
     const s = ships[i]!
     if (!s.alive || s.team === selfTeam) continue
@@ -231,12 +234,13 @@ export function pickShipTarget(
 
     if (nearSq > rangeSq) continue
     // 同順位不因距離交錯而換船；原目標失效時自然不會進入候選。
-    if (priority === bestPriority) {
-      if (out.ship === heldShip) continue
-      if (i !== heldShip && nearSq >= bestSq) continue
-    }
+    if (priority === bestPriority && out.ship === heldShip) continue
+    // 【代價只在同順位之間比】任務指定的船再危險也排在前面
+    const cost = i === heldShip ? 0 : route !== null
+      ? route.seconds(s.position, priority > bestPriority ? Infinity : bestCost) : nearSq
+    if (priority === bestPriority && i !== heldShip && cost >= bestCost) continue
     bestPriority = priority
-    bestSq = nearSq
+    bestCost = cost
     out.ship = i
     out.gun = gun
     out.point = point
@@ -283,23 +287,24 @@ function pickHullPoint(ship: Ship, pos: Vector3, vel: Vector3 | null, held: numb
 }
 
 /**
- * 轟炸機挑地面目標。**與 `pickShipTarget` 同一條規則**：價值優先、同價值
- * 比距離，跳過死的與同隊的。地面目標沒有砲位，距離量到它的位置。
+ * 挑地面目標。**與 `pickShipTarget` 同一條規則**：價值優先、同價值比代價（`route`；沒給就
+ * 比距離），跳過死的與同隊的。地面目標沒有砲位，距離量到它的位置。
  *
  * 【與船分開一支】船那一支要掃砲位、要給戰鬥機掃射用，地面目標沒有那些。
  * 硬併成一支會讓兩邊都多一個「這是船還是建築」的分支。
  *
+ * @param held 手上那一個的索引；用代價挑時讓它少算 `ROUTE_COST.keep` 秒，−1 = 沒有
  * @returns 目標在 `targets` 裡的索引，沒有就 −1
  *
  * 熱路徑（決策拍，10 Hz）：不配置。
  */
 export function pickGroundTarget(
   selfPos: Vector3, selfTeam: Team, targets: readonly GroundTarget[], range: number,
-  onlyUnit: GroundUnitId | null = null,
+  onlyUnit: GroundUnitId | null = null, route: RouteCost | null = null, held = -1,
 ): number {
   let best = -1
   let bestValue = -1
-  let bestSq = Infinity
+  let bestCost = Infinity
   const rangeSq = range * range
   for (let i = 0; i < targets.length; i++) {
     const t = targets[i]!
@@ -308,10 +313,13 @@ export function pickGroundTarget(
     if (t.value < bestValue) continue
     const d = selfPos.distanceToSquared(t.position)
     if (d > rangeSq) continue
-    if (t.value === bestValue && d >= bestSq) continue
+    const keep = i === held ? ROUTE_COST.keep : 0
+    const cost = route === null ? d
+      : route.seconds(t.position, (t.value > bestValue ? Infinity : bestCost) + keep) - keep
+    if (t.value === bestValue && cost >= bestCost) continue
     best = i
     bestValue = t.value
-    bestSq = d
+    bestCost = cost
   }
   return best
 }

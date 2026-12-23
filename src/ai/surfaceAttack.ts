@@ -12,6 +12,7 @@ import type { TargetBoard } from './target'
 import type { TerrainSource } from './terrainSense'
 import type { FireAim } from './fire'
 import type { GroundRunPlan } from './groundRun'
+import type { RouteCost } from './routeCost'
 import {
   createGroundStrafeState, groundAttackCommand, pickGroundTarget, pickShipTarget,
   resetGroundStrafe, shipAttackCommand, SHIP_ATTACK_RANGE,
@@ -65,6 +66,8 @@ export interface SurfaceAttackState {
   groundStrafeActive: boolean
   /** 飛越目標後的離場狀態；不得因一般重選目標而重建。 */
   readonly groundStrafe: ReturnType<typeof createGroundStrafeState>
+  /** 挑目標時怎麼算代價；null = 挑最近的。控制器每個決策拍填 */
+  route: RouteCost | null
   /**
    * 掛彈戰鬥機的落彈點最後一次瞄的是哪一種目標：`'ground'` = `groundAim`、
    * `'ship'` = `shipAim`。攻擊流程沒跑的拍由 `judgeLockedBomb` 照它判斷放不放
@@ -79,6 +82,7 @@ export function createSurfaceAttackState(): SurfaceAttackState {
     groundAttackActive: false,
     groundStrafeActive: false,
     groundStrafe: createGroundStrafeState(),
+    route: null,
   }
 }
 
@@ -220,7 +224,7 @@ export function strafeGround(
     && self.state.position.distanceTo(held.position) <= SHIP_ATTACK_RANGE
   if (!keep && (decide || (held !== undefined && !held.alive))) {
     s.groundAim = pickGroundTarget(
-      self.state.position, me.team, ctx.groundTargets, SHIP_ATTACK_RANGE, onlyUnit,
+      self.state.position, me.team, ctx.groundTargets, SHIP_ATTACK_RANGE, onlyUnit, s.route, s.groundAim,
     )
   }
   const t = s.groundAim >= 0 ? ctx.groundTargets[s.groundAim] : undefined
@@ -384,7 +388,7 @@ export function attackShip(
   if (decide || (heldShip !== undefined && !heldShip.alive)) {
     pickShipTarget(
       self.state.position, me.team, ctx.ships, ctx.shipAim, self.state.velocity, ctx.priorityShipClass,
-      ctx.priorityShip,
+      ctx.priorityShip, s.route,
     )
   }
   const bay = ctx.bombBay

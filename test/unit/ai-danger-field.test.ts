@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { AWARENESS, Awareness, blindSpot } from '../../src/ai/awareness'
-import { CONES, DangerField, pickSeconds } from '../../src/ai/dangerField'
+import { CONES, DangerField, gunPower, pickSeconds } from '../../src/ai/dangerField'
 import { LEAVE_OPTIONS, LeavePlan } from '../../src/ai/leavePlan'
 import { createPilot, NEUTRAL_PILOT } from '../../src/ai/pilot'
 import { createTargetBoard, createTargetState, DEFAULT_TARGET, selectTarget, type TargetCandidate } from '../../src/ai/target'
@@ -13,7 +13,7 @@ import { A6M5 } from '../../src/specs/a6m5'
 import { applyFeel, GAME_FEEL } from '../../src/specs/feel'
 import { P51D } from '../../src/specs/p51d'
 import type { AircraftSpec } from '../../src/specs/types'
-import { createGroundBattery, GROUND_LIGHT_FLAK_SPEC, SHIP_GUN_SPECS, type GunPlatform } from '../../src/world/shipGuns'
+import { createGroundBattery, GROUND_FLAK_SPEC, GROUND_LIGHT_FLAK_SPEC, SHIP_GUN_SPECS, type GunPlatform } from '../../src/world/shipGuns'
 
 /**
  * # 混戰：避開旁邊其他敵機、挑目標
@@ -111,9 +111,24 @@ describe('防空區', () => {
     expect(at(heavy)).toBe(0)
   })
 
+  it('重砲照實際威力分高下，不看口徑：射控準、射得快、一朵雲重的比較危險', () => {
+    const G = GROUND_FLAK_SPEC, base = gunPower(G)
+    expect(gunPower({ ...G, fuseError: 0.02 })).toBeGreaterThan(base * 1.3)
+    expect(gunPower({ ...G, roundsPerMinute: 30 })).toBeCloseTo(base * 2, 6)
+    expect(gunPower({ ...G, burstDamage: 240 })).toBeCloseTo(base * 2, 6)
+    expect(gunPower({ ...G, caliber: 20 })).toBe(base)
+    const at = (spec: typeof G): number => {
+      return flak({ ...battery(0, 0), guns: createGroundBattery(spec, 'flak') }).flak(0, 800, 0)
+    }
+    expect(at({ ...G, fuseError: 0.02 })).toBeGreaterThan(at(G) * 1.3)
+  })
+
   it('小砲再多也不會把 5 吋砲擠掉', () => {
     const light = Array.from({ length: 40 }, () => battery(3000, 0, false)), at = (c: DangerField): number => c.flak(0, 800, 0)
     expect(at(flak(...light, battery(0, 0)))).toBeGreaterThan(at(flak(...light)) + 0.3)
+    expect(at(flak(battery(0, 0), ...light))).toBeGreaterThan(at(flak(...light)) + 0.3)
+    const full = Array.from({ length: 24 }, () => battery(0, 0))
+    expect(at(flak(...full, ...light))).toBe(at(flak(...full)))
   })
 
   it('船轉向，舷側砲的射界跟著轉', () => {

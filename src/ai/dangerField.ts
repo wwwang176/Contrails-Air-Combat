@@ -3,7 +3,7 @@ import type { Aircraft } from '../aircraft/Aircraft'
 import { bestSustainedTurnSpeedCached, specificExcessPower } from '../analysis/envelope'
 import { G0 } from '../core/math'
 import { SHIP_AA_ARC_DEFAULTS } from '../world/shipAA'
-import type { GunPlatform } from '../world/shipGuns'
+import { FLAK_WOBBLE_AMPLITUDE, SHIP_WOBBLE_AMPLITUDE, type GunPlatform, type ShipGunSpec } from '../world/shipGuns'
 
 /** 危險錐體的旋鈕；展示與量測可以就地改，正式流程不改 */
 export const CONES = {
@@ -16,16 +16,32 @@ export const CONES = {
 }
 /** 防空區的旋鈕：每一座砲的整個射界，越靠近越危險 */
 export const FLAK_ZONES = {
-  /** 5 吋以上的重砲、其他防空砲各多危險，0..1。小砲打不太到快速通過的飛機 */
-  heavy: 0.5, light: 0.05,
-  /** 口徑到這裡算重砲，mm */
-  heavyCaliber: 127,
+  /** 一座砲對飛機每秒的期望傷害（`gunPower`）到這個數，危險程度算 1；5 吋砲約 0.5 */
+  power: 37,
+  /** 再弱的砲至少多危險。小砲打不太到橫越的飛機，但迎著它飛還是會中彈 */
+  least: 0.05,
+  /** 直射彈要離飛機中心多近才算打中，m */
+  body: 5,
   /** 進到射程外這麼遠就開始記，m：推算十幾秒會飛這麼遠 */
   margin: 2500,
 }
 /** 最多記幾座砲；每一座存位置、射程、危險程度、射界的軸與半角餘弦 */
 const GUNS = 24, GUN_SIZE = 9
 const MUZZLE = new Vector3(), AXIS = new Vector3()
+
+/**
+ * 一座砲在射程一半的地方，對直直飛過的飛機每秒的期望傷害：單發傷害 × 射速 × 炸得到的比例。
+ *
+ * 【為什麼不看口徑】同樣是重砲，射控、射速與一朵雲的大小差很多：有雷達射控的 90 mm 比
+ * 5 吋艦砲還會打死人
+ */
+export function gunPower(s: ShipGunSpec): number {
+  const burst = s.maxFuse > 0, middle = s.muzzleVelocity * (burst ? s.maxFuse : s.life) / 2
+  const wide = burst ? s.burstRadius : FLAK_ZONES.body
+  // 引信的前後誤差與瞄準搖晃的平均值，合起來是平均偏多遠
+  const miss = Math.hypot(middle * s.fuseError / 2, middle * (burst ? FLAK_WOBBLE_AMPLITUDE : SHIP_WOBBLE_AMPLITUDE) * 0.6)
+  return (burst ? s.burstDamage : s.damage) * s.roundsPerMinute / 60 * wide * wide / (wide * wide + miss * miss)
+}
 
 /** 最多記最近的幾架；照他們此刻的轉彎往前推幾秒，之後停在那裡 */
 const COUNT = 5, AHEAD = 3
@@ -59,21 +75,21 @@ export class DangerField {
   addGuns(platform: Pick<GunPlatform, 'guns' | 'position' | 'orientation'>, p: Vector3): void {
     for (const gun of platform.guns) {
       if (!gun.alive) continue
-      const s = gun.spec, heavy = s.caliber >= FLAK_ZONES.heavyCaliber, reach = s.muzzleVelocity * (s.maxFuse > 0 ? s.maxFuse : s.life)
+      const s = gun.spec, reach = s.muzzleVelocity * (s.maxFuse > 0 ? s.maxFuse : s.life)
       MUZZLE.copy(gun.zone.position).applyQuaternion(platform.orientation).add(platform.position)
       if (MUZZLE.distanceTo(p) > reach + FLAK_ZONES.margin) continue
-      const g = this.guns
+      const g = this.guns, power = Math.max(FLAK_ZONES.least, gunPower(s) / FLAK_ZONES.power)
       let slot = this.gunCount
       if (slot < GUNS) this.gunCount++
       else {
-        // 【記滿了，重砲換掉小砲】一支艦隊的小砲就佔得滿，5 吋砲會記不到
-        if (!heavy) continue
-        for (slot = 0; slot < GUNS && g[slot * GUN_SIZE + 4]! >= FLAK_ZONES.heavy; slot++);
-        if (slot === GUNS) continue
+        // 【記滿了，強的換掉最弱的】一支艦隊的小砲就佔得滿，5 吋砲會記不到
+        slot = 0
+        for (let i = 1; i < GUNS; i++) if (g[i * GUN_SIZE + 4]! < g[slot * GUN_SIZE + 4]!) slot = i
+        if (g[slot * GUN_SIZE + 4]! >= power) continue
       }
       const o = slot * GUN_SIZE
       g[o] = MUZZLE.x; g[o + 1] = MUZZLE.y; g[o + 2] = MUZZLE.z; g[o + 3] = reach
-      g[o + 4] = heavy ? FLAK_ZONES.heavy : FLAK_ZONES.light
+      g[o + 4] = power
       AXIS.copy(gun.axis).applyQuaternion(platform.orientation)
       g[o + 5] = AXIS.x; g[o + 6] = AXIS.y; g[o + 7] = AXIS.z
       g[o + 8] = Math.cos((s.halfAngleDeg ?? SHIP_AA_ARC_DEFAULTS[gun.zone.tier].halfAngleDeg) * Math.PI / 180)

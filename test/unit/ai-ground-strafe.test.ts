@@ -63,7 +63,7 @@ describe('一趟認定一台', () => {
     const step = () => ai.update(self, 0.1, out)
     step()
     expect(ai.groundTarget).toBe(targets[0])
-    targets[1]!.position.set(0, 0, -1500)
+    targets[1]!.position.set(0, 0, -1000)
     return { self, ai, targets, step }
   }
 

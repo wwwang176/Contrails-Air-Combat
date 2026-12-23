@@ -5,6 +5,7 @@ import { DangerGauge, sweepRate } from './dangerGauge'
 import { GAUGES } from './gauges'
 import { NEUTRAL_PILOT, type Pilot } from './pilot'
 import { Resolve } from './resolve'
+import { RouteCost } from './routeCost'
 import { TARGET_WILL, TargetWill } from './targetWill'
 import { TargetPlan, type TargetSituation } from './targetPlan'
 import { DodgeWill, GUARD } from './dodge'
@@ -178,6 +179,8 @@ export class AiController implements Controller, ThreatNotice {
   readonly awareness = new Awareness()
   /** 附近哪裡危險：其他敵機的槍口、敵方防空區 */
   readonly dangerField = new DangerField()
+  /** 挑地面與海上目標時，去打每一個要多少代價 */
+  private readonly routeCost = new RouteCost(this.dangerField)
   /** 每一架候選：能不能挑、打他要多花幾秒、換算成評分的比例 */
   private known = new Uint8Array(0)
   private extra = new Float64Array(0)
@@ -794,6 +797,8 @@ export class AiController implements Controller, ThreatNotice {
         this.stationError = 0
       }
       this.threatSource = this.scanThreat(self, period)
+      // 危險圖這一拍重建過才拿來挑地面與海上目標（`sizeUp`）
+      this.surface.route = null
       this.feelDodge(self, hit, period)
       this.feelGuard(self, hit, period, fighterShipSelfDefence)
       // 任務選敵先於一般空戰；沒有護送目標時原路回退，不改其他場次。
@@ -884,7 +889,7 @@ export class AiController implements Controller, ThreatNotice {
         const canInterrupt = this.priorityGroundUnit !== null
           || (threatIndex >= 0 && me !== undefined && pickShipTarget(
             self.state.position, me.team, this.ships, this.shipAim, self.state.velocity, this.priorityShipClass,
-            this.priorityShip,
+            this.priorityShip, this.surface.route,
           ))
         if (preferred !== undefined && preferred.alive && canInterrupt) {
           this.target = preferred.aircraft
@@ -1591,6 +1596,7 @@ export class AiController implements Controller, ThreatNotice {
       for (const t of this.groundTargets) if (t.guns.length > 0 && t.alive && t.team !== me.team) this.dangerField.addGuns(t, p)
     }
     this.surface.groundStrafe.danger = GAUGES.flak > 0 ? this.dangerField : null
+    this.surface.route = GAUGES.route > 0 ? this.routeCost.from(self, this.pilot) : null
     // 【一架都不知道時照舊全部能挑】不然會停在原地沒有目標
     if (!any) this.known.fill(1)
     if (GAUGES.pick === 0 || GAUGES.shot > 0) return
