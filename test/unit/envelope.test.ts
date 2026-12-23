@@ -3,8 +3,10 @@ import {
   maxLoadFactorAero, stallSpeed, dragAt, thrustAt, specificExcessPower,
   maxLevelSpeed, maxClimbRate, serviceCeiling, instantaneousTurnRate,
   sustainedTurnRate, bestSustainedTurnRate, bestSustainedTurnRateCached,
-  cornerSpeed, maxRollRate,
+  cornerSpeed, maxRollRate, rollSeconds,
 } from '../../src/analysis/envelope'
+import { Vector3 } from 'three'
+import { Aircraft } from '../../src/aircraft/Aircraft'
 import { DEFAULT_RULES } from '../../src/ai/rules'
 import { P51D } from '../../src/specs/p51d'
 import { BF109K4 } from '../../src/specs/bf109k4'
@@ -200,6 +202,25 @@ describe('轉彎性能', () => {
     const rate = sustainedTurnRate(BF109K4, 0, 300 * KMH) * RAD2DEG
     expect(rate).toBeGreaterThan(5)
     expect(rate).toBeLessThan(35)
+  })
+})
+
+describe('rollSeconds', () => {
+  /** 滿舵從不滾滾到 180 度實際要幾秒 */
+  const real = (spec: typeof P51D, altitude: number, tas: number): number => {
+    const a = new Aircraft(spec, altitude, tas), stick = { stickRoll: 0, stickPitch: 0, stickYaw: 0 }, aim = new Vector3(0, 0, -1)
+    a.state.position.set(0, altitude, 0)
+    for (let i = 0; i < 60; i++) a.update(aim, 1, 1 / 240, 0, false, false, false, stick)
+    stick.stickRoll = 1
+    let angle = 0, i = 0
+    for (; angle < Math.PI && i < 2400; i++) { a.update(aim, 1, 1 / 240, 0, false, false, false, stick); angle -= a.state.angularVelocity.z / 240 }
+    return i / 240
+  }
+  it('跟實際滿舵滾 180 度差不到一成五：不同機種、高度、速度', () => {
+    for (const [spec, altitude, tas] of [[P51D, 1000, 110], [P51D, 6000, 170], [BF109K4, 3000, 150], [A6M5, 3000, 110]] as const) {
+      expect(rollSeconds(spec, altitude, tas, Math.PI) / real(spec, altitude, tas)).toBeGreaterThan(0.85)
+      expect(rollSeconds(spec, altitude, tas, Math.PI) / real(spec, altitude, tas)).toBeLessThan(1.15)
+    }
   })
 })
 

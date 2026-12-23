@@ -529,6 +529,7 @@ export class FlightDirector {
   private readonly aimNow = new Vector3()
   private readonly liftRef = new Vector3()
   private readonly levelBank: BankAttitude = createBankAttitude()
+  private readonly liftBank: BankAttitude = createBankAttitude()
   /** 上一步是搖桿模式（`updateManual`）。換模式的那一步清外環（`resetOuter`） */
   private manualPrev = false
   /** 搖桿回中之後守住的坡度角，rad。NaN = 還在壓桿或滾轉還沒收掉 */
@@ -641,6 +642,7 @@ export class FlightDirector {
     upright = false,
     trackTurn = false,
     pull = false,
+    lift: Vector3 | null = null,
   ): void {
     if (this.manualPrev) {
       this.resetOuter()
@@ -787,7 +789,15 @@ export class FlightDirector {
       g.wingsLevelGain * level.angle + this.levelIntegral,
       -g.maxRollRateCommand, g.maxRollRateCommand,
     )
-    dbg.desiredP = lerp(aimP, levelP, dbg.wingsLevelBlend)
+    // 【指定了機背要朝哪】還沒對準時滾轉照它，不看瞄準誤差（`Command.lift`）；對準之後照上面的
+    // 改平，兩者都是順著他移動的方向。對準後仍照它的話，一兩度的誤差就會讓坡度左右大幅擺盪。
+    // 機鼻快指著那個方向時坡度沒有意義，權限跟著淡出
+    let turnP = aimP
+    if (trackTurn && lift !== null && lift.lengthSq() > 0) {
+      const to = bankToward(state.orientation, lift, this.liftBank)
+      turnP = lerp(aimP, clamp(g.rollOuter * to.angle, -g.maxRollRateCommand, g.maxRollRateCommand), to.authority)
+    }
+    dbg.desiredP = lerp(turnP, levelP, dbg.wingsLevelBlend)
     // 俯仰外環積分：同理，比例項讓垂直誤差指數趨近而非抵達。
     // 【防飽和】只在指令未被限制器夾住時累積。硬拉時 desiredQ 整段貼在 qMax，
     // 若照樣累積，數秒的機動就會把積分灌到上限，改平瞬間變成一記大過衝。

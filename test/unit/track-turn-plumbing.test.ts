@@ -59,12 +59,14 @@ describe('PlayerController', () => {
    * 【玩家也跟瞄】滑鼠準星是世界固定的，不是由自己的速度導出的 —— 瞄準方向
    * 在轉就是玩家在跟一個轉彎。接手僚機時 `Command` 沿用那一席的，每步寫。
    */
-  it('每步把 trackTurn 寫成 true', () => {
+  it('每步把 trackTurn 寫成 true，並清掉 AI 指定的機背方向', () => {
     const p = new PlayerController(createInputState())
     const out = createCommand()
     out.trackTurn = false
+    out.lift.set(1, 0, 0)
     p.update(new Aircraft(P51D), DT, out)
     expect(out.trackTurn).toBe(true)
+    expect(out.lift.lengthSq()).toBe(0)
   })
 })
 

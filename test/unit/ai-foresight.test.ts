@@ -3,7 +3,7 @@ import { Vector3 } from 'three'
 import { Aircraft } from '../../src/aircraft/Aircraft'
 import { wouldPushUp } from '../../src/ai/AiController'
 import { CommandDelay } from '../../src/ai/delay'
-import { FORESEE, Foresight } from '../../src/ai/foresight'
+import { Foresight } from '../../src/ai/foresight'
 import { createCommand } from '../../src/control/Controller'
 import { BF109K4 } from '../../src/specs/bf109k4'
 import { applyFeel, GAME_FEEL } from '../../src/specs/feel'
@@ -30,15 +30,16 @@ function follow(seconds: number, turn: (t: number) => number, sight = new Foresi
   return miss
 }
 
-/** 他在正前方 600 m、往右飛；自己帶著 `bank` 度的坡度（正 = 右），推算後瞄哪裡 */
-function crossing(bank: number, spec = P51D, speed = 160): { seconds: number; right: number } {
-  const me = make(spec, 0, 0), foe = make(BF109K4, 0, -600), sight = new Foresight()
-  me.state.velocity.set(0, 0, -speed)
+/** 他在 600 m 外、機鼻右邊 `off` 度，以每秒 `across` 公尺往右橫移，自己帶 `bank` 度坡度（正 = 右）；回傳機背要朝哪與瞄準偏右多少 */
+function crossing(off: number, across = 130, spec = P51D, bank = 0, range = 600): { lift: Vector3; right: number } {
+  const me = make(spec, 0, 0), foe = make(BF109K4, Math.sin(off * DEG) * range, -Math.cos(off * DEG) * range), sight = new Foresight()
+  me.state.velocity.set(0, 0, -160)
   me.state.orientation.setFromAxisAngle(new Vector3(0, 0, -1), bank * DEG)
-  foe.state.velocity.set(130, 0, -speed)
+  foe.state.velocity.set(across, 0, -160)
   sight.watch(foe, 0, DT)
   const lead = new Vector3(0, 0, -1), aim = lead.clone()
-  return { seconds: sight.aim(me, lead, aim), right: aim.x }
+  expect(sight.aim(me, lead, aim)).toBe(true)
+  return { lift: sight.lift.clone(), right: aim.x }
 }
 
 describe('照反應延遲之前看到的推算敵機現在在哪', () => {
@@ -63,44 +64,67 @@ describe('照反應延遲之前看到的推算敵機現在在哪', () => {
   })
 })
 
-describe('橫越時提前換邊', () => {
-  it('坡度跟他的去向相反時提前最多，已經跟著他轉就不提前', () => {
-    const wrong = crossing(-70), level = crossing(0), right = crossing(60)
-    expect(wrong.seconds).toBeGreaterThan(level.seconds)
-    expect(level.seconds).toBeGreaterThan(right.seconds)
-    expect(right.seconds).toBeLessThan(0.1)
-    expect(wrong.right).toBeGreaterThan(right.right)
+describe('機背朝他要去的方向', () => {
+  it('他還在左邊時機背朝左去迎他，遇上的那一刻已經朝右；機鼻一直指著他', () => {
+    const far = crossing(-40), met = crossing(0)
+    expect(far.lift.x).toBeLessThan(-0.5)
+    expect(far.right).toBeLessThan(-0.3)
+    expect(met.lift.x).toBeGreaterThan(0.8)
   })
 
-  it('提前多久照這架飛機此刻的滾轉率算：滾得慢的時候提前得多', () => {
-    expect(crossing(-70, P51D, 90).seconds).toBeGreaterThan(crossing(-70, P51D, 180).seconds * 1.3)
+  it('他橫移得慢就不滾滿，機背大致朝上', () => {
+    const slow = crossing(0, 3)
+    expect(Math.abs(slow.lift.x)).toBeLessThan(0.4)
+    expect(slow.lift.y).toBeGreaterThan(0.9)
+  })
+
+  it('滾得慢的飛機早一點換邊：離他一樣遠時，機背已經比較偏右', () => {
+    const heavy = { ...P51D, moments: { ...P51D.moments, clDa: P51D.moments.clDa / 2 } }
+    expect(crossing(-25, 130, heavy).lift.x).toBeGreaterThan(crossing(-25).lift.x + 0.2)
+  })
+
+  it('機背還沒滾到位時機鼻多瞄他前面一點，滾到位就只瞄他現在的位置', () => {
+    const wrong = crossing(0, 130, P51D, -70).right, half = crossing(0).right, there = crossing(0, 130, P51D, 75).right
+    expect(wrong).toBeGreaterThan(half + 0.02)
+    expect(half).toBeGreaterThan(there + 0.02)
+  })
+
+  it('近處高速掠過的目標，多瞄的角度有上限', () => {
+    const near = Math.asin(crossing(0, 130, P51D, -90, 60).right) / DEG, there = Math.asin(crossing(0, 130, P51D, 80, 60).right) / DEG
+    expect(near - there).toBeLessThan(12)
   })
 })
 
-describe('他從近處高速掠過', () => {
-  it('提前量不超過上限，不會叫飛機指到他前面幾十度', () => {
-    const me = make(P51D, 0, 0), foe = make(BF109K4, 0, -60), sight = new Foresight()
-    me.state.velocity.set(0, 0, -160); foe.state.velocity.set(130, 0, -160)
-    me.state.orientation.setFromAxisAngle(new Vector3(0, 0, -1), -90 * DEG)
-    sight.watch(foe, 0, DT)
-    const seconds = sight.aim(me, new Vector3(0, 0, -1), new Vector3(0, 0, -1))
-    expect(seconds).toBeGreaterThan(0)
-    expect(seconds * 130 / 60).toBeLessThanOrEqual(FORESEE.most + 1e-9)
+describe('指揮儀照指定的機背方向滾', () => {
+  /** 平飛、瞄準在正左方 `off` 度，飛 0.3 秒之後的滾轉角速度（正 = 左滾） */
+  const roll = (lift: Vector3 | null, track = true, off = 10): number => {
+    const me = make(P51D, 0, 0), aim = new Vector3(-Math.sin(off * DEG), 0, -Math.cos(off * DEG))
+    for (let s = 0; s < 72; s++) me.update(aim, 1, DT, 0, false, track, false, null, lift)
+    return me.state.angularVelocity.z
+  }
+  it('瞄準在左、機背要朝右時往右滾；沒有指定或沒有在跟瞄時照瞄準往左滾', () => {
+    expect(roll(new Vector3(1, 0, 0))).toBeLessThan(-0.3)
+    expect(roll(null)).toBeGreaterThan(0.3)
+    expect(roll(new Vector3())).toBe(roll(null))
+    expect(roll(new Vector3(1, 0, 0), false)).toBe(roll(null, false))
+  })
+  it('已經對準時交給跟瞄的改平，不照它大幅滾', () => {
+    expect(Math.abs(roll(new Vector3(1, 0, 0), true, 0))).toBeLessThan(0.1)
   })
 })
 
 describe('瞄準已經是推算出來的', () => {
-  it('瞄準、跟瞄與扳機不再延後一次；油門仍然延後', () => {
+  it('瞄準、機背方向、跟瞄與扳機不再延後一次；油門仍然延後', () => {
     const run = (foreseen: boolean) => {
       const delay = new CommandDelay(), input = createCommand(), out = createCommand()
       input.throttle = 0
       delay.push(input, LAG, DT, out, 0, 0.1, foreseen)
-      input.aimWorld.set(1, 0, 0); input.trackTurn = true; input.firing = true; input.throttle = 1
+      input.aimWorld.set(1, 0, 0); input.trackTurn = true; input.firing = true; input.throttle = 1; input.lift.set(1, 0, 0)
       delay.push(input, LAG, DT, out, 0, 0.1, foreseen)
-      return [out.aimWorld.x, out.trackTurn, out.firing, out.throttle]
+      return [out.aimWorld.x, out.trackTurn, out.firing, out.throttle, out.lift.x]
     }
-    expect(run(true)).toEqual([1, true, true, 0])
-    expect(run(false)).toEqual([0, false, false, 0])
+    expect(run(true)).toEqual([1, true, true, 0, 1])
+    expect(run(false)).toEqual([0, false, false, 0, 0])
   })
 })
 

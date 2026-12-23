@@ -1,17 +1,25 @@
 import { Vector3 } from 'three'
 import type { Aircraft } from '../aircraft/Aircraft'
-import { maxRollRate } from '../analysis/envelope'
+import { maxLoadFactorAero, maxRollRate, rollSeconds } from '../analysis/envelope'
+import { bankToward, createBankAttitude } from '../control/bankAttitude'
 import { liftReference } from '../control/FlightDirector'
 import { NO_INTERCEPT, solveLead } from '../world/lead'
 
 /** 追瞄時預判的旋鈕 */
 export const FORESEE = {
-  /** 照這架飛機此刻的最大滾轉率滾到位要多久，提前其中幾成 */
-  share: 0.25,
   /**
-   * 最多提前到他前面幾度，rad。他從近處高速掠過時半秒就轉過去幾十度，那本來就跟不上；照著
-   * 指的話飛機會丟下手上的動作（例如俯衝拉起）去滾轉
+   * 離遇上他還剩多久就開始滾向他要去的那一側：這架飛機此刻滾半圈要的時間的幾成。大了滾得
+   * 早、遇上時坡度最正，但機鼻太早不再迎向他，晚一點才對上
    */
+  ahead: 0.4,
+  /** 機鼻自己正往他靠的那一份算幾成；不算的話會低估多快遇上，滾得太晚 */
+  own: 0.7,
+  /**
+   * 機背還沒滾到要朝的方向時，機鼻多瞄他前面一點：滾完剩下那段要的時間的幾成。滾到位之前拉桿
+   * 帶不動機鼻往他要去的方向走，只瞄他現在的位置會一路慢半拍
+   */
+  share: 0.25,
+  /** 最多瞄他前面多少，rad。近處高速掠過的目標不設限會叫飛機指到他前面幾十度 */
   most: 10 * Math.PI / 180,
   /** 用多長一段航跡看出他正在怎麼轉，s */
   watch: 0.2,
@@ -21,8 +29,8 @@ export const FORESEE = {
 
 /** 記多少步；要裝得下最長的反應延遲加 `watch` */
 const SLOTS = 320
-const P = new Vector3(), V = new Vector3(), A = new Vector3(), OMEGA = new Vector3(), WANT = new Vector3(), UP = new Vector3()
-const NOSE = new Vector3(), NOW = new Vector3()
+const P = new Vector3(), V = new Vector3(), A = new Vector3(), TURN = new Vector3(), NOSE = new Vector3(), NOW = new Vector3()
+const BANK = createBankAttitude()
 
 /**
  * 追瞄時眼中的敵機：看到的是反應延遲之前的他，照他那時的動向推算到現在。
@@ -38,8 +46,10 @@ export class Foresight {
   /** 推算出來他現在的位置與速度 */
   readonly position = new Vector3()
   readonly velocity = new Vector3()
-  /** 推算之後要瞄的方向，單位向量；`aim` 回傳 −1 時無意義 */
+  /** 照推算要瞄的方向，單位向量；`aim` 回傳 false 時無意義 */
   readonly toward = new Vector3()
+  /** 機背要朝的方向，單位向量；`aim` 回傳 false 時無意義 */
+  readonly lift = new Vector3()
 
   reset(): void { this.target = null }
 
@@ -66,35 +76,39 @@ export class Foresight {
   private slot(back: number): number { return ((this.write - back + SLOTS) % SLOTS) * 6 }
 
   /**
-   * 把 `aim` 移到「推算中的他，再過一小段時間」的方向；`lead` 是此刻真正的預瞄點。回傳
-   * 提前幾秒，−1 = 沒有射擊解，`aim` 不動。
+   * 把 `aim` 移到推算中的他，並算出機背要朝哪（`lift`）；`lead` 是此刻真正的預瞄點。
+   * 回傳 false = 沒有射擊解，`aim` 不動。
    *
-   * 【提前多久】從現在的坡度滾到「跟著他一起轉」的坡度要多久，就照那個時間提前。少了它，
-   * 他從左前方橫越到右前方時會一路帶著左坡度過去；對上的那一刻他正往右跑，滾回來的一兩秒
-   * 他已經跑掉二十幾度。坡度對了提前量自己變成 0，不會瞄到他前面去。滾轉率隨機種、高度與
-   * 速度變，提前量跟著變。
+   * 【機背朝哪】要的轉動 = 他在我眼前移動的速度 + 機鼻離他還差的角度 ÷ 時間。他還在左邊、正往
+   * 右飛時兩份方向相反：差得多就先往左迎，快遇上時抵銷、拉平，遇上的那一刻只剩往右，順著他
+   * 拉就一直貼著。時間由滾轉率算出，滾得慢的飛機早一點換邊。
+   *
+   * 【他橫移得慢就不會滾滿】換成升力方向時把重力算進去，用不到多少過載的轉彎坡度自然小。
+   *
+   * 熱路徑，不配置。
    */
-  aim(self: Aircraft, lead: Vector3, aim: Vector3): number {
-    const v = self.state.velocity, bullet = self.spec.battery.sight.muzzleVelocity
+  aim(self: Aircraft, lead: Vector3, aim: Vector3): boolean {
+    const v = self.state.velocity, speed = v.length(), y = self.state.position.y, muzzle = self.spec.battery.sight.muzzleVelocity
     P.copy(this.position).sub(self.state.position)
     V.copy(this.velocity).sub(v)
-    // 視線轉多快 → 跟著他轉要的升力方向
-    OMEGA.crossVectors(P, V).divideScalar(Math.max(1, P.lengthSq()))
-    let seconds = 0
-    if (liftReference(OMEGA, v, self.spec.limits.gPositive, WANT)) {
-      NOSE.set(0, 0, -1).applyQuaternion(self.state.orientation)
-      UP.set(0, 1, 0).applyQuaternion(self.state.orientation)
-      WANT.addScaledVector(NOSE, -WANT.dot(NOSE))
-      if (WANT.lengthSq() > 1e-6) {
-        seconds = Math.min(FORESEE.most / Math.max(1e-3, OMEGA.length()), UP.angleTo(WANT) * FORESEE.share
-          / Math.max(0.3, maxRollRate(self.spec, self.state.position.y, Math.max(40, v.length()))))
-      }
-    }
-    P.addScaledVector(V, seconds)
-    if (P.lengthSq() < 1 || solveLead(P, V, bullet, WANT) === NO_INTERCEPT) return -1
-    this.toward.copy(WANT).normalize()
+    if (P.lengthSq() < 1 || solveLead(P, V, muzzle, this.toward) === NO_INTERCEPT) return false
+    this.toward.normalize()
+
+    TURN.crossVectors(P, V).divideScalar(P.lengthSq())
+    const across = TURN.length()
+    TURN.multiplyScalar(1 + FORESEE.own)
+    // 機鼻自己轉多快，去掉滾轉那一份
+    TURN.addScaledVector(NOW.copy(self.state.angularVelocity).setZ(0).applyQuaternion(self.state.orientation), -FORESEE.own)
+    NOSE.set(0, 0, -1).applyQuaternion(self.state.orientation)
+    TURN.addScaledVector(NOW.crossVectors(NOSE, this.toward), 1 / (FORESEE.ahead * rollSeconds(self.spec, y, speed, Math.PI)))
+    if (liftReference(TURN, v, Math.min(self.spec.limits.gPositive, maxLoadFactorAero(self.spec, y, speed)), this.lift)) {
+      const left = bankToward(self.state.orientation, this.lift, BANK), seconds = Math.min(
+        FORESEE.most / Math.max(1e-3, across), Math.abs(left.angle) * FORESEE.share / Math.max(0.3, maxRollRate(self.spec, y, speed)),
+      )
+      if (solveLead(P.addScaledVector(V, seconds), V, muzzle, NOW) !== NO_INTERCEPT) this.toward.copy(NOW).normalize()
+    } else this.lift.set(0, 0, 0)
     // 【只移動、不取代】原本的瞄準方向可能刻意偏前或偏後，那是別的地方決定的
-    aim.add(WANT).sub(NOW.copy(lead).normalize()).normalize()
-    return seconds
+    aim.add(this.toward).sub(NOW.copy(lead).normalize()).normalize()
+    return true
   }
 }

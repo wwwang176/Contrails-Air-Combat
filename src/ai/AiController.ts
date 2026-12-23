@@ -741,6 +741,7 @@ export class AiController implements Controller, ThreatNotice {
     raw.bombing = false
     // 只有追瞄那一段會設；殘留的話別的航路會跳過反應延遲
     this.foreseen = false
+    raw.lift.set(0, 0, 0)
     // 【正飛的提示同理】投彈準備會寫它；殘留的話空戰也會被綁成只准推頭
     raw.upright = false
     // 【強制翻轉後拉同理】只有俯衝投彈的翻轉相位寫它
@@ -1361,11 +1362,12 @@ export class AiController implements Controller, ThreatNotice {
         // 【任務目標與救隊友照直飛過去】其餘的還遠時先往敵群靠，近了才對準他
         if (gauged && GAUGES.hot > 0 && !intercepting && this.will.cover < 0 && target.spec.role === 'fighter'
           && (order === null || order.kind === 'focus')) this.hotEdge.steer(self, target, raw.aimWorld)
-        // 【他在前方】照推算追瞄，並提前換邊：他橫越過來時，遇上的那一刻已經跟著他轉。
+        // 【他在前方】照推算追瞄：機鼻對他現在的位置，機背朝他接下來要去的方向，遇上時正好順著他拉。
         // 側後方的歸 `turnPlan`
         if (gauged && GAUGES.foresee > 0 && mode === 'normal' && this.band.kind !== 'regain' && this.turnPlan.choice < 0
           && this.sit.range < FORESEE.far && this.sit.aspectAngle < DEFAULT_STEER.turnFrontCone) {
-          this.foreseen = this.foresight.aim(self, this.basis.leadPoint, raw.aimWorld) >= 0
+          this.foreseen = this.foresight.aim(self, this.basis.leadPoint, raw.aimWorld)
+          if (this.foreseen) raw.lift.copy(this.foresight.lift)
         }
       }
     } else this.turnPlan.reset()

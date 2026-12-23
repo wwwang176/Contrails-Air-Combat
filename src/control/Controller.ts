@@ -63,6 +63,16 @@ export interface Command {
    */
   trackTurn: boolean
   /**
+   * 跟瞄時機背要朝的方向，世界座標單位向量；零向量 = 沒有指定，照瞄準誤差決定滾轉。
+   * 只在 `trackTurn` 為 true 時有效，機鼻仍然對準 `aimWorld`。
+   *
+   * 【為什麼與瞄準方向分開】目標橫越過來時，機鼻要對他現在的位置，機背要朝他接下來要去的
+   * 方向；只給瞄準方向的話，對上之前坡度一定壓在他來的那一側，對上之後才滾回來。
+   *
+   * 【玩家恆為零】
+   */
+  readonly lift: Vector3
+  /**
    * 投彈的離地高度下限，m。投放包絡（`BOMB_ENVELOPE`）沒有高度下限，這一格是控制器
    * 自己加的：連投排進彈艙之後，離地低於它就暫停（`World.releaseBombs`）。
    *
@@ -89,7 +99,7 @@ export interface Command {
 export function createCommand(): Command {
   return {
     aimWorld: new Vector3(0, 0, -1), throttle: 0, brake: 0, firing: false, bombing: false,
-    upright: false, pull: false, trackTurn: false, releaseFloor: 0,
+    upright: false, pull: false, trackTurn: false, lift: new Vector3(), releaseFloor: 0,
     manual: false, stickRoll: 0, stickPitch: 0, stickYaw: 0,
   }
 }

@@ -115,6 +115,9 @@ export class CommandDelay {
     out.upright = input.upright
     // 【強制翻轉後拉同理】
     out.pull = input.pull
+    // 只有推算出來的追瞄會指定，與瞄準方向一起直通；延後的瞄準方向不能配此刻的它
+    if (foreseen) out.lift.copy(input.lift)
+    else out.lift.set(0, 0, 0)
     if (steps <= 0 && fireSteps <= 0) {
       out.aimWorld.copy(input.aimWorld)
       out.throttle = input.throttle

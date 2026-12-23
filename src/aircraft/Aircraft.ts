@@ -168,6 +168,7 @@ export class Aircraft {
    * @param pull        `Command.pull`：強制翻轉後拉，不推頭
    * @param manual      滑鼠搖桿的桿量（`Command.manual` 為 true 時的那個 `Command`）。
    *                    非 null 時舵面由 `FlightDirector.updateManual` 產生，瞄準方向不讀
+   * @param lift        `Command.lift`：跟瞄時機背要朝的方向
    *
    * 【不要在這裡轉成機體座標】`FlightDirector.update` 的第五參數就叫
    * `aimDirWorld`，它自己在每一步用當下姿態的逆四元數轉成機體座標
@@ -180,6 +181,7 @@ export class Aircraft {
   update(
     aimDirWorld: Vector3, throttle: number, dt: number, brake = 0, upright = false,
     trackTurn = false, pull = false, manual: ManualStick | null = null,
+    lift: Vector3 | null = null,
   ): void {
     this.prevPosition.copy(this.state.position)
     this.prevOrientation.copy(this.state.orientation)
@@ -198,7 +200,7 @@ export class Aircraft {
     } else {
       this.director.update(
         this.spec, this.state, this.diag.aero, this.diag.slatsDeployed,
-        aimDirWorld, dt, this.controls, this.dbg, upright, trackTurn, pull,
+        aimDirWorld, dt, this.controls, this.dbg, upright, trackTurn, pull, lift,
       )
     }
 
