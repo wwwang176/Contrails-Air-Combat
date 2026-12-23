@@ -1,5 +1,6 @@
 import type { Aircraft } from '../aircraft/Aircraft'
-import { G0 } from '../core/math'
+import { bestSustainedTurnRateCached } from '../analysis/envelope'
+import { G0, smoothstep } from '../core/math'
 import { threatFactor } from './assess'
 import { CONES, type DangerField } from './dangerField'
 import { limitAim } from './diveLimit'
@@ -40,6 +41,34 @@ export const TARGET_PLAN = {
   mission: 30,
   /** 僚機離開編隊去打，幾秒內要打得到；離編隊太遠時更嚴。手上那一架放寬 `hold` 倍 */
   wing: 12, strayed: 5, hold: 2,
+  /** 「就在面前」：離航向幾度以內算滿、幾度以外不算；多近算滿、多遠不算，m；要留在面前幾秒，
+   * 其中有幾秒能跟著轉過去 */
+  front: 10 * RAD, side: 30 * RAD, close: 700, gone: 1100, stay: 2.4, follow: 0.9,
+  /** 手上那一架幾秒內打得到就打完他；要這麼多秒以上才完全讓給面前的 */
+  soon: 1.5, late: 4,
+}
+
+/**
+ * 他有多像「就在面前」，0..1：現在離航向近，照兩邊此刻的速度再飛 `stay` 秒，扣掉我跟得上的
+ * 角度之後也還在那裡。
+ *
+ * 【為什麼要看接下來】從機頭前橫越過去的，這一刻也在正前方，換過去卻瞄不到，還丟了原本那一架
+ *
+ * 熱路徑，不配置。
+ */
+export function inFront(self: Aircraft, enemy: Aircraft): number {
+  const p = self.state.position, q = enemy.state.position, u = self.state.velocity, e = enemy.state.velocity, T = TARGET_PLAN
+  const v = Math.max(1, u.length())
+  const turn = bestSustainedTurnRateCached(self.spec, p.y) * T.follow
+  let least = 1
+  for (let i = 0; i < 2; i++) {
+    const t = i * T.stay
+    const x = q.x - p.x + (e.x - u.x) * t, y = q.y - p.y + (e.y - u.y) * t, z = q.z - p.z + (e.z - u.z) * t
+    const d = Math.max(1, Math.hypot(x, y, z))
+    const off = Math.acos(Math.max(-1, Math.min(1, (u.x * x + u.y * y + u.z * z) / (v * d))))
+    least = Math.min(least, (1 - smoothstep(T.front, T.side, off - turn * i)) * (1 - smoothstep(T.close, T.gone, d)))
+  }
+  return least
 }
 
 const ME = body(), RUN = body()
@@ -134,6 +163,16 @@ export class TargetPlan {
   /** 打第 `index` 架的代價，s。沒算過、已經不在的是 Infinity */
   of(index: number): number { const c = this.cost[index]; return c === undefined || Number.isNaN(c) ? Infinity : c }
 
+  /**
+   * 該多快改打 `index`，0..1：他就在面前，而手上那一架還要好一陣子才打得到。
+   * 0 = 照平常慢慢想。先呼叫過 `best` 才有值
+   */
+  eager(self: Aircraft, enemy: Aircraft, held: number): number {
+    const wait = this.raw[held]
+    return wait === undefined || Number.isNaN(wait) ? 0
+      : inFront(self, enemy) * smoothstep(TARGET_PLAN.soon, TARGET_PLAN.late, wait)
+  }
+
   /** 10 Hz。回傳最值得打的索引；僚機附近沒有值得離隊去打的，回 −1 */
   best(board: TargetBoard, me: TargetCandidate, s: TargetSituation, zones: DangerField | null): number {
     const n = board.candidates.length, T = TARGET_PLAN, self = me.aircraft
@@ -153,7 +192,8 @@ export class TargetPlan {
     for (let i = 0; i < n; i++) {
       const c = board.candidates[i]!
       if (!c.alive || c.team === me.team || s.known[i] !== 1 && i !== s.focus && i !== s.lead && i !== s.held) { this.cost[i] = this.raw[i] = NaN; continue }
-      if (Number.isNaN(this.cost[i]!) || i === s.held || (this.tick + i) % T.every === 0) {
+      // 【就在面前的每拍重算】隔半秒才看一次的話，他多半已經飛走了；近的推算一步就結束，不貴
+      if (Number.isNaN(this.cost[i]!) || i === s.held || (this.tick + i) % T.every === 0 || inFront(self, c.aircraft) > 0) {
         let cost = forecast(self, c.aircraft, s.floor, zones)
         this.raw[i] = cost
         if (s.wingman && !s.intercept && i !== s.lead

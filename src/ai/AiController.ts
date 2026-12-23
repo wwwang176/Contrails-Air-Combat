@@ -1555,7 +1555,7 @@ export class AiController implements Controller, ThreatNotice {
     const shot = GAUGES.shot > 0
     // 【有人瞄我歸防禦管】閃他不必先把他當目標；一有人掃過就換，會一直被牽著走
     const urgent = !shot && wingman && wing.level === LEVEL_SELF_DEFENCE
-    let now = false, gain = NaN
+    let now = false, gain = NaN, eager = 0
     const strayed = wingman && !intercept && this.stationError > this.wingmanConfig.breakExit * 1.5
     if (GAUGES.will > 0) {
       if (shot) {
@@ -1571,14 +1571,18 @@ export class AiController implements Controller, ThreatNotice {
         s.floor = Math.max(this.seaHeight, this.output.sense.floor)
         wanted = this.targetPlan.best(board, me, s, this.dangerField)
         this.hotEdge.look(board, me, this.known)
-        if (wanted >= 0 && s.held >= 0) gain = this.targetPlan.of(s.held) - this.targetPlan.of(wanted)
+        if (wanted >= 0 && s.held >= 0) {
+          gain = this.targetPlan.of(s.held) - this.targetPlan.of(wanted)
+          // 【正在閃避時照平常想】換過去也沒空打
+          if (GAUGES.front > 0 && this.intent !== 'defend') eager = this.targetPlan.eager(me.aircraft, board.candidates[wanted]!.aircraft, s.held)
+        }
       } else if (wingman && wanted < 0 && !strayed) wanted = this.will.free(board, me, GAUGES.pick > 0 ? this.extra : null)
       // 【對這個人已經連續兩招沒辦法】附近還有別人就先換
       if (this.stalemate.tired > 0 && wanted === this.will.held && !this.hadShot) {
         const other = this.otherNear(board, me, wanted)
         if (other >= 0) { wanted = other; now = true }
       }
-      wanted = this.will.choose(board, me, wanted, now, urgent, this.hadShot, strayed, dt, this.pilot, gain)
+      wanted = this.will.choose(board, me, wanted, now, urgent, this.hadShot, strayed, dt, this.pilot, gain, eager)
     }
     if (GAUGES.cover > 0) {
       const busy = this.danger.level > this.rulesConfig.threatExit || this.hadShot || urgent

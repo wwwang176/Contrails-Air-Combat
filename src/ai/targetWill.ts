@@ -12,6 +12,8 @@ export const TARGET_WILL = {
   seconds: 3,
   /** 換過去要快幾秒才值得想；快 `gain` 秒以上照 `seconds` 想，不到的想久一點 */
   least: 6, gain: 10,
+  /** 新的那一架就在面前、現在這個還要好一陣子才打得到：想這麼久、快這麼多秒就換 */
+  frontSeconds: 0.5, frontLeast: 1,
   /** 現在這個有射擊機會：要想幾倍久 */
   shotHold: 3,
   /** 新的那一架正瞄著我：想這麼久就換，s。閃避不靠換目標，這裡慢一點不會變遲鈍 */
@@ -78,15 +80,16 @@ export class TargetWill {
    * @param shooting 對現任有射擊機會
    * @param strayed 離編隊太遠了：打得到就打完，打不到就回去
    * @param gain 換過去可以快幾秒打到；NaN = 沒有推算，用固定的時間想
+   * @param eager 該多快換，0..1（`TargetPlan.eager`）；0 = 照平常想
    */
   choose(
     board: TargetBoard, me: TargetCandidate, wanted: number, now: boolean, urgent: boolean, shooting: boolean,
-    strayed: boolean, dt: number, pilot: Pilot, gain = NaN,
+    strayed: boolean, dt: number, pilot: Pilot, gain = NaN, eager = 0,
   ): number {
     this.droppedFor += dt
     const held = this.held >= 0 ? board.candidates[this.held] : undefined
     if (held === undefined || !held.alive || held.team === me.team) return this.take(wanted, false)
-    if (wanted === this.held || !now && gain < TARGET_WILL.least) {
+    if (wanted === this.held || !now && gain < TARGET_WILL.least + (TARGET_WILL.frontLeast - TARGET_WILL.least) * eager) {
       this.level = Math.max(0, this.level - dt); return this.held
     }
     if (now && wanted >= 0) return this.take(wanted, true)
@@ -96,10 +99,11 @@ export class TargetWill {
     const far = los.length() > TARGET_WILL.lostRange
       || N.set(0, 0, -1).applyQuaternion(me.aircraft.state.orientation).angleTo(los) > TARGET_WILL.lostAspect
     if (gain > 0) seconds *= Math.max(1, TARGET_WILL.gain / Math.max(gain, TARGET_WILL.least))
+    seconds += (TARGET_WILL.frontSeconds * pilot.loyalty - seconds) * eager
     if (shooting) seconds *= TARGET_WILL.shotHold
     else if (!(gain > 0) && (far || strayed && wanted < 0)) seconds *= TARGET_WILL.lost
     if (urgent) seconds = Math.min(seconds, TARGET_WILL.urgentSeconds)
-    if (wanted === this.dropped && this.droppedFor < TARGET_WILL.recent) seconds *= TARGET_WILL.recentHold
+    if (wanted === this.dropped && this.droppedFor < TARGET_WILL.recent) seconds *= 1 + (TARGET_WILL.recentHold - 1) * (1 - eager)
     this.level += dt / seconds
     return this.level >= 1 ? this.take(wanted, true) : this.held
   }

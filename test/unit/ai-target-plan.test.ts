@@ -5,7 +5,7 @@ import { AiController } from '../../src/ai/AiController'
 import { HOT_EDGE, HotEdge } from '../../src/ai/hotEdge'
 import { NEUTRAL_PILOT } from '../../src/ai/pilot'
 import { createTargetBoard, type TargetCandidate } from '../../src/ai/target'
-import { secondsToShot, TARGET_PLAN, TargetPlan, type TargetSituation } from '../../src/ai/targetPlan'
+import { inFront, secondsToShot, TARGET_PLAN, TargetPlan, type TargetSituation } from '../../src/ai/targetPlan'
 import { TARGET_WILL, TargetWill } from '../../src/ai/targetWill'
 import { createCommand } from '../../src/control/Controller'
 import { applyFeel, GAME_FEEL } from '../../src/specs/feel'
@@ -118,6 +118,72 @@ describe('換目標的意願：快幾秒才換', () => {
     expect(wait(TARGET_WILL.least - 0.5)).toBe(Infinity)
     expect(wait(TARGET_WILL.gain)).toBeCloseTo(TARGET_WILL.seconds, 0)
     expect(wait(TARGET_WILL.least + 0.5)).toBeGreaterThan(wait(TARGET_WILL.gain) + 1)
+  })
+})
+
+describe('就在面前', () => {
+  const me = plane(0, 3000, 0)
+
+  it('前方近處同方向飛的算滿；太遠、偏太多、在後方的不算', () => {
+    expect(inFront(me, plane(0, 3000, -500))).toBeCloseTo(1)
+    expect(inFront(me, plane(0, 3000, -TARGET_PLAN.gone - 50))).toBe(0)
+    expect(inFront(me, plane(500, 3000, -300))).toBe(0)
+    expect(inFront(me, plane(0, 3000, 500))).toBe(0)
+  })
+
+  it('從機頭前橫越過去的不算，即使這一刻在正前方', () => {
+    expect(inFront(me, plane(0, 3000, -400, 90))).toBeLessThan(0.1)
+  })
+})
+
+describe('該多快改打面前那一架', () => {
+  /** 手上那一架是索引 1，面前的是索引 2 */
+  const eager = (held: Aircraft): number => {
+    const c = scene([held, plane(0, 3000, -500)], [], { held: 1 })
+    c.best()
+    return c.plan.eager(c.all[0]!.aircraft, c.all[2]!.aircraft, 1)
+  }
+
+  it('手上那一架還要好一陣子才打得到：很急；他也快打到了：不急', () => {
+    expect(eager(plane(300, 3000, 2500))).toBeGreaterThan(0.9)
+    expect(eager(plane(0, 3000, -600))).toBe(0)
+  })
+})
+
+describe('面前有更好打的：很快就換', () => {
+  const wait = (gain: number, eager: number, shooting = false): number => {
+    const c = scene([plane(0, 3000, -800), plane(400, 3000, -800)]), will = new TargetWill()
+    const step = (wanted: number) => will.choose(c.board, c.all[0]!, wanted, false, false, shooting, false, 0.1, NEUTRAL_PILOT, gain, eager)
+    step(1)
+    for (let i = 1; i <= 200; i++) if (step(2) === 2) return i / 10
+    return Infinity
+  }
+
+  it('越急換得越早，而且不必快好幾秒', () => {
+    const gain = TARGET_WILL.least - 1
+    expect(wait(gain, 0)).toBe(Infinity)
+    expect(wait(gain, 1)).toBeLessThanOrEqual(TARGET_WILL.frontSeconds + 0.1)
+    expect(wait(TARGET_WILL.gain, 0.5)).toBeLessThan(wait(TARGET_WILL.gain, 0) - 0.5)
+  })
+
+  it('新的那一架沒有比較快就不換；手上正有射擊機會時多想一下', () => {
+    expect(wait(0, 1)).toBe(Infinity)
+    expect(wait(TARGET_WILL.gain, 1, true)).toBeGreaterThan(wait(TARGET_WILL.gain, 1) + 0.5)
+  })
+})
+
+describe('控制器：追的人飛遠了，面前出現另一架', () => {
+  it('一秒內就改打面前那一架', () => {
+    const held = plane(0, 3000, -900), other = plane(4000, 3000, 3000), c = scene([held, other])
+    const ai = new AiController(), out = createCommand(), me = c.all[0]!.aircraft
+    ai.board = c.board; ai.selfIndex = 0
+    const decide = (n: number): void => { for (let i = 0; i < n; i++) ai.update(me, 0.1, out) }
+    decide(2)
+    expect(ai.target).toBe(held)
+    held.state.position.set(300, 3000, 1800)
+    other.state.position.set(0, 3000, -500)
+    decide(10)
+    expect(ai.target).toBe(other)
   })
 })
 
