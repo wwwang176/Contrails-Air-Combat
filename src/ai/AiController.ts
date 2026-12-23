@@ -15,6 +15,7 @@ import { STALEMATE, Stalemate } from './stalemate'
 import { TurnPlan } from './turnPlan'
 import { limitDive } from './diveLimit'
 import { LeadTurn } from './leadTurn'
+import { FORESEE, Foresight } from './foresight'
 import { LEAVE_PLAN, LeavePlan } from './leavePlan'
 import { Apart, coming, running } from './parting'
 import { createCommandOutputState, emitAiCommand, resetCommandOutputTerrain } from './commandOutput'
@@ -167,6 +168,10 @@ export class AiController implements Controller, ThreatNotice {
   /** 打完一輪怎麼離開 */
   readonly leavePlan = new LeavePlan()
   readonly leadTurn = new LeadTurn()
+  /** 追瞄時眼中的敵機：反應延遲之前看到的，推算到現在 */
+  readonly foresight = new Foresight()
+  /** 這一步照推算追瞄，瞄準方向不再延後 */
+  foreseen = false
   private readonly apart = new Apart()
   private readonly leadAim = new Vector3()
   /** 危險量表：被追的時候多緊張，決定防禦守到什麼時候 */
@@ -426,6 +431,7 @@ export class AiController implements Controller, ThreatNotice {
     this.turnPlan.reset()
     this.leavePlan.reset()
     this.leadTurn.reset()
+    this.foresight.reset()
     this.apart.reset()
     this.danger.reset()
     this.hadShot = false
@@ -733,6 +739,8 @@ export class AiController implements Controller, ThreatNotice {
     // 【投彈每步先歸零】`raw` 是長存物件，別的航路不寫這一格。不清的話
     // 一次釋放之後它會殘留 true，整艙會在下一次進入任何航路時倒光。
     raw.bombing = false
+    // 只有追瞄那一段會設；殘留的話別的航路會跳過反應延遲
+    this.foreseen = false
     // 【正飛的提示同理】投彈準備會寫它；殘留的話空戰也會被綁成只准推頭
     raw.upright = false
     // 【強制翻轉後拉同理】只有俯衝投彈的翻轉相位寫它
@@ -1316,6 +1324,7 @@ export class AiController implements Controller, ThreatNotice {
         self, Math.min(mode === 'unload' ? unloadPull(this.sit.stallMargin) : 1, this.sit.pullCeiling), raw.aimWorld,
       )
     }
+    this.foresight.watch(target, this.profile.reactionDelay, dt)
     // 【迴轉時不壓機鼻】見 `holdTurnLevel`。只管朝敵人轉的意圖 —— 脫離、防禦、
     // 集合的瞄準方向不是朝敵人的
     if (crossing) {
@@ -1352,6 +1361,12 @@ export class AiController implements Controller, ThreatNotice {
         // 【任務目標與救隊友照直飛過去】其餘的還遠時先往敵群靠，近了才對準他
         if (gauged && GAUGES.hot > 0 && !intercepting && this.will.cover < 0 && target.spec.role === 'fighter'
           && (order === null || order.kind === 'focus')) this.hotEdge.steer(self, target, raw.aimWorld)
+        // 【他在前方】照推算追瞄，並提前換邊：他橫越過來時，遇上的那一刻已經跟著他轉。
+        // 側後方的歸 `turnPlan`
+        if (gauged && GAUGES.foresee > 0 && mode === 'normal' && this.band.kind !== 'regain' && this.turnPlan.choice < 0
+          && this.sit.range < FORESEE.far && this.sit.aspectAngle < DEFAULT_STEER.turnFrontCone) {
+          this.foreseen = this.foresight.aim(self, this.basis.leadPoint, raw.aimWorld) >= 0
+        }
       }
     } else this.turnPlan.reset()
     const defendingOrFighting = this.intent === 'defend' || this.intent === 'engage'
@@ -1430,8 +1445,12 @@ export class AiController implements Controller, ThreatNotice {
     // `Command.trackTurn` 與 `TRACK_TURN_CONE`
     raw.trackTurn = !offensiveChanged && !defensiveChanged && (this.intent === 'engage' || this.intent === 'approach' || this.intent === 'merge')
       && this.basis.interceptTime !== NO_INTERCEPT
-      && raw.aimWorld.angleTo(this.basis.leadPoint) <= TRACK_TURN_CONE
+      // 【推算的方向也要真的瞄著才算】俯衝上限把瞄準點抬高之後就不是在跟著他轉了
+      && raw.aimWorld.angleTo(this.foreseen ? this.foresight.toward : this.basis.leadPoint) <= TRACK_TURN_CONE
 
+    // 換招與閃躲蓋掉了追瞄的方向，那些是反應，照樣有延遲
+    if (offensiveChanged || defensiveChanged) this.foreseen = false
+    if (gauged && GAUGES.belly > 0 && wouldPushUp(self, raw.aimWorld)) raw.pull = true
     this.emit(self, dt, out)
   }
 
@@ -1716,4 +1735,14 @@ export class AiController implements Controller, ThreatNotice {
     if (f < 0) f += 1
     this.decisionTimer = f * (1 / AI_DECISION_HZ)
   }
+}
+
+/**
+ * 倒飛著、又要把機鼻往上抬。這時要滾正再拉，不能推頭：倒掛著用負過載往天空頂，掉高度又轉得
+ * 慢，等防墜接手已經來不及滾正。
+ */
+export function wouldPushUp(self: Aircraft, aim: Vector3): boolean {
+  const q = self.state.orientation
+  // 世界上方在機體上方軸的分量、機鼻的仰角正弦
+  return 1 - 2 * (q.x * q.x + q.z * q.z) < 0 && aim.y > 2 * (q.w * q.x - q.y * q.z)
 }

@@ -22,6 +22,8 @@ export interface CommandOutputContext {
   readonly profile: DifficultyProfile
   readonly selfIndex: number
   readonly band: Pick<ReturnType<typeof createBandState>, 'kind'>
+  /** 瞄準方向已經是照反應延遲之前看到的推算出來的，不再延後 */
+  readonly foreseen: boolean
   safetyAction: SafetyAction
   safetyActive: boolean
 }
@@ -127,7 +129,7 @@ export function emitAiCommand(
   state.tacticalPhase = 'off'
   state.controlOverride = 'off'
   state.delay.push(raw, ctx.profile.reactionDelay, dt, out,
-    ctx.profile.trimTau ?? 0, ctx.profile.fireDelay ?? ctx.profile.reactionDelay)
+    ctx.profile.trimTau ?? 0, ctx.profile.fireDelay ?? ctx.profile.reactionDelay, ctx.foreseen)
   // 【地板是局部值，不寫回 ctx.seaHeight】見那個欄位的說明
   let floor = ctx.seaHeight
   let sense: TerrainSense | undefined
