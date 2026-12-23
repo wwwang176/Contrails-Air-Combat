@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Vector3 } from 'three'
 import { Aircraft } from '../../src/aircraft/Aircraft'
 import { AiController } from '../../src/ai/AiController'
 import { DefenceManeuvers } from '../../src/ai/defenceManeuvers'
+import { GAUGES } from '../../src/ai/gauges'
 import { createTargetBoard } from '../../src/ai/target'
 import { createCommand } from '../../src/control/Controller'
 import { P51D } from '../../src/specs/p51d'
@@ -17,6 +18,13 @@ function craft(z = 0) {
   a.state.position.z = z
   return a
 }
+
+/**
+ * 這裡只驗防禦不會動到攻擊目標，所以把目標用集火命令釘住。挑目標的推算開著時，集火只是
+ * 加分，會改打後方的近敵，就分不出是誰改的。
+ */
+beforeAll(() => { GAUGES.shot = 0 })
+afterAll(() => { GAUGES.shot = 1 })
 
 describe('正式防禦換招接線', () => {
   it('只有 defend 才保高，退出時保留威脅記憶但不再修正低頭，重新防禦重建基準', () => {

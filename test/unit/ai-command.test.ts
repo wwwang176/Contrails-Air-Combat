@@ -13,7 +13,6 @@ function unit(over: Partial<CommandUnit> & { x?: number; y?: number; z?: number 
     position: new Vector3(over.x ?? 0, over.y ?? 4000, over.z ?? 0),
     velocity: over.velocity ?? new Vector3(0, 0, -200),
     cornerRatio: over.cornerRatio ?? 1.2,
-    hpFraction: over.hpFraction ?? 1,
     shotInstant: over.shotInstant ?? 0,
     serviceCeiling: over.serviceCeiling ?? 12000,
     alive: over.alive ?? true,
@@ -860,7 +859,7 @@ describe('stepCommand：側翼與集火的生命週期', () => {
     const sc = scene(-800)
     run(sc, cfg.idleSeconds + cfg.planPeriod + DT)
     expect(sc.s.orders[0]!.kind).toBe('focus')
-    // 兩架敵機血量相同，取近的 —— 索引 2 與 3 等距，取先掃到的 2
+    // 取近的 —— 索引 2 與 3 等距，取先掃到的 2
     expect(sc.s.orders[0]!.focusIndex).toBe(2)
   })
 
@@ -1104,23 +1103,12 @@ describe('planFocusTarget', () => {
   /** 候選在 `units` 裡的全域索引，與 candidates 平行 */
   const IDX = [10, 11]
 
-  it('兩架等距、一架受創 → 挑受創的', () => {
-    const cands = [
-      unit({ x: -300, z: -800, hpFraction: 1 }),
-      unit({ x: 500, z: -800, hpFraction: 0.3 }),
-    ]
+  /** 【不看血量】玩家看不出誰的血少，AI 也不能知道；挑近的 */
+  it('兩架都在航向上 → 挑近的', () => {
+    const cands = [unit({ z: -1200 }), unit({ z: -400 })]
     const o = planFocusTarget(members, cands, IDX, cfg)!
     expect(o.kind).toBe('focus')
     expect(o.focusIndex).toBe(11)
-  })
-
-  /** 【血量同值時的破平手】近的先打 —— 追得到的機會大 */
-  it('兩架血量相同 → 挑近的', () => {
-    const cands = [
-      unit({ z: -1200, hpFraction: 0.5 }),
-      unit({ z: -400, hpFraction: 0.5 }),
-    ]
-    expect(planFocusTarget(members, cands, IDX, cfg)!.focusIndex).toBe(11)
   })
 
   it('唯一的敵機在 focusRange 外 → null', () => {
@@ -1140,14 +1128,11 @@ describe('planFocusTarget', () => {
     expect(planFocusTarget(members, side, [10], cfg)).toBeNull()
   })
 
-  /**
-   * 【可及性是閘門不是加權項】一個追不到的目標再好打也沒用。這一條若寫成
-   * 「受創程度與可及性加權」就會挑錯 —— 而那正是最容易寫成的形狀。
-   */
-  it('受創但不可及、健康但可及 → 挑健康那架', () => {
+  /** 【可及性是閘門】要整隊掉頭才打得到的，再近也不挑 */
+  it('比較近但不在航向上、比較遠但在航向上 → 挑航向上那架', () => {
     const cands = [
-      unit({ x: 3000, z: 0, hpFraction: 0.1 }),   // 重傷但在正右方且很遠
-      unit({ z: -600, hpFraction: 1 }),           // 毫髮無傷但在航向上
+      unit({ x: 400, z: 0 }),    // 正右方，比較近
+      unit({ z: -900 }),         // 航向上，比較遠
     ]
     expect(planFocusTarget(members, cands, IDX, cfg)!.focusIndex).toBe(11)
   })
@@ -1164,7 +1149,7 @@ describe('planFocusTarget', () => {
 
   /** 【決定性】spec §7.5 的否決條件 */
   it('同一個快照算兩次，回同一個索引', () => {
-    const cands = [unit({ z: -600, hpFraction: 0.4 }), unit({ z: -700, hpFraction: 0.4 })]
+    const cands = [unit({ z: -600 }), unit({ z: -700 })]
     const a = planFocusTarget(members, cands, IDX, cfg)!
     const b = planFocusTarget(members, cands, IDX, cfg)!
     expect(a.focusIndex).toBe(b.focusIndex)
@@ -1176,7 +1161,7 @@ describe('planFocusTarget', () => {
    */
   it('我方速度為零 → 錐形閘門放行，仍挑得出目標', () => {
     const still = [unit({ velocity: new Vector3(0, 0, 0) })]
-    const cands = [unit({ x: 800, z: 0, hpFraction: 0.3 })]
+    const cands = [unit({ x: 800, z: 0 })]
     expect(planFocusTarget(still, cands, [10], cfg)!.focusIndex).toBe(10)
   })
 })

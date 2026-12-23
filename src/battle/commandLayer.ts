@@ -44,7 +44,6 @@ export function makeCommandUnit(c: Combatant, ceilings: Map<AircraftSpec, number
     position: new Vector3(),
     velocity: new Vector3(),
     cornerRatio: 1,
-    hpFraction: 1,
     shotInstant: 0,
     serviceCeiling: ceiling,
     alive: c.alive,
@@ -170,11 +169,6 @@ export function stepCommandLayer(b: CommandBattle, dt: number): void {
     // 能量」對不起來。見 `ai/doctrine.ts` 的 `manoeuvreGFraction`
     const vc = manoeuvreSpeed(a.spec, a.state.position.y)
     u.cornerRatio = vc > 1e-3 ? a.state.velocity.length() / vc : 0
-    // 【滿血由 spec 給】`c.hp` 的上界是 `c.aircraft.spec.hp`（`World` 的
-    // respawn 就是抄它）。夾在 0 以上：受創超過滿血時 hp 會是負的
-    const full = a.spec.hp
-    const frac = full > 0 ? c.hp / full : 0
-    u.hpFraction = frac > 0 ? frac : 0
     // 【只為排名】射擊解強度的鏡像，見 command.ts 的 `idle`。
     //
     // 【玩家座位可能沒有 AiController，那時寫 0】人類在操縱的那一支分隊

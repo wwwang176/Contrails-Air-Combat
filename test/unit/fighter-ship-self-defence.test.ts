@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { Vector3 } from 'three'
 import { Aircraft } from '../../src/aircraft/Aircraft'
 import { AiController } from '../../src/ai/AiController'
 import { threatFactor } from '../../src/ai/assess'
+import { GAUGES } from '../../src/ai/gauges'
 import { createTargetBoard } from '../../src/ai/target'
 import { A6M5 } from '../../src/specs/a6m5'
 import { G4M } from '../../src/specs/g4m'
@@ -42,6 +43,8 @@ function setup(spec = A6M5) {
 }
 
 describe('掛炸彈戰鬥機攻艦自衛', () => {
+  afterEach(() => { GAUGES.shot = 1 })
+
   it('附近有敵機但沒有直接射擊威脅時，仍持續攻艦', () => {
     const { ai, self, c, attacker, update } = setup()
     // 挪到落點正好在船上的位置（沿 −Z 平飛），這時才要求保持正飛
@@ -102,6 +105,8 @@ describe('掛炸彈戰鬥機攻艦自衛', () => {
 
   for (const kind of ['友船', '沉船', '超距船'] as const) {
     it(`只有${kind}時不以攻艦自衛覆寫原本集火目標`, () => {
+      // 用集火命令釘住目標，才看得出是不是攻艦自衛改的；挑目標的推算開著時集火只是加分
+      GAUGES.shot = 0
       const { ai, update, threaten } = setup()
       const ship = createShip(0, SHIP_CLASSES.essex, kind === '友船' ? 'blue' : 'red', 0, 0, 0, 0)
       if (kind === '沉船') ship.alive = false

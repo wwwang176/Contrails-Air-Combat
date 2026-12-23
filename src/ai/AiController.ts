@@ -6,6 +6,8 @@ import { GAUGES } from './gauges'
 import { NEUTRAL_PILOT, type Pilot } from './pilot'
 import { Resolve } from './resolve'
 import { TARGET_WILL, TargetWill } from './targetWill'
+import { TargetPlan, type TargetSituation } from './targetPlan'
+import { HotEdge } from './hotEdge'
 import { createGroundRunPlan, type GroundRunPlan } from './groundRun'
 import { STALEMATE, Stalemate } from './stalemate'
 import { TurnPlan } from './turnPlan'
@@ -22,7 +24,7 @@ import {
 import { Vector3 } from 'three'
 import {
   alarmFactor, alarmRamp, considerThreatFrom, createSituation, evaluateEnergy,
-  evaluateGeometry, evaluateThreat, threatFactor, trackingFactor,
+  evaluateGeometry, evaluateThreat, THREAT_RANGE, threatFactor, trackingFactor,
 } from './assess'
 import {
   createRuleState, stepRules, DEFAULT_RULES, type Intent, type RuleConfig,
@@ -176,6 +178,13 @@ export class AiController implements Controller, ThreatNotice {
   private worth = new Float64Array(0)
   /** 換目標與掩護隊友的意願 */
   readonly will = new TargetWill()
+  /** 打每一架要幾秒，挑最快打得到的 */
+  readonly targetPlan = new TargetPlan()
+  /** 還遠的時候往哪裡飛 */
+  readonly hotEdge = new HotEdge()
+  private readonly situation: TargetSituation = {
+    known: new Uint8Array(0), held: -1, focus: -1, lead: -1, wingman: false, strayed: false, intercept: false, floor: 0,
+  }
   /** 戰意量表：想不想先離開 */
   readonly resolve = new Resolve()
   /** 上一步的血量，用來看有沒有被打中。NaN = 還沒量過 */
@@ -428,6 +437,8 @@ export class AiController implements Controller, ThreatNotice {
     this.awareness.reset()
     this.dangerField.clear()
     this.will.reset()
+    this.targetPlan.reset()
+    this.hotEdge.reset()
     this.resolve.reset()
     this.lastHp = NaN
     this.hitSinceDecision = false
@@ -796,6 +807,11 @@ export class AiController implements Controller, ThreatNotice {
       } else if (intercepting && this.board !== null) {
         this.targetIndex = this.convoyIntercept.targetIndex
         this.target = this.board.candidates[this.targetIndex]?.aircraft ?? null
+        // 還在編隊接近時沒有目標；進場之後才自己衡量先打誰
+        if (this.targetIndex >= 0 && this.gauged(self) && GAUGES.shot > 0) {
+          this.sizeUp(self, reference !== null)
+          this.applyWill(period, reference !== null, true)
+        } else this.will.reset()
       } else if (this.board) {
         const sized = this.gauged(self)
         if (sized) this.sizeUp(self, reference !== null)
@@ -809,17 +825,16 @@ export class AiController implements Controller, ThreatNotice {
           : selectTarget(
             this.targetState, this.board, this.selfIndex, period, this.targetConfig,
             sized && GAUGES.sight > 0 && this.pilot.vigilance < Infinity ? this.known : undefined,
-            sized && GAUGES.pick > 0 ? this.worth : undefined,
+            sized && GAUGES.pick > 0 && GAUGES.shot === 0 ? this.worth : undefined,
           )
         // 【這裡讀 `assignments` 是對的】上面那兩支函數就是它的作者
         this.targetIndex = this.selfIndex >= 0
           && this.selfIndex < this.board.assignments.length
           ? this.board.assignments[this.selfIndex]! : -1
-        // 【評分只是提議】真的換要等意願量表滿。集合令與任務攔截照命令；集火令只
-        // 指定長機打誰，僚機照樣自己衡量什麼時候跟過去
+        // 【評分只是提議】真的換要等意願量表滿。集合令照命令；集火令只是加分
         const free = this.order === null || this.order.kind === 'focus'
-        if (this.gauged(self) && free && (reference !== null || this.focusTarget === null)) {
-          this.applyWill(period, reference !== null)
+        if (this.gauged(self) && free && (reference !== null || this.focusTarget === null || GAUGES.shot > 0)) {
+          this.applyWill(period, reference !== null, false)
         } else this.will.reset()
       }
       // 【命令對僚機的意思】不是「你也飛去集合點」—— 那會讓編隊在路上散成
@@ -840,7 +855,8 @@ export class AiController implements Controller, ThreatNotice {
       // 【只覆寫長機】僚機走 LEVEL_FOCUS，那一級本來就有自衛與掩護插隊，
       // 「有人正在打我」不會被集火命令擋住。與集合點同一個手法：只操縱
       // 長機，編隊靠既有機制跟上，wingman.ts 一個字不動
-      if (!intercepting && this.focusTarget !== null && !reference) {
+      // 【量表服務的戰鬥機不覆寫】集火在挑目標時已經加分，旁邊有快得多就打得到的先打他
+      if (!intercepting && this.focusTarget !== null && !reference && !(this.gauged(self) && GAUGES.shot > 0)) {
         this.target = this.focusTarget
         // 【集火的權威索引在命令上】`assignments` 那一格是它自由選的那一架
         this.targetIndex = this.order !== null ? this.order.focusIndex : -1
@@ -1312,6 +1328,9 @@ export class AiController implements Controller, ThreatNotice {
             raw.aimWorld, this.sit.aspectAngle, this.sit.altitudeAdvantage, radius, self.state.velocity, DEFAULT_STEER,
           )
         } else this.turnPlan.reset()
+        // 【任務目標與救隊友照直飛過去】其餘的還遠時先往敵群靠，近了才對準他
+        if (gauged && GAUGES.hot > 0 && !intercepting && this.will.cover < 0 && target.spec.role === 'fighter'
+          && (order === null || order.kind === 'focus')) this.hotEdge.steer(self, target, raw.aimWorld)
       }
     } else this.turnPlan.reset()
     const defendingOrFighting = this.intent === 'defend' || this.intent === 'engage'
@@ -1490,7 +1509,7 @@ export class AiController implements Controller, ThreatNotice {
       if (!c.alive || c.team === me.team) continue
       const range = c.aircraft.state.position.distanceTo(p), seen = all || this.awareness.noticed(i)
       if (seen && c.aircraft.spec.role === 'fighter') this.dangerField.add(c.aircraft, range)
-      if (all || this.awareness.tracked(i) || range > AWARENESS.far || i === this.targetState.current || !wingman && this.called(board, me, i)) {
+      if (all || this.awareness.tracked(i) || range > AWARENESS.far || i === this.targetState.current || i === this.will.held || !wingman && this.called(board, me, i)) {
         this.known[i] = 1; any = true
       }
     }
@@ -1502,7 +1521,7 @@ export class AiController implements Controller, ThreatNotice {
     this.surface.groundStrafe.danger = GAUGES.flak > 0 ? this.dangerField : null
     // 【一架都不知道時照舊全部能挑】不然會停在原地沒有目標
     if (!any) this.known.fill(1)
-    if (GAUGES.pick === 0) return
+    if (GAUGES.pick === 0 || GAUGES.shot > 0) return
     for (let i = 0; i < n; i++) {
       const c = board.candidates[i]!
       if (!c.alive || c.team === me.team) continue
@@ -1522,23 +1541,39 @@ export class AiController implements Controller, ThreatNotice {
   }
 
   /** 把評分選出來的目標過一次意願量表，並把結果寫回選目標的狀態與指派板 */
-  private applyWill(dt: number, wingman: boolean): void {
+  private applyWill(dt: number, wingman: boolean, intercept: boolean): void {
     const board = this.board!
     const me = board.candidates[this.selfIndex]
     if (me === undefined || !me.alive) { this.will.reset(); return }
     let wanted = this.targetIndex
     const wing = this.wingmanState
-    const urgent = wingman && wing.level === LEVEL_SELF_DEFENCE
-    let now = false
-    const strayed = wingman && this.stationError > this.wingmanConfig.breakExit * 1.5
+    const shot = GAUGES.shot > 0
+    // 【有人瞄我歸防禦管】閃他不必先把他當目標；一有人掃過就換，會一直被牽著走
+    const urgent = !shot && wingman && wing.level === LEVEL_SELF_DEFENCE
+    let now = false, gain = NaN
+    const strayed = wingman && !intercept && this.stationError > this.wingmanConfig.breakExit * 1.5
     if (GAUGES.will > 0) {
-      if (wingman && wanted < 0 && !strayed) wanted = this.will.free(board, me, GAUGES.pick > 0 ? this.extra : null)
+      if (shot) {
+        const s = this.situation, lead = wingman ? board.assignments[this.stationReferenceIndex] ?? -1 : -1
+        s.known = this.known; s.held = this.will.held; s.wingman = wingman; s.strayed = strayed; s.intercept = intercept
+        s.focus = -1
+        if (!intercept && this.focusTarget !== null) {
+          for (let i = 0; i < board.candidates.length; i++) if (board.candidates[i]!.aircraft === this.focusTarget) s.focus = i
+        }
+        // 【長機還在接近時不跟】開場就陪他飛過去，編隊會融成一條線
+        s.lead = lead >= 0 && (intercept || wing.engaging && board.candidates[lead]!.aircraft.state.position
+          .distanceTo(board.candidates[this.stationReferenceIndex]!.aircraft.state.position) < THREAT_RANGE) ? lead : -1
+        s.floor = Math.max(this.seaHeight, this.output.sense.floor)
+        wanted = this.targetPlan.best(board, me, s, this.dangerField)
+        this.hotEdge.look(board, me, this.known)
+        if (wanted >= 0 && s.held >= 0) gain = this.targetPlan.of(s.held) - this.targetPlan.of(wanted)
+      } else if (wingman && wanted < 0 && !strayed) wanted = this.will.free(board, me, GAUGES.pick > 0 ? this.extra : null)
       // 【對這個人已經連續兩招沒辦法】附近還有別人就先換
       if (this.stalemate.tired > 0 && wanted === this.will.held && !this.hadShot) {
         const other = this.otherNear(board, me, wanted)
         if (other >= 0) { wanted = other; now = true }
       }
-      wanted = this.will.choose(board, me, wanted, now, urgent, this.hadShot, strayed, dt, this.pilot)
+      wanted = this.will.choose(board, me, wanted, now, urgent, this.hadShot, strayed, dt, this.pilot, gain)
     }
     if (GAUGES.cover > 0) {
       const busy = this.danger.level > this.rulesConfig.threatExit || this.hadShot || urgent

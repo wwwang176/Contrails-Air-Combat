@@ -367,17 +367,12 @@ export function planFlankOrder(
  *
  * **純函數**，理由同 `planFlankOrder`。
  *
- * 【挑血最少的，不是 `targetScore` 最高的】`targetScore` 吃 `Aircraft`
- * （要 orientation 算機首、要 `threatFactor`），收它會毀掉這一層能出考題的
- * 性質；用速度方向代替機首是一個近似，而近似會製造第二個「誰好打」的答案。
+ * 挑離小隊最近的一架。誰打得比較快由各機自己推算（`targetPlan.ts`），這裡
+ * 只決定整隊往哪一架集中。
  *
- * 而且「血最少」本來就是更對的判準：集火的整個賣點是**讓目標更快掉下來**，
- * 已經受創的那一架離掉下來最近 —— 這是史實的「打落單、打受傷」。
- * `targetScore` 回答的是另一個問題（「誰對**我**最有價值」，含威脅項與機會
- * 項），那是**單機**選目標的問題，不是**小隊集火**的問題。
+ * 【不看敵機的血量】玩家在畫面上看不出誰的血少，AI 也不能知道。
  *
- * 【可及性是閘門不是加權項】一個追不到的目標再好打也沒用。寫成加權會在
- * 「重傷但追不到」與「健康但就在眼前」之間挑錯，有測試守著。
+ * 【可及性是閘門】不在航向附近的再近也不挑：整隊要先掉頭才打得到。
  *
  * @param candidateIndices 與 `candidates` **平行**，內容是 `units` 的全域索引
  */
@@ -413,7 +408,6 @@ export function planFocusTarget(
   const cosCone = Math.cos(cfg.focusCone)
 
   let best = -1
-  let bestHp = Infinity
   let bestDist = Infinity
   for (let i = 0; i < candidates.length; i++) {
     const c = candidates[i]!
@@ -431,10 +425,8 @@ export function planFocusTarget(
       if (dlen >= MIN_HORIZONTAL && (dx * hx + dz * hz) / dlen < cosCone) continue
     }
 
-    // 血少的優先；同值取近的
-    if (c.hpFraction < bestHp || (c.hpFraction === bestHp && dist < bestDist)) {
+    if (dist < bestDist) {
       best = i
-      bestHp = c.hpFraction
       bestDist = dist
     }
   }

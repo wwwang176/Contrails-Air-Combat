@@ -84,15 +84,18 @@ describe('任務優先攔截護送編隊', () => {
     expect(s.board.assignments[3]).toBe(2)
   })
 
-  it('真正的近距離射擊威脅能插隊，解除後立即回到轟炸機', () => {
+  /** 閃避歸防禦管，不必先把威脅當成目標；目標跟著威脅換的話，會被路過的戰鬥機牽著走 */
+  it('真正的近距離射擊威脅會進入自衛，但攻擊目標仍是轟炸機', () => {
     const s = scene()
     s.tick()
     // P-51 在正後方同向飛行，對 109 有直接射擊解。
     s.fighter.state.position.set(0, 4000, 300)
     s.tick()
     expect(s.ai.convoyIntercept.phase).toBe('defend')
-    expect(s.ai.target).toBe(s.fighter)
-    expect(s.board.assignments[0]).toBe(1)
+    for (let i = 0; i < 480 && s.ai.intent !== 'defend'; i++) s.ai.update(s.self, DT, s.out)
+    expect(s.ai.intent).toBe('defend')
+    expect(s.ai.target).toBe(s.bomber)
+    expect(s.board.assignments[0]).toBe(2)
     s.fighter.state.position.set(2000, 4000, 300)
     s.tick()
     expect(s.ai.convoyIntercept.phase).toBe('intercept')
