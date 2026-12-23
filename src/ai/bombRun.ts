@@ -11,6 +11,7 @@ import type { Aircraft } from '../aircraft/Aircraft'
 import { EGRESS_TURNS, type StrikeProfile } from './strikeRun'
 import { deckHeightOf } from '../world/ships'
 import { SHIP_BREAK_RANGE } from './shipAttack'
+import { DEFAULT_STEER } from './steerConfig'
 import { DEFAULT_SAFETY, flightPathRate, recoveryAltitude, recoveryClearance } from './safety'
 import type { Box } from '../world/hit'
 import type { StrikeTarget } from '../world/strikeTarget'
@@ -658,6 +659,14 @@ export function resetBombAim(s: BombAimState): void {
 /** 修正量的角度上限，rad。 */
 const AIM_CLAMP = 30 * DEG
 
+const NOSE = /* @__PURE__ */ new Vector3()
+
+/** 目標在機頭前方 `turnFrontCone` 之內嗎。`dx, dy, dz` 是到目標的向量，`range` 是它的長度 */
+export function noseToward(self: Aircraft, dx: number, dy: number, dz: number, range: number): boolean {
+  const n = NOSE.set(0, 0, -1).applyQuaternion(self.state.orientation)
+  return n.x * dx + n.y * dy + n.z * dz >= range * Math.cos(DEFAULT_STEER.turnFrontCone)
+}
+
 /** 低於 `holdHeight` 時瞄準的最小仰角，rad：掉到 0 m 時的值，往上線性減到 0 */
 const HOLD_CLIMB = 6 * DEG
 
@@ -827,6 +836,9 @@ export function stepBombAim(
   state.released = wasReleased || wait >= 0
   state.missed = crossed && !state.released
   if (!steered) return
+  // 【目標還沒轉到前方就不接手】回頭是水平轉（`holdTurnLevel`）。這裡把瞄準換成指向地面
+  // 目標的話，飛機會一邊轉一邊往下栽，對準時已經低於放手的高度下限，整趟投不出去
+  if (!noseToward(self, dx, dy, dz, slant)) return
   const aim = state.aim.set(dx / slant, dy / slant, dz / slant)
   if (throwRange > MIN_ERROR) {
     // 【夾住修正量】前拋很短時（貼著船、機首朝下）除法會炸開，而一個
