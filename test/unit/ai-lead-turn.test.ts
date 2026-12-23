@@ -90,4 +90,16 @@ describe('提前轉彎', () => {
     expect(run(other, passing)).not.toBe(0)
     expect(other.update(me, passing, false, DT, new Vector3())).toBe(false)
   })
+
+  it('自己幾乎垂直往下時，水平航向相反只是交叉，不提前轉', () => {
+    const foe = plane(KI84, 120, -350, 180)
+    const from = (dive: number): Aircraft => {
+      const a = plane(F6F5, 0, 0, 0)
+      a.state.position.y = foe.state.position.y + 350 * Math.tan(dive * DEG)
+      a.state.velocity.set(0, -Math.sin(dive * DEG) * 145, -Math.cos(dive * DEG) * 145)
+      return a
+    }
+    expect(run(new LeadTurn(), foe, 1, new Vector3(), from(10))).not.toBe(0)
+    expect(run(new LeadTurn(), foe, 1, new Vector3(), from(60))).toBe(0)
+  })
 })

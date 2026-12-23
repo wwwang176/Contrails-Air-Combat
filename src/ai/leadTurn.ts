@@ -83,6 +83,9 @@ export class LeadTurn {
     // 【只管還沒交錯的】正在靠近、航向差得夠多才有提前轉的必要
     if (x * (u.x - v.x) + y * (u.y - v.y) + z * (u.z - v.z) >= 0
       || Math.abs(Math.atan2(v.x * u.z - v.z * u.x, v.x * u.x + v.z * u.z)) < LEAD_TURN.from) return
+    // 【兩架真的迎面才算】航跡的立體夾角也要夠大：自己幾乎垂直往下時，水平航向相反只是交叉，
+    // 照追就跟得上，提前轉反而把機頭帶開
+    if (v.angleTo(u) < LEAD_TURN.from) return
     const mine = Math.hypot(v.x, v.z), his = Math.max(1, Math.hypot(u.x, u.z)), ux = u.x / his, uz = u.z / his
     const rate = Math.max(0.05, bestSustainedTurnRateCached(self.spec, p.y)) * LEAD_TURN.rate, radius = mine / rate
     let least = Infinity
