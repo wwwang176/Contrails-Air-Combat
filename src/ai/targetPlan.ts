@@ -2,7 +2,9 @@ import type { Aircraft } from '../aircraft/Aircraft'
 import { G0 } from '../core/math'
 import { threatFactor } from './assess'
 import { CONES, type DangerField } from './dangerField'
-import { advance, AIM, body, measure, rollTime } from './flightForecast'
+import { limitAim } from './diveLimit'
+import { advance, AIM, body, measure, PULL, rollTime } from './flightForecast'
+import { recoveryClearance } from './safety'
 import { countLocks, type TargetBoard, type TargetCandidate } from './target'
 
 const RAD = Math.PI / 180
@@ -22,8 +24,6 @@ export const TARGET_PLAN = {
   turn: 75 * RAD, dip: 25 * RAD, rise: 15 * RAD,
   /** 每一架隔幾拍重算一次；手上那一架每拍都算 */
   every: 5,
-  /** 離地低於這個高度就不能再往下，m */
-  floor: 200,
   /** 少掉的總能量補回來要幾秒，算幾成。往下追是拿高度換速度，不算少掉 */
   energy: 0.25,
   /** 每遠一公里多算幾秒：路上他會轉、別人會插進來。差不多快的時候挑近的 */
@@ -64,10 +64,10 @@ function forecast(self: Aircraft, enemy: Aircraft, floor: number, zones: DangerF
   // 滾到位之前轉不動：正前方的不用滾
   const side = ME.dx * dz - ME.dz * dx > 0 ? 1 : -1, roll = off < T.cone ? 0 : Math.min(2, rollTime(self, ME, side))
   let x = 0, y = 0, z = 0, time = 0, danger = 0, look: number = CONES.step
+  const room = p.y - floor - recoveryClearance(self.spec), most = self.spec.limits.gPositive, load = RUN.load / PULL
   while (time < T.horizon && !(range < T.reach && off < T.cone)) {
     const lead = Math.min(2, range / 900) * Math.exp(-time / T.sure)
-    let ax = dx + e.x * lead, ay = dy + e.y * lead, az = dz + e.z * lead
-    if (p.y + y < floor + T.floor && ay < 0) ay = 0
+    const ax = dx + e.x * lead, ay = dy + e.y * lead, az = dz + e.z * lead
     const a = Math.max(1, Math.hypot(ax, ay, az))
     const cross = RUN.dx * az - RUN.dz * ax, along = RUN.dx * ax + RUN.dz * az, yaw = Math.atan2(cross, along)
     if (time < roll) { AIM.x = RUN.dx; AIM.y = RUN.dy; AIM.z = RUN.dz } else if (Math.abs(yaw) > T.turn) {
@@ -75,6 +75,8 @@ function forecast(self: Aircraft, enemy: Aircraft, floor: number, zones: DangerF
       const up = Math.max(-T.dip, Math.min(T.rise, Math.asin(ay / a))), c = Math.cos(up)
       AIM.x = Math.cos(h) * c; AIM.y = Math.sin(up); AIM.z = Math.sin(h) * c
     } else { AIM.x = ax / a; AIM.y = ay / a; AIM.z = az / a }
+    // 【太陡的拉不起來】直直往下最近，不過轉到一半就要改出，一槍都打不到
+    limitAim(AIM, RUN.dx, RUN.dy, RUN.dz, RUN.v, Math.min(load * RUN.v * RUN.v, most), room + y)
     advance(RUN, RUN.gMax, T.step)
     x += RUN.dx * RUN.v * T.step; y += RUN.dy * RUN.v * T.step; z += RUN.dz * RUN.v * T.step
     time += T.step

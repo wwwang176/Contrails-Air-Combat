@@ -11,6 +11,7 @@ import { HotEdge } from './hotEdge'
 import { createGroundRunPlan, type GroundRunPlan } from './groundRun'
 import { STALEMATE, Stalemate } from './stalemate'
 import { TurnPlan } from './turnPlan'
+import { limitDive } from './diveLimit'
 import { LeadTurn } from './leadTurn'
 import { LEAVE_PLAN, LeavePlan } from './leavePlan'
 import { Apart, coming, running } from './parting'
@@ -1383,6 +1384,10 @@ export class AiController implements Controller, ThreatNotice {
       // 卸載是收小拉桿，不是禁止換方向；換招仍套用同一份失速與能量拉桿上限。
       const stallPull = mode === 'unload' ? unloadPull(this.sit.stallMargin) : 1
       shrinkTowardNose(self, Math.min(stallPull, this.sit.pullCeiling), raw.aimWorld)
+    }
+    // 【追誰、怎麼轉都不能俯衝到拉不起來】排在所有攻擊的瞄準之後；防禦有自己的餘裕
+    if (gauged && GAUGES.dive > 0 && this.intent !== 'defend' && !defensiveChanged) {
+      limitDive(self, Math.max(this.seaHeight, this.output.sense.floor), raw.aimWorld)
     }
     // 【rally 與 flank 途中不交戰】兩份 spec 都這樣寫（第一份 §4.4、第二份
     // §4.4），而 `rallyCommand` 也確實把 `firing` 設成 false —— 但它只在

@@ -11,6 +11,9 @@ import type { FlightSpec } from '../specs/types'
  * 離開（`leavePlan.ts`）與防禦（`defencePlan.ts`）共用，不配置記憶體。
  */
 
+/** 推算時只用得到氣動過載上限的幾成 */
+export const PULL = 0.7
+
 /** 一架飛機此刻的性能：阻力兩項、推力、可用過載、速度上下限 */
 export interface Body {
   y: number; v: number; dx: number; dy: number; dz: number
@@ -35,7 +38,7 @@ export function measure(a: Aircraft, b: Body): void {
   const k = span > 0.1 && Number.isFinite(hard) ? Math.max(0, hard - flat) / span : 0
   b.induced = k * v * v / spec.mass; b.parasite = Math.max(0, flat - k * lo * lo) / (v * v) / spec.mass
   b.power = thrustAt(spec, y, v) * v / spec.mass
-  b.load = most * 0.7 / (v * v); b.gMax = spec.limits.gPositive * 0.6
+  b.load = most * PULL / (v * v); b.gMax = spec.limits.gPositive * 0.6
   b.best = bestSustainedTurnSpeedCached(spec, y); b.rate = Math.max(0.05, bestSustainedTurnRateCached(spec, y))
   b.most = spec.limits.vne * 0.92 / Math.sqrt(Math.max(0.1, a.diag.air.sigma || 1))
   b.climb = Math.max(4, specificExcessPower(spec, y, b.best * 1.1, 1))

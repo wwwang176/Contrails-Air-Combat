@@ -4,5 +4,5 @@
  */
 export const GAUGES = {
   stalemate: 1, matchup: 1, ground: 1, danger: 1, side: 1, aware: 1, will: 1, cover: 1, resolve: 1, plan: 1, leave: 1, defence: 1,
-  sight: 1, spread: 1, cones: 1, pick: 1, flak: 1, blind: 1, parting: 1, lead: 1, shot: 1, hot: 1,
+  sight: 1, spread: 1, cones: 1, pick: 1, flak: 1, blind: 1, parting: 1, lead: 1, shot: 1, hot: 1, dive: 1,
 }

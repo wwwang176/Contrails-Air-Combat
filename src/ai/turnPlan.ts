@@ -6,6 +6,7 @@ import {
 } from '../analysis/envelope'
 import { G0 } from '../core/math'
 import { CONES, type DangerField } from './dangerField'
+import { pullOut } from './diveLimit'
 import type { Pilot } from './pilot'
 import { pilotRoll } from './pilot'
 
@@ -36,7 +37,7 @@ export const TURN_PLAN = {
   keep: 1,
   /** 個人偏好的幅度，s */
   taste: 0.6,
-  /** 推算的最低點離地低於這個高度就不選，m */
+  /** 推算的最低點（含最後拉平要用掉的）離地低於這個高度就不選，m */
   floor: 200,
 }
 
@@ -51,6 +52,7 @@ export const TURN_OPTIONS: readonly Option[] = [
 export interface TurnForecast {
   /** 轉到位的秒數；時間內轉不到位的加上剩餘角度要的秒數 */ seconds: number
   /** 途中最多掉多少、結束時比開始高多少，m */ drop: number; rise: number
+  /** 途中任何一刻改成拉平，最低會比開始低多少，m */ deep: number
   /** 結束時的速度，m/s */ speed: number
   /** 結束時他比我高多少，m */ under: number
   /** 在他槍口前的秒數 */ exposed: number
@@ -110,7 +112,7 @@ function measure(self: Aircraft, target: Aircraft, turn: number): void {
 function forecast(o: Option, out: TurnForecast, self: Aircraft, zones: DangerField | null): void {
   const dt = TURN_PLAN.step
   let x = 0, y = 0, z = 0, v = K.v, dx = K.dx, dy = K.dy, dz = K.dz, ux = K.ux, uy = K.uy, uz = K.uz
-  let tx = K.rx, ty = K.ry, tz = K.rz, ex = K.ex, ez = K.ez, low = 0, exposed = 0, time = 0, off = Math.PI
+  let tx = K.rx, ty = K.ry, tz = K.rz, ex = K.ex, ez = K.ez, low = 0, deep = 0, exposed = 0, time = 0, off = Math.PI
   const p = self.state.position
   let flak = 0, look = CONES.step
   const cone = Math.cos(TURN_PLAN.lead), turnC = Math.cos(K.turn * dt), turnS = Math.sin(K.turn * dt)
@@ -153,13 +155,15 @@ function forecast(o: Option, out: TurnForecast, self: Aircraft, zones: DangerFie
     v = Math.max(40, v + a * dt)
     x += dx * v * dt; y += dy * v * dt; z += dz * v * dt
     low = Math.min(low, y)
+    // 【指到他不算完】機頭朝下指著他的那一刻高度還夠，接著拉平就不夠了
+    deep = Math.min(deep, y - pullOut(v, dy, Math.min(K.load / TURN_PLAN.pull * v * v, K.gMax)))
     tx += ex * dt; ty += K.ey * dt; tz += ez * dt
     const kx = ex * turnC - ez * turnS
     ez = ex * turnS + ez * turnC; ex = kx
     time += dt
   }
   out.seconds = time + (off > TURN_PLAN.done ? (off - TURN_PLAN.done) / K.rate : 0)
-  out.drop = -low; out.rise = y; out.speed = v; out.under = ty - y; out.exposed = exposed; out.flak = flak
+  out.drop = -low; out.deep = -deep; out.rise = y; out.speed = v; out.under = ty - y; out.exposed = exposed; out.flak = flak
 }
 
 /**
@@ -174,7 +178,7 @@ export class TurnPlan {
   choice = -1
   /** 上一次比較時各種轉法的代價，s */
   readonly costs = new Float64Array(TURN_OPTIONS.length)
-  private readonly result: TurnForecast = { seconds: 0, drop: 0, rise: 0, speed: 0, under: 0, exposed: 0, flak: 0 }
+  private readonly result: TurnForecast = { seconds: 0, drop: 0, deep: 0, rise: 0, speed: 0, under: 0, exposed: 0, flak: 0 }
   private wait = 0
   private rolls = 0
   private heading = NaN
@@ -239,7 +243,7 @@ export class TurnPlan {
         + Math.max(0, lost) / climb * TURN_PLAN.energy
         + Math.max(0, r.under) / climb * TURN_PLAN.below
       if (Math.abs(o.pitch) < 10 * RAD) cost += stale * TURN_PLAN.stale
-      if (y - r.drop < floor + TURN_PLAN.floor) cost += 100 + r.drop / climb
+      if (y - r.deep < floor + TURN_PLAN.floor) cost += 100 + r.drop / climb
       if (i === this.choice) cost -= TURN_PLAN.keep
       cost += pilotRoll(pilot, this.rolls * TURN_OPTIONS.length + i) * TURN_PLAN.taste
       this.costs[i] = cost
