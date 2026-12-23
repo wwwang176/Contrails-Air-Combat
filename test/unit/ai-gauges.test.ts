@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Vector3 } from 'three'
 import { AiController } from '../../src/ai/AiController'
 import { Awareness } from '../../src/ai/awareness'
-import { DangerGauge, DANGER } from '../../src/ai/dangerGauge'
+import { DangerGauge, DANGER, sweepRate } from '../../src/ai/dangerGauge'
 import { createGroundRunPlan, holdForHeight, pullOutDue } from '../../src/ai/groundRun'
 import { createPilot, NEUTRAL_PILOT, type Pilot } from '../../src/ai/pilot'
 import { Resolve } from '../../src/ai/resolve'
@@ -141,6 +141,27 @@ describe('危險量表', () => {
     expect(run(d, 6, 0, true)).toBeGreaterThan(DEFAULT_RULES.threatExit)
     expect(run(d, DANGER.clearSeconds + 1.2, 0, false)).toBeLessThan(DEFAULT_RULES.threatExit)
   })
+  it('機頭一掃而過漲不到要防禦；穩穩停在我身上、咬在後面、或被打中就立刻', () => {
+    const after = (sweep: number, hit: boolean, tail = false): number => {
+      const d = new DangerGauge()
+      // 平常沒危險的時間不能先欠著，等一下要補才漲得上來
+      for (let i = 0; i < 2400; i++) d.update(0, false, 0, false, 1 / 240, NEUTRAL_PILOT)
+      for (let i = 0; i < 72; i++) d.update(0.9, tail, 0, hit, 1 / 240, NEUTRAL_PILOT, sweep)
+      return d.level
+    }
+    expect(after(0.35, false)).toBeLessThan(DEFAULT_RULES.threatEnter)
+    expect(after(0.35, false)).toBeGreaterThan(0.05)
+    expect(after(0, false)).toBeGreaterThanOrEqual(0.9)
+    expect(after(0.35, true)).toBe(1)
+    expect(after(0.35, false, true)).toBeGreaterThanOrEqual(0.9)
+  })
+  it('從旁邊飛過的掃得快；跟在後面、迎面對著的幾乎不動', () => {
+    const me = plane(0, 3000, 0)
+    const level = (a: Aircraft): Aircraft => { a.diag.loadFactor = 1; return a }
+    expect(sweepRate(level(plane(0, 3000, 500)), me)).toBeLessThan(0.02)
+    expect(sweepRate(level(plane(0, 3000, -500, Math.PI)), me)).toBeLessThan(0.02)
+    expect(sweepRate(level(plane(300, 3000, -300, Math.PI)), me)).toBeGreaterThan(0.3)
+  })
   it('被打中直接滿，而且不再逞強把這一輪打完', () => {
     const d = new DangerGauge()
     d.update(0.4, true, 0.5, false, 1 / 240, NEUTRAL_PILOT)
@@ -224,6 +245,14 @@ describe('戰意量表', () => {
     }
     expect(left).toBeGreaterThan(1)
     expect(left).toBeLessThan(40)
+  })
+
+  it('沒有人朝我飛來就不離開；離開到一半沒人追了，馬上結束', () => {
+    const r = new Resolve(), step = (chased: boolean): boolean => r.update(1, 8, 0, 600, false, 0.1, NEUTRAL_PILOT, chased)
+    for (let i = 0; i < 200; i++) expect(step(false)).toBe(false)
+    expect(step(true)).toBe(true)
+    expect(step(true)).toBe(true)
+    expect(step(false)).toBe(false)
   })
 })
 

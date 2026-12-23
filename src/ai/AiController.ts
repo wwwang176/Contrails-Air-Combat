@@ -1,7 +1,7 @@
 import { AttackManeuvers } from './attackManeuvers'
 import { AWARENESS, Awareness } from './awareness'
 import { DangerField, PICK, pickSeconds } from './dangerField'
-import { DangerGauge } from './dangerGauge'
+import { DangerGauge, sweepRate } from './dangerGauge'
 import { GAUGES } from './gauges'
 import { NEUTRAL_PILOT, type Pilot } from './pilot'
 import { Resolve } from './resolve'
@@ -11,6 +11,7 @@ import { STALEMATE, Stalemate } from './stalemate'
 import { TurnPlan } from './turnPlan'
 import { LeadTurn } from './leadTurn'
 import { LEAVE_PLAN, LeavePlan } from './leavePlan'
+import { Apart, coming, running } from './parting'
 import { createCommandOutputState, emitAiCommand, resetCommandOutputTerrain } from './commandOutput'
 import { DefenceManeuvers } from './defenceManeuvers'
 import { DefenceThreats } from './defenceThreats'
@@ -161,6 +162,7 @@ export class AiController implements Controller, ThreatNotice {
   /** 打完一輪怎麼離開 */
   readonly leavePlan = new LeavePlan()
   readonly leadTurn = new LeadTurn()
+  private readonly apart = new Apart()
   private readonly leadAim = new Vector3()
   /** 危險量表：被追的時候多緊張，決定防禦守到什麼時候 */
   readonly danger = new DangerGauge()
@@ -404,6 +406,7 @@ export class AiController implements Controller, ThreatNotice {
     this.turnPlan.reset()
     this.leavePlan.reset()
     this.leadTurn.reset()
+    this.apart.reset()
     this.danger.reset()
     this.hadShot = false
     this.defensive.reset()
@@ -1076,7 +1079,7 @@ export class AiController implements Controller, ThreatNotice {
       const range = q.distanceTo(p)
       const tail = attackerVisible && group.tail && range < DANGER_TAIL_RANGE
       danger = this.danger.update(
-        danger, tail, tail ? 1 - range / DANGER_TAIL_RANGE : 0, hit && attackerVisible, dt, this.pilot,
+        danger, tail, tail ? 1 - range / DANGER_TAIL_RANGE : 0, hit && attackerVisible, dt, this.pilot, danger > 0 ? sweepRate(attacker, self) : 0,
       )
       danger = this.danger.felt(this.hadShot, range, this.pilot)
     }
@@ -1184,6 +1187,7 @@ export class AiController implements Controller, ThreatNotice {
       dt, this.leadAim,
     )
     if (crossing) { this.intent = 'approach'; this.rules.trackExtend = 0 }
+    const apart = this.gaugesEnabled && this.apart.update(self, target, dt)
     // 【離開的理由各條規則自己判斷，怎麼離開歸這裡】選定就做完；被咬、接到命令、有射擊
     // 機會時放手。對手不是戰鬥機的照舊：他不會追過來
     if (gauged && GAUGES.leave > 0 && (order === null || order.kind === 'focus') && target.spec.role === 'fighter'
@@ -1195,10 +1199,10 @@ export class AiController implements Controller, ThreatNotice {
       // 規則與空層鎖處理；當成離開的話，會把正後方的位置白白讓掉，也爬不回原本那一層
       const wanted = this.intent === 'extend' && (poor || r.trackExtend > 0 || leaving
         || this.sit.angleOffTail > LEAVE_PLAN.facing && !Number.isFinite(this.band.perch))
-      if (plan.update(self, target, wanted, weak, this.sit.aspectAngle, ground, this.pilot, dt, this.others())) this.intent = 'extend'
+      if (plan.update(self, target, wanted, weak, this.sit.aspectAngle, ground, this.pilot, dt, this.others(), apart)) this.intent = 'extend'
       // 已經夠遠、或剛離完：回頭去找機會，規則那邊的理由可能還沒消失。自己太慢或太低時
-      // 不回頭，照規則先補回來，慢慢迎上去只是給他打
-      else if (wanted && !leaving && !slow) { this.intent = 'approach'; this.rules.trackExtend = 0 }
+      // 不回頭，照規則先補回來，慢慢迎上去只是給他打；兩架背對背飛開時沒有這個顧慮
+      else if (!leaving && (wanted && !slow || this.intent === 'extend' && apart)) { this.intent = 'approach'; this.rules.trackExtend = 0 }
     } else this.leavePlan.stop()
 
     // ── 240 Hz：轉向、開火 ────────────────────────────────
@@ -1250,6 +1254,10 @@ export class AiController implements Controller, ThreatNotice {
         && (this.sit.airframeTurnAdvantage < -this.rulesConfig.turnEnter || highYoYo),
       DEFAULT_STEER, highYoYo,
     )
+    if (gauged && target.spec.role === 'fighter' && Number.isFinite(this.band.perch) && running(self, target)) {
+      if (this.band.kind === 'regain') { this.band.kind = 'level'; this.band.anchor = self.state.position.y }
+      clearBandPerch(this.band)
+    }
     stepBand(
       this.band,
       this.intent === 'engage' || this.intent === 'approach' || this.intent === 'merge',
@@ -1345,7 +1353,7 @@ export class AiController implements Controller, ThreatNotice {
       // 【掠襲拉回高處與「拉開」「回升」是同一個方向】擋在外面的話，他會在最有
       // 本錢拉起來的那幾秒照舊規則轉回去跟著繞
       attackAllowed && this.leavePlan.choice < 0 && (this.stalemate.slashing ? pressing || this.intent === 'extend' : pressing && this.band.kind !== 'regain'),
-      this.pilot,
+      this.pilot, apart,
     )
     const offensiveChanged = breaking || this.offensive.update(
       self, target, this.basis, dt, raw,
@@ -1561,14 +1569,17 @@ export class AiController implements Controller, ThreatNotice {
     const board = this.board!
     const me = board.candidates[this.selfIndex]
     if (me === undefined) return
-    let odds = 0
+    let odds = 0, chased = false
     for (const c of board.candidates) {
       if (!c.alive || c === me || c.aircraft.spec.role !== 'fighter') continue
-      if (c.aircraft.state.position.distanceTo(self.state.position) < ODDS_RANGE) odds += c.team === me.team ? -1 : 1
+      if (c.aircraft.state.position.distanceTo(self.state.position) >= ODDS_RANGE) continue
+      if (c.team === me.team) odds--
+      // 【只算朝我飛來的】掛彈去炸船的一大群從旁邊飛過，不是寡不敵眾
+      else if (coming(self, c.aircraft)) { odds++; chased = true }
     }
     this.resolve.update(
       me.hp === undefined ? 1 : me.hp / self.spec.hp, odds, this.sit.energyAdvantage, this.sit.nearestRange,
-      this.hadShot, dt, this.pilot,
+      this.hadShot, dt, this.pilot, chased,
     )
   }
 

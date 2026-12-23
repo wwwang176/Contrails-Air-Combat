@@ -1,7 +1,7 @@
 import type { Vector3 } from 'three'
 import type { Aircraft } from '../aircraft/Aircraft'
 import { bestSustainedTurnRateCached } from '../analysis/envelope'
-import { bending, PARTING } from './parting'
+import { bending } from './parting'
 
 const RAD = Math.PI / 180, TAU = 2 * Math.PI
 
@@ -14,8 +14,8 @@ export const LEAD_TURN = {
    * 小了對頭那一輪來不及打
    */
   gap: 200,
-  /** 他得照直飛滿這麼久，s */
-  steady: 0.5,
+  /** 他每秒轉不到這麼多才算照直飛，弧度/秒；得照直飛滿 `steady` 秒 */
+  straight: 0.1, steady: 0.5,
   /** 整圈平均轉得比最佳持續轉彎快幾倍；滾到位要幾秒 */
   rate: 1.1, roll: 0.6,
   /** 轉到航向只差這麼多就交回正常追擊；也是瞄準點離航向的水平夾角 */
@@ -59,7 +59,7 @@ export class LeadTurn {
     if (target !== this.target || !eligible) { this.reset(); this.target = target }
     if (!eligible) return false
     const p = self.state.position, q = target.state.position, v = self.state.velocity, u = target.state.velocity
-    this.steady = bending(target) < PARTING.straight ? this.steady + dt : 0
+    this.steady = bending(target) < LEAD_TURN.straight ? this.steady + dt : 0
     if (this.side === 0) {
       if (this.steady >= LEAD_TURN.steady) this.choose(self, target)
       this.elapsed = 0

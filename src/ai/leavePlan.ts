@@ -137,21 +137,22 @@ export class LeavePlan {
 
   /**
    * 每步一次，`wanted` 是規則此刻想不想離開，`weak` 是太慢、太低或能量輸他
-   * （轉不贏他的沒恢復之前不回頭），`aspect` 是機頭離他多少。回傳 true = 正在離開。
+   * （轉不贏他的沒恢復之前不回頭），`aspect` 是機頭離他多少，`apart` 是兩架正背對背飛開。
+   * 回傳 true = 正在離開。
    *
    * 【離完先回頭找一次機會】離開的理由（轉不到、太慢、比他弱）常常在夠遠之後還成立，
    * 只看理由的話，每兩秒離開一次又回頭一次。對準過他就算找過了，隨時可以再走
    */
   update(
     self: Aircraft, target: Aircraft, wanted: boolean, weak: boolean, aspect: number, floor: number,
-    pilot: Pilot, dt: number, cones: DangerField | null = null,
+    pilot: Pilot, dt: number, cones: DangerField | null = null, apart = parted(self, target),
   ): boolean {
     this.rest = aspect < LEAVE_PLAN.aimed ? 0 : Math.max(0, this.rest - dt)
     if (this.choice < 0 && wanted && this.rest <= 0) this.slash = slasher(matchup(self, target, this.edge))
     // 【轉得贏他的不等恢復】他本來就該靠轉彎打，直線又跑不掉，等下去只會一路給人追
     if (this.edge.turn > LEAVE_PLAN.turner) weak = false
     // 【他也在飛走時不拉開】拉遠是為了掉頭時不被追上，沒人追就不必
-    if (parted(self, target)) {
+    if (apart) {
       if (this.choice >= 0) this.finish(self)
       return false
     }

@@ -167,10 +167,12 @@ export class Stalemate {
    * @param aspect 機頭離目標多少，rad
    * @param angleOffTail 離目標正後方多少，rad
    * @param shooting 此刻瞄準條件成立（不管點放開不開）
+   * @param apart 兩架正背對背飛開
    */
   update(
     self: Aircraft, target: Aircraft, range: number, aspect: number, angleOffTail: number,
     shooting: boolean, dt: number, out: Command, eligible: boolean, pilot: Pilot = NEUTRAL_PILOT,
+    apart = parted(self, target),
   ): boolean {
     this.tired = Math.max(0, this.tired - dt)
     this.sinceMove += dt
@@ -188,8 +190,8 @@ export class Stalemate {
     if (this.timer >= 0.1) { this.gauge(self, target, range, aspect, angleOffTail, shooting, pilot); this.timer = 0 }
     if (this.phase !== 'off') {
       this.elapsed += dt
-      if (!eligible || this.done(self, range, shooting) || parted(self, target)) this.finish()
-    } else if (eligible && this.level >= 1 && !shooting && !parted(self, target)) this.begin(self, target, range, aspect, pilot)
+      if (!eligible || this.done(self, range, shooting) || apart) this.finish()
+    } else if (eligible && this.level >= 1 && !shooting && !apart) this.begin(self, target, range, aspect, pilot)
     // 剛打斷的那一步交回正常流程
     if (this.phase === 'off') return false
     this.command(self, target, out)

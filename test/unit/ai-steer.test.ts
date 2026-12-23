@@ -697,6 +697,23 @@ describe('steerCommand', () => {
     expect(cmd.aimWorld.equals(off)).toBe(true)
   })
 
+  it('俯衝角隨離地高度連續變化，離地補償開始作用的那個高度上下不跳', () => {
+    scene([0, 4000, -600], [0, 0, -180])
+    sit.cornerRatio = 1
+    k.diveIas = 200
+    let last = NaN, jump = 0, low = 0
+    for (let y = 300; y <= 1500; y += 10) {
+      self.state.position.y = y
+      steerCommand('extend', 'normal', sit, basis, self, 0, k, createDefendState(), null, cmd)
+      const pitch = Math.asin(cmd.aimWorld.y)
+      if (y > 300) jump = Math.max(jump, Math.abs(pitch - last))
+      last = pitch; low = Math.min(low, pitch)
+    }
+    k.diveIas = 0
+    expect(low).toBeCloseTo(-DEFAULT_STEER.divePitch, 3)
+    expect(jump).toBeLessThan(2 * Math.PI / 180)
+  })
+
   it('diveIas 開著但貼海 → 離地餘裕蓋過俯衝，不往下', () => {
     scene([0, 4000, -600], [0, 0, -180])
     sit.cornerRatio = 1
