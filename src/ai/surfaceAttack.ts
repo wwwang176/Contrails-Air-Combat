@@ -7,6 +7,7 @@ import type { Team } from '../world/team'
 import type { GroundUnitId } from '../specs/ground'
 import { BOMB_BLAST_RADIUS, BOMB_SALVO_INTERVAL, type BombBay } from '../weapons/bomb'
 import type { OrdnanceKind } from '../weapons/stores'
+import { GAUGES } from './gauges'
 import type { TargetBoard } from './target'
 import type { TerrainSource } from './terrainSense'
 import type { FireAim } from './fire'
@@ -195,13 +196,20 @@ export function strafeGround(
     resetGroundStrafe(s.groundStrafe)
     return false
   }
-  // 【離場途中也挑】挑到的是下一趟要打的那一台；離場拉開到它的回頭門檻才轉回來
+  // 【一趟認定一台】進場中別台變得比較近也不改挑，機頭才不會在兩台之間擺來擺去。
+  // 只在離場途中、剛從空戰回來（航次狀態已清）、或手上那一台打不了時才挑。
+  //
+  // 離場途中挑到的是下一趟要打的那一台；離場拉開到它的回頭門檻才轉回來
   // （`groundStrafeCommand` 換目標時不打斷離場）。
   //
   // 【每一步都要複查】上一個決策拍之後它可能已經被打掉或起飛離場 —— 當場補挑，
   // 不等下一拍：少了這一格，掃射狀態會被清掉，離場做到一半就變成回頭進場
   const held = s.groundAim >= 0 ? ctx.groundTargets[s.groundAim] : undefined
-  if (decide || (held !== undefined && !held.alive)) {
+  const keep = GAUGES.pass > 0 && held !== undefined && held.alive
+    && s.groundStrafe.phase === 'approach' && s.groundStrafe.target === held
+    && (onlyUnit === null || held.unit.id === onlyUnit)
+    && self.state.position.distanceTo(held.position) <= SHIP_ATTACK_RANGE
+  if (!keep && (decide || (held !== undefined && !held.alive))) {
     s.groundAim = pickGroundTarget(
       self.state.position, me.team, ctx.groundTargets, SHIP_ATTACK_RANGE, onlyUnit,
     )
