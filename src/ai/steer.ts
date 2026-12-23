@@ -803,9 +803,16 @@ export function steerCommand(
     && (intent === 'engage' || intent === 'approach' || intent === 'merge')
   ) {
     const regain = band.kind === 'regain'
+    const gap = band.altitude - self.state.position.y
+    let pitch = bandError(gap, cfg) * (regain ? cfg.bandRegainPitch : cfg.bandMaxPitch)
+    // 【離得遠就慢慢降】不比直線飛到交會點更陡：迎面來的在半路就碰上，照接近率扣掉他
+    // 那一段。只看高度差的話，九公里外就會翻身俯衝，早早丟掉高度
+    if (pitch < 0) {
+      const run = sit.range * Math.min(1, self.state.velocity.length() / Math.max(1, sit.closureRate))
+      pitch = Math.max(pitch, Math.atan2(gap, Math.max(1, run)))
+    }
     applyPitchToward(
-      bandError(band.altitude - self.state.position.y, cfg)
-        * (regain ? cfg.bandRegainPitch : cfg.bandMaxPitch),
+      pitch,
       regain ? band.hold * stallPull : band.hold, out.aimWorld,
     )
   }
