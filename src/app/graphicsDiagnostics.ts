@@ -4,6 +4,7 @@ import { PROP_DISC_RENDER_ORDER } from '../render/geometry/assembly'
 import { SKY_RENDER_ORDER } from '../render/sky'
 import { CULL } from '../render/cullRuns'
 import { OCEAN_CULL } from '../render/oceanGeometry'
+import { GROUND_DETAIL } from '../render/groundDetail'
 import { GROUND_ROUGH, GROUND_SPECULAR } from '../render/matteGround'
 import type { Terrain } from '../render/terrain'
 
@@ -139,6 +140,12 @@ export function createGraphicsDiagnostics(source: GraphicsDiagnosticsSource) {
     __groundRough(v?: number): number {
       if (v !== undefined) GROUND_ROUGH.value = v
       return GROUND_ROUGH.value
+    },
+
+    /** 地面細節（`groundDetail.ts`）的開關與強度。同頁 A/B 用 */
+    __groundDetail(patch: Partial<Record<keyof typeof GROUND_DETAIL, number>> = {}) {
+      for (const [k, v] of Object.entries(patch)) GROUND_DETAIL[k as keyof typeof GROUND_DETAIL].value = v
+      return Object.fromEntries(Object.entries(GROUND_DETAIL).map(([k, u]) => [k, u.value]))
     },
 
     /**

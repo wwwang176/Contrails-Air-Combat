@@ -734,3 +734,17 @@ export function fieldGlslWithSite(
   const head = site.scars === undefined ? '' : SCARS_DECL + SCARS_FN
   return head + base.slice(0, at) + siteGlsl(site, share) + '\n' + base.slice(at)
 }
+
+/**
+ * 同一支算式，另外寫出這一點的作物行：`fieldRow` = (垂直於行的方向 x、z, 垂直於行的座標 m, 深淺)。
+ * 樹林、路、樹籬、空地沒有行，第四個分量是 0。給地面的細節（`groundDetail.ts`）用，
+ * 顏色與不寫它時相同
+ */
+export function fieldGlslWithRows(glsl: string): string {
+  const stripe = '  col *= stripe(q, STRIPE_PERIOD, amp);\n'
+  if (glsl.split(stripe).length !== 2) throw new Error('fieldGlslWithRows：找不到條紋那一行')
+  return 'vec4 fieldRow = vec4(0.0);\n' + glsl.replace(stripe, stripe
+    + '  fieldRow = vec4(cs, -sn, q.x, amp > 0.0 ? 1.0 : 0.0);\n')
+    .replace('  if (isOpenParcel(parcel, fh)) {\n', '  if (isOpenParcel(parcel, fh)) {\n    fieldRow.w = 0.0;\n')
+    .replace(', fieldFar), hedgeCover);\n', ', fieldFar), hedgeCover);\n  fieldRow.w *= 1.0 - hedgeCover;\n')
+}

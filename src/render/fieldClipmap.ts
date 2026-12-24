@@ -3,7 +3,8 @@ import {
   PlaneGeometry, RGFormat, Scene, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget,
   type BufferGeometry, type DataTexture, type WebGLProgramParametersWithUniforms, type WebGLRenderer,
 } from 'three'
-import { fieldGlslWithSite } from './fieldShaders'
+import { fieldGlslWithRows, fieldGlslWithSite } from './fieldShaders'
+import { groundDetailGlsl, groundDetailUniforms } from './groundDetail'
 import {
   OPEN_CONIFER_SHARE, OPEN_TREE_SCALE, OPEN_WOOD_DENSITY, WOOD_GRID, type RegionCandidates,
 } from './fields'
@@ -249,6 +250,8 @@ export interface FieldClipmapOptions {
   readonly viewShade?: ViewShade
   /** 近圖邊緣漸變到遠圖的寬度，佔近窗半寬的比例 */
   readonly edgeBlend?: number
+  /** 地面疊上凹凸與深淺的細節（`groundDetail.ts`） */
+  readonly detail?: boolean
 }
 
 export interface FieldClipmapStats {
@@ -330,6 +333,7 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
   const shade = opts.viewShade
   /** 遠處的樣子要不要多烘一張樹冠份量 —— 見 `viewShade` 選項 */
   const tree = shade !== undefined
+  const detail = opts.detail === true
   const glsl = fieldGlslWithSite(opts.season, opts.site, cand !== undefined, opts.open ?? false, tree)
   /**
    * 候選表的兩個 uniform，加上戰場痕跡的圖集（有的話）；烘圖材質與地面材質各掛一份
@@ -738,7 +742,7 @@ float canopyMatte = 0.0;`
   }`
   const material = new MeshStandardMaterial({ flatShading: true, roughness: ROUGHNESS })
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-    Object.assign(shader.uniforms, U, candUniforms())
+    Object.assign(shader.uniforms, U, candUniforms(), detail ? groundDetailUniforms(anisotropy) : {})
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vFarmWorld;${tree && !perPixel ? `
 varying vec3 vCanopyKB; varying vec3 vCanopyKC;
@@ -759,11 +763,14 @@ uniform vec2 uCam; uniform float uInner; uniform float uInnerBand; uniform float
 uniform float uBypass;
 ${midDecl}
 ${horizonDecl}${treeDecl()}
-${glsl}
+${detail ? fieldGlslWithRows(glsl) + groundDetailGlsl(opts.season) : glsl}
 ${horizonColour}`)
       .replace('#include <color_fragment>', `
 {
-  vec2 w = vFarmWorld.xz;
+  vec2 w = vFarmWorld.xz;${detail ? `
+  // 【先歪再查】田界與路的邊跟著細節不規則；窗的判斷也用歪過的座標，差不到兩公尺
+  vec2 w0 = w; vec2 gx0 = dFdx(w); vec2 gy0 = dFdy(w);
+  if (uDetailOn > 0.5) w = detailWarp(w, gx0, gy0);` : ''}
   // 【導數在分支外算】fract 在 0↔1 交界會讓導數爆掉、mip 掉到最小那一級而畫出
   // 一條線，所以用 textureGrad 配 world/span 的導數；導數指令不能放進分支
   vec2 qN = w / uNearSpan;
@@ -797,8 +804,15 @@ ${horizonColour}`)
     c = proc ? mix(c, t, tIn) : t;${tree ? `
     s = proc ? mix(s, ts, tIn) : ts;` : ''}
   }${treeShade()}
-  diffuseColor.rgb = c;
+  diffuseColor.rgb = ${detail ? `uDetailOn > 0.5 ? detailShade(c, w0, gx0, gy0, ${tree ? 'canopyMatte' : '0.0'}) : c` : 'c'};
 }`)
+    if (detail) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = clamp(roughnessFactor - detailRough, 0.3, 1.0);`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+normal = normalize(normal - (viewMatrix * vec4(detailSlope.x, 0.0, detailSlope.y, 0.0)).xyz);`)
+    }
     if (tree) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 totalEmissiveRadiance += canopyLight;
@@ -810,7 +824,7 @@ reflectedLight.indirectSpecular *= 1.0 - canopyMatte;`)
   material.customProgramCacheKey = () =>
     `field-clipmap:${opts.season}:${opts.site === undefined ? '' : 'site'}:${cand === undefined ? '' : 'cand'}`
     + `:${opts.open === true ? 'open' : ''}:${horizon === null ? '' : 'horizon'}:${mid === null ? '' : 'mid'}`
-    + `:${tree ? (perPixel ? 'tree-px' : 'tree-vx') : ''}:${id}`
+    + `:${tree ? (perPixel ? 'tree-px' : 'tree-vx') : ''}:${detail ? 'detail' : ''}:${id}`
   matteGround(material)
 
   return {
