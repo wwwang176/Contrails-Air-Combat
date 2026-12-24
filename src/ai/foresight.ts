@@ -28,6 +28,12 @@ export const FORESEE = {
    * 閃躲的人比較難打；直飛與直線橫越的人不受影響
    */
   read: 0.5,
+  /**
+   * 盯著同一架看，多久看出他慣常怎麼轉，s：`read` 沒看出來的那一份照慣常的轉法補。一直往同
+   * 一邊轉的人越久越準，這麼久之後補上約六成；左右甩的人平均起來沒有慣常的轉法，剛換邊時還
+   * 會補錯邊。短了，硬轉的人更快被抓到，左右甩的人更好閃
+   */
+  learn: 2,
   /** 多遠以內才用，m */
   far: 1600,
 }
@@ -41,7 +47,8 @@ const BANK = createBankAttitude()
  * 追瞄時眼中的敵機：看到的是反應延遲之前的他，照他那時的動向推算到現在。
  *
  * 【直線飛的沒有延遲】他一路橫越，推算的就是他真正的位置，可以先到前面等他。他在轉彎時只看
- * 得出 `read` 那幾成，瞄點落在轉彎的外側；他突然反轉的時候還要再錯一段反應延遲。
+ * 得出 `read` 那幾成，瞄點落在轉彎的外側，一直往同一邊轉才會越看越準；他突然反轉的時候還要
+ * 再錯一段反應延遲。
  */
 export class Foresight {
   private readonly track = new Float64Array(SLOTS * 6)
@@ -51,6 +58,8 @@ export class Foresight {
   /** 推算出來他現在的位置與速度 */
   readonly position = new Vector3()
   readonly velocity = new Vector3()
+  /** 盯著他的這段時間看出來他慣常怎麼轉，世界座標 rad/s；換一架就重新看 */
+  private readonly habit = new Vector3()
   /** 照推算要瞄的方向，單位向量；`aim` 回傳 false 時無意義 */
   readonly toward = new Vector3()
   /** 機背要朝的方向，單位向量；`aim` 回傳 false 時無意義 */
@@ -61,7 +70,7 @@ export class Foresight {
   /** 每個物理步呼叫一次。`lag` 是反應延遲，s；`read` 是他的轉彎算進去幾成。熱路徑，不配置 */
   watch(target: Aircraft, lag: number, dt: number, read = 1): void {
     const p = target.state.position, v = target.state.velocity, k = this.track
-    if (target !== this.target) { this.target = target; this.write = 0; this.count = 0 }
+    if (target !== this.target) { this.target = target; this.write = 0; this.count = 0; this.habit.set(0, 0, 0) }
     const o = this.write * 6
     k[o] = p.x; k[o + 1] = p.y; k[o + 2] = p.z; k[o + 3] = v.x; k[o + 4] = v.y; k[o + 5] = v.z
     const span = Math.max(1, Math.round(FORESEE.watch / dt)), back = Math.min(this.count, SLOTS - 1 - span, Math.round(lag / dt))
@@ -70,7 +79,10 @@ export class Foresight {
     const far = Math.min(this.count, back + span)
     if (back > 0 && far > back) {
       const e = this.slot(far), t = back * dt
-      A.set(k[s + 3]! - k[e + 3]!, k[s + 4]! - k[e + 4]!, k[s + 5]! - k[e + 5]!).multiplyScalar(read / ((far - back) * dt))
+      A.set(k[s + 3]! - k[e + 3]!, k[s + 4]! - k[e + 4]!, k[s + 5]! - k[e + 5]!).divideScalar((far - back) * dt)
+      NOW.crossVectors(this.velocity, A).divideScalar(Math.max(1, this.velocity.lengthSq()))
+      this.habit.addScaledVector(NOW.sub(this.habit), Math.min(1, dt / FORESEE.learn))
+      A.multiplyScalar(read).addScaledVector(NOW.crossVectors(this.habit, this.velocity), 1 - read)
       this.position.addScaledVector(this.velocity, t).addScaledVector(A, t * t / 2)
       this.velocity.addScaledVector(A, t)
     } else if (back > 0) this.position.addScaledVector(this.velocity, back * dt)

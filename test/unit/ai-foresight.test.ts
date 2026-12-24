@@ -32,6 +32,13 @@ function follow(seconds: number, turn: (t: number) => number, sight = new Foresi
   return miss
 }
 
+/** 不累積他慣常的轉法時的結果 */
+function unlearned<T>(run: () => T): T {
+  const was = FORESEE.learn
+  FORESEE.learn = Infinity
+  try { return run() } finally { FORESEE.learn = was }
+}
+
 /** 他在 600 m 外、機鼻右邊 `off` 度，以每秒 `across` 公尺往右橫移，自己帶 `bank` 度坡度（正 = 右）；回傳機背要朝哪與瞄準偏右多少 */
 function crossing(off: number, across = 130, spec = P51D, bank = 0, range = 600): { lift: Vector3; right: number } {
   const me = make(spec, 0, 0), foe = make(BF109K4, Math.sin(off * DEG) * range, -Math.cos(off * DEG) * range), sight = new Foresight()
@@ -57,11 +64,30 @@ describe('照反應延遲之前看到的推算敵機現在在哪', () => {
   })
 
   it('他的轉彎只算進去幾成：轉彎時照比例偏，直飛照樣準', () => {
-    const miss = (rate: number, read: number): number => follow(3, () => rate, new Foresight(), read).at(-1)!
+    const miss = (rate: number, read: number): number => unlearned(() => follow(3, () => rate, new Foresight(), read).at(-1)!)
     expect(miss(0, 0)).toBeLessThan(0.01)
     const none = miss(25, 0), half = miss(25, 0.5), all = miss(25, 1)
     expect(half / none).toBeCloseTo(0.5, 1)
     expect(all).toBeLessThan(none / 5)
+  })
+
+  it('他一直往同一邊轉，越看越準', () => {
+    const turn = () => 25, fresh = unlearned(() => follow(3, turn, new Foresight(), 0.5).at(-1)!)
+    const miss = follow(8, turn, new Foresight(), 0.5), at = (t: number): number => miss[Math.round(t * 240)]! / fresh
+    expect(at(1)).toBeLessThan(0.85)
+    expect(at(LAG + FORESEE.learn)).toBeCloseTo(Math.exp(-1), 1)
+    expect(at(7.9)).toBeLessThan(0.15)
+  })
+
+  it('他換邊轉時，先前看慣的會叫推算偏得更多', () => {
+    const run = (): number => follow(4.8, (t) => (t < 4 ? 25 : -25), new Foresight(), 0.5).at(-1)!
+    expect(run()).toBeGreaterThan(unlearned(run) * 1.2)
+  })
+
+  it('換一架之後從頭看起', () => {
+    const sight = new Foresight(), turn = () => 25
+    follow(6, turn, sight, 0.5)
+    expect(follow(2, turn, sight, 0.5)).toEqual(follow(2, turn, new Foresight(), 0.5))
   })
 
   it('控制器照每個人的眼力看：眼力差的對轉彎的敵機偏得多', () => {
@@ -76,7 +102,7 @@ describe('照反應延遲之前看到的推算敵機現在在哪', () => {
       }
       return ai.foresight.position.distanceTo(foe.state.position)
     }
-    const poor = miss(0.6), good = miss(1.4)
+    const [poor, good] = unlearned(() => [miss(0.6), miss(1.4)] as const)
     expect((1 - 1.4 * FORESEE.read) / (1 - 0.6 * FORESEE.read)).toBeCloseTo(good / poor, 1)
   })
 
