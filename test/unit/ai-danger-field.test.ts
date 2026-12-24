@@ -241,7 +241,7 @@ describe('挑目標', () => {
     // 跟丟了；要再回頭找一陣子，或他開始瞄著我才重新知道
     expect(look(behind, 1.5)).toBe(false)
     expect(a.noticed(0)).toBe(false)
-    expect(look(behind, 6, true)).toBe(true)
+    expect(look(behind, AWARENESS.rearFar * AWARENESS.deep / pilot.vigilance, true)).toBe(true)
     expect(look(behind, AWARENESS.recall - 1)).toBe(true)
   })
 

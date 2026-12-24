@@ -19,7 +19,7 @@ export const AWARENESS = {
   /** 前方超過 `clear` 之後越遠越慢，到 `far` 要 `farSeconds`；更遠的靠地面管制報位置 */
   clear: 1500, far: 4000, farSeconds: 2.5,
   /** 後方貼近與遠處各要多久；中間照距離內插 */
-  rearNear: 1.2, rearFar: 3.5, rearRange: 1200,
+  rearNear: 2.4, rearFar: 7, rearRange: 1200,
   /** 附近有隊友時縮短成這個比例：有人會喊 */
   warned: 0.65,
   /** 他對著我開火：看到曳光 */
