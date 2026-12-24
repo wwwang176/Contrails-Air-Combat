@@ -1,7 +1,7 @@
 /**
  * 飛行員個性：同一個局面，每一架的門檻不同，動作才不會整隊一模一樣。
  *
- * 五個特質都是倍率，1 = 中性。中性時各量表照基準值走，沒有接線的控制器
+ * 六個特質都是倍率，1 = 中性。中性時各量表照基準值走，沒有接線的控制器
  * （單機測試、試驗場）全部是中性的，而且全知（`vigilance` 無限大）。
  */
 export interface Pilot {
@@ -15,16 +15,20 @@ export interface Pilot {
   readonly care: number
   /** 警覺：多快發現後方來的人。Infinity = 誰在哪裡都知道 */
   readonly vigilance: number
+  /** 眼力：敵機在轉彎時，看得出他彎多少（乘在 `FORESEE.read` 上）。低的容易被閃掉 */
+  readonly eye: number
   /** 這一架的亂數種子。`pilotRoll` 用它，不用全域亂數，同一場可以重現 */
   readonly seed: number
 }
 
 export const NEUTRAL_PILOT: Pilot = {
-  patience: 1, nerve: 1, loyalty: 1, care: 1, vigilance: Infinity, seed: 0,
+  patience: 1, nerve: 1, loyalty: 1, care: 1, vigilance: Infinity, eye: 1, seed: 0,
 }
 
 /** 特質離中性最多多遠，比例。0.35 = 最急的 0.65 倍、最有耐性的 1.35 倍 */
 export const PILOT_SPREAD = 0.35
+/** 眼力離中性最多多遠，比例 */
+export const EYE_SPREAD = 0.4
 
 /** 32 位整數雜湊，回傳 0..1。同樣的輸入永遠得到同樣的值 */
 export function hash01(a: number, b: number): number {
@@ -37,14 +41,16 @@ export function hash01(a: number, b: number): number {
 /**
  * 由戰鬥種子與座位決定一位飛行員。
  *
- * 【取兩次平均】多數人接近中性，極端的個性少見。
+ * 【取兩次平均】多數人接近中性，極端的個性少見。眼力只取一次，準的與容易被甩掉的一樣常見，
+ * 不然每一架閃起來都差不多。
  */
 export function createPilot(battleSeed: number, seat: number): Pilot {
   const seed = Math.floor(hash01(battleSeed, seat + 1) * 0x7fffffff) + 1
   const trait = (k: number): number =>
     1 + PILOT_SPREAD * (hash01(seed, 2 * k) + hash01(seed, 2 * k + 1) - 1)
   return {
-    patience: trait(1), nerve: trait(2), loyalty: trait(3), care: trait(4), vigilance: trait(5), seed,
+    patience: trait(1), nerve: trait(2), loyalty: trait(3), care: trait(4), vigilance: trait(5),
+    eye: 1 + EYE_SPREAD * (2 * hash01(seed, 12) - 1), seed,
   }
 }
 

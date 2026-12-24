@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { Vector3 } from 'three'
 import { Aircraft } from '../../src/aircraft/Aircraft'
-import { wouldPushUp } from '../../src/ai/AiController'
+import { AiController, wouldPushUp } from '../../src/ai/AiController'
 import { CommandDelay } from '../../src/ai/delay'
-import { Foresight } from '../../src/ai/foresight'
+import { FORESEE, Foresight } from '../../src/ai/foresight'
+import { createPilot, NEUTRAL_PILOT } from '../../src/ai/pilot'
+import { VETERAN } from '../../src/ai/profile'
 import { createCommand } from '../../src/control/Controller'
 import { BF109K4 } from '../../src/specs/bf109k4'
 import { applyFeel, GAME_FEEL } from '../../src/specs/feel'
@@ -17,14 +19,14 @@ const make = (spec: typeof P51D, x: number, z: number): Aircraft => {
 }
 
 /** 他每秒轉 `turn(t)` 度地飛 `seconds` 秒；回傳推算的位置離他真正的位置多遠，每一步一個 */
-function follow(seconds: number, turn: (t: number) => number, sight = new Foresight()): number[] {
+function follow(seconds: number, turn: (t: number) => number, sight = new Foresight(), read = 1): number[] {
   const foe = make(BF109K4, 0, -600), miss: number[] = []
   let heading = 90
   for (let s = 0; s < seconds * 240; s++) {
     heading += turn(s * DT) * DT
     foe.state.velocity.set(Math.sin(heading * DEG) * 150, 0, -Math.cos(heading * DEG) * 150)
     foe.state.position.addScaledVector(foe.state.velocity, DT)
-    sight.watch(foe, LAG, DT)
+    sight.watch(foe, LAG, DT, read)
     miss.push(sight.position.distanceTo(foe.state.position))
   }
   return miss
@@ -52,6 +54,37 @@ describe('照反應延遲之前看到的推算敵機現在在哪', () => {
     expect(at(1.99)).toBeLessThan(2)
     expect(at(2 + LAG)).toBeGreaterThan(4)
     expect(at(3)).toBeLessThan(2)
+  })
+
+  it('他的轉彎只算進去幾成：轉彎時照比例偏，直飛照樣準', () => {
+    const miss = (rate: number, read: number): number => follow(3, () => rate, new Foresight(), read).at(-1)!
+    expect(miss(0, 0)).toBeLessThan(0.01)
+    const none = miss(25, 0), half = miss(25, 0.5), all = miss(25, 1)
+    expect(half / none).toBeCloseTo(0.5, 1)
+    expect(all).toBeLessThan(none / 5)
+  })
+
+  it('控制器照每個人的眼力看：眼力差的對轉彎的敵機偏得多', () => {
+    const miss = (eye: number): number => {
+      const ai = new AiController(), me = make(P51D, 0, 0), foe = make(BF109K4, 0, -600), out = createCommand()
+      ai.profile = VETERAN; ai.pilot = { ...NEUTRAL_PILOT, eye }; ai.target = foe
+      for (let s = 0; s < 240; s++) {
+        const h = 25 * DEG * s * DT
+        foe.state.velocity.set(Math.sin(h) * 150, 0, -Math.cos(h) * 150)
+        foe.state.position.addScaledVector(foe.state.velocity, DT)
+        ai.update(me, DT, out)
+      }
+      return ai.foresight.position.distanceTo(foe.state.position)
+    }
+    const poor = miss(0.6), good = miss(1.4)
+    expect((1 - 1.4 * FORESEE.read) / (1 - 0.6 * FORESEE.read)).toBeCloseTo(good / poor, 1)
+  })
+
+  it('眼力人人不同，都在三成到七成之間', () => {
+    const read = Array.from({ length: 60 }, (_, i) => createPilot(5, i).eye * FORESEE.read)
+    expect(Math.min(...read)).toBeGreaterThanOrEqual(0.3)
+    expect(Math.max(...read)).toBeLessThanOrEqual(0.7)
+    expect(Math.max(...read) - Math.min(...read)).toBeGreaterThan(0.3)
   })
 
   it('換一架來看時不會把上一架的航跡混進來', () => {

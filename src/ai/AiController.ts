@@ -1325,7 +1325,7 @@ export class AiController implements Controller, ThreatNotice {
         self, Math.min(mode === 'unload' ? unloadPull(this.sit.stallMargin) : 1, this.sit.pullCeiling), raw.aimWorld,
       )
     }
-    this.foresight.watch(target, this.profile.reactionDelay, dt)
+    this.foresight.watch(target, this.profile.reactionDelay, dt, FORESEE.read * this.pilot.eye)
     // 【迴轉時不壓機鼻】見 `holdTurnLevel`。只管朝敵人轉的意圖 —— 脫離、防禦、
     // 集合的瞄準方向不是朝敵人的
     if (crossing) {

@@ -23,6 +23,11 @@ export const FORESEE = {
   most: 10 * Math.PI / 180,
   /** 用多長一段航跡看出他正在怎麼轉，s */
   watch: 0.2,
+  /**
+   * 他正在轉彎的那一份算進去幾成，再乘上每個人的眼力（`Pilot.eye`）。難度旋鈕：低了，轉彎
+   * 閃躲的人比較難打；直飛與直線橫越的人不受影響
+   */
+  read: 0.5,
   /** 多遠以內才用，m */
   far: 1600,
 }
@@ -35,8 +40,8 @@ const BANK = createBankAttitude()
 /**
  * 追瞄時眼中的敵機：看到的是反應延遲之前的他，照他那時的動向推算到現在。
  *
- * 【可以預料的動作沒有延遲】他一路橫越、一路繞同一個圈，推算的就是他真正的位置，可以先到
- * 前面等他。他突然反轉的時候推算才會錯，錯的那一段正好是反應延遲。
+ * 【直線飛的沒有延遲】他一路橫越，推算的就是他真正的位置，可以先到前面等他。他在轉彎時只看
+ * 得出 `read` 那幾成，瞄點落在轉彎的外側；他突然反轉的時候還要再錯一段反應延遲。
  */
 export class Foresight {
   private readonly track = new Float64Array(SLOTS * 6)
@@ -53,8 +58,8 @@ export class Foresight {
 
   reset(): void { this.target = null }
 
-  /** 每個物理步呼叫一次。`lag` 是反應延遲，s。熱路徑，不配置 */
-  watch(target: Aircraft, lag: number, dt: number): void {
+  /** 每個物理步呼叫一次。`lag` 是反應延遲，s；`read` 是他的轉彎算進去幾成。熱路徑，不配置 */
+  watch(target: Aircraft, lag: number, dt: number, read = 1): void {
     const p = target.state.position, v = target.state.velocity, k = this.track
     if (target !== this.target) { this.target = target; this.write = 0; this.count = 0 }
     const o = this.write * 6
@@ -65,7 +70,7 @@ export class Foresight {
     const far = Math.min(this.count, back + span)
     if (back > 0 && far > back) {
       const e = this.slot(far), t = back * dt
-      A.set(k[s + 3]! - k[e + 3]!, k[s + 4]! - k[e + 4]!, k[s + 5]! - k[e + 5]!).divideScalar((far - back) * dt)
+      A.set(k[s + 3]! - k[e + 3]!, k[s + 4]! - k[e + 4]!, k[s + 5]! - k[e + 5]!).multiplyScalar(read / ((far - back) * dt))
       this.position.addScaledVector(this.velocity, t).addScaledVector(A, t * t / 2)
       this.velocity.addScaledVector(A, t)
     } else if (back > 0) this.position.addScaledVector(this.velocity, back * dt)
