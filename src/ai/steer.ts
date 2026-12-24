@@ -621,8 +621,13 @@ export function steerCommand(
           const ias = self.diag.aero.tas * Math.sqrt(self.diag.air.sigma)
           if (ias < k.diveIas) {
             const floor = extendPitchAngle(1, -Infinity, clearance, cfg)
+            // 【離地越近俯衝越淺】到離地補償開始作用的高度剛好收平。用門檻切的話，在
+            // 那個高度上下時機頭每半秒在俯衝與爬升之間跳一次
             if (floor > 0) pitch = floor
-            else { pitch = -cfg.divePitch; diving = true }
+            else {
+              pitch = -cfg.divePitch * smoothstep(cfg.clearanceScale, 2 * cfg.clearanceScale, clearance)
+              diving = true
+            }
           }
         }
         unloadAim(self, pitch, out.aimWorld)
@@ -798,9 +803,16 @@ export function steerCommand(
     && (intent === 'engage' || intent === 'approach' || intent === 'merge')
   ) {
     const regain = band.kind === 'regain'
+    const gap = band.altitude - self.state.position.y
+    let pitch = bandError(gap, cfg) * (regain ? cfg.bandRegainPitch : cfg.bandMaxPitch)
+    // 【離得遠就慢慢降】不比直線飛到交會點更陡：迎面來的在半路就碰上，照接近率扣掉他
+    // 那一段。只看高度差的話，九公里外就會翻身俯衝，早早丟掉高度
+    if (pitch < 0) {
+      const run = sit.range * Math.min(1, self.state.velocity.length() / Math.max(1, sit.closureRate))
+      pitch = Math.max(pitch, Math.atan2(gap, Math.max(1, run)))
+    }
     applyPitchToward(
-      bandError(band.altitude - self.state.position.y, cfg)
-        * (regain ? cfg.bandRegainPitch : cfg.bandMaxPitch),
+      pitch,
       regain ? band.hold * stallPull : band.hold, out.aimWorld,
     )
   }

@@ -1,3 +1,4 @@
+import { createPilot } from '../ai/pilot'
 import type { Battle } from './battleState'
 import { shipPriorityFor } from './shipPriority'
 import { Vector3 } from 'three'
@@ -107,6 +108,7 @@ export function reinforce(b: ReinforcementBattle, plan: FlightPlan): readonly nu
     ai.board = b.board
     ai.selfIndex = c.index
     ai.profile = b.cfg.aiProfile
+    ai.pilot = createPilot(b.seed, c.index)
     ai.priorityGroundUnit = c.team === 'blue'
       ? b.cfg.tuning.priorityGroundUnit ?? null
       : null

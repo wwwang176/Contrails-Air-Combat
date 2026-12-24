@@ -367,14 +367,14 @@ describe('站位角色（M6 spec §3.2）', () => {
 
   it('有 stationReference 且沒有目標時，飛向站位', () => {
     const lead = craft(0, 4000, 0)
-    // 自己擺在長機正上方，站位在長機右後方 —— 瞄準方向必須偏向 +X 且向下
+    // 自己擺在長機正上方，站位在長機右後方 —— 瞄準方向必須偏向 +X，而且仍然往前
     const self = craft(0, 4000, 0)
     const ai = new AiController()
     ai.stationReference = lead
     ai.stationOffset = STATION_OFFSETS[1]!
     const out = createCommand()
     ai.update(self, 1 / 240, out)
-    expect(out.aimWorld.x).toBeGreaterThan(0.8)
+    expect(out.aimWorld.x).toBeGreaterThan(0.1)
     expect(out.firing).toBe(false)
   })
 

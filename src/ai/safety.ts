@@ -13,6 +13,8 @@ import type { TerrainSense } from './terrainSense'
 const FWD = new Vector3(0, 0, -1)
 const UP = new Vector3(0, 1, 0)
 const S = makeScratch(4)
+/** 收油門的力道在俯角多少時給滿，rad。0 度附近淡入，不會隨航跡上下跳動 */
+const OVERSPEED_FADE = 3 * (Math.PI / 180)
 
 /**
  * 航跡角的變化率 γ̇，rad/s。正值 = 航跡正在上揚。
@@ -168,10 +170,12 @@ export interface SafetyConfig {
    */
   overspeedRatio: number
   /**
-   * 黃線：俯衝中 IAS / vne 過了這裡就收油門，還不動瞄準點。與 HUD 變黃、
+   * 黃線：俯衝中 IAS / vne 過了這裡就開始收油門，還不動瞄準點。與 HUD 變黃、
    * 紅線因子開始作用是同一個數（`REDLINE_KNEE`）。
    */
   overspeedThrottleRatio: number
+  /** 收到底：IAS / vne 到這裡油門怠速、減速板全開。與黃線之間連續 */
+  overspeedFullRatio: number
   /**
    * 航跡角的前瞻時間，s。用 `flightPathRate` 把 γ 往前推這麼久再算所需高度。
    *
@@ -257,6 +261,7 @@ export const DEFAULT_SAFETY: SafetyConfig = {
   lookahead: 0.25,
   overspeedRatio: 0.90,
   overspeedThrottleRatio: 0.85,
+  overspeedFullRatio: 0.88,
 }
 
 /** 與展示模型相同的機型級固定改出餘裕。 */
@@ -427,8 +432,12 @@ export function applySafety(
   // 不夠時拉起是唯一的事。不動 firing／bombing —— 守線不是閃避，開火權留給
   // 上層。
   //
-  // 【兩級】黃線（`overspeedThrottleRatio`）先收油門；到 `overspeedRatio` 才
-  // 動瞄準點 —— 而且只把俯仰夾到水平以上，**方位保留**。整個換成水平航向
+  // 【黃線到收到底之間連續】超過越多收越多：先收油門，收完再開減速板，飛機停在
+  // 剛好壓得住速度的那一點。過線就全收、低於就全開的話，每秒會來回切十幾次。
+  // 這一段不算接管（回傳 `none`）：瞄準與開火都沒被改，不該打斷正在做的動作。
+  // 航跡接近水平時照俯角淡入，平飛時不收。
+  //
+  // 收到底還壓不住才算守線；到 `overspeedRatio` 才動瞄準點 —— 而且只把俯仰夾到水平以上，**方位保留**。整個換成水平航向
   // 會讓追擊者在守線的那幾秒放掉目標（人工試飛回報「追丟」）；保留方位它
   // 繼續朝敵人轉，只是不再往下。
   //
@@ -437,7 +446,12 @@ export function applySafety(
   // 且本模型沒有螺旋槳風車阻力），兩邊不同的話同一個態勢下 AI 與玩家掉速的
   // 方式不一樣。
   const ratio = Math.sqrt((2 * self.diag.aero.qbar) / RHO0) / self.spec.limits.vne
-  if (gamma < 0 && ratio > cfg.overspeedThrottleRatio) {
+  if (gamma < 0 && ratio > cfg.overspeedThrottleRatio && ratio < cfg.overspeedFullRatio) {
+    const s = (ratio - cfg.overspeedThrottleRatio) / (cfg.overspeedFullRatio - cfg.overspeedThrottleRatio)
+      * Math.min(1, -gamma / OVERSPEED_FADE)
+    out.throttle = Math.min(out.throttle, WEP_THROTTLE + (THROTTLE_FLOOR - WEP_THROTTLE) * Math.min(1, 2 * s))
+    out.brake = Math.max(out.brake, 2 * s - 1)
+  } else if (gamma < 0 && ratio >= cfg.overspeedFullRatio) {
     out.throttle = THROTTLE_FLOOR
     out.brake = 1
     // 【跟瞄清掉】守線可能改掉瞄準的俯仰，那已經不是原本要跟住的轉彎

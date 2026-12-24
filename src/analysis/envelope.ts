@@ -1,7 +1,7 @@
 import { G0 } from '../core/math'
 import { atmosphere } from '../physics/atmosphere'
 import {
-  controlEffectiveness, dragCoefficient, inducedDragFactor, redlineEffectiveness,
+  controlEffectiveness, dragCoefficient, inducedDragFactor, lowSpeedEffectiveness, redlineEffectiveness,
 } from '../physics/aero'
 import { WEP_THROTTLE, enginePower, propThrust } from '../physics/propulsion'
 import { derivedClMax, type FlightSpec } from '../specs/types'
@@ -450,6 +450,17 @@ export function maxRollRate(spec: FlightSpec, altitude: number, tas: number): nu
   const CS = spec.controlStiffening
   const da = controlEffectiveness(CS.aileronK, CS.qRef, qbar) * redlineEffectiveness(spec.limits.vne, qbar)
   return (spec.moments.clDa * da * 2 * tas) / (Math.abs(spec.moments.clP) * spec.wing.span)
+}
+
+/**
+ * 從不滾到滾過 `angle` 弧度要幾秒：穩態滾轉率走完那個角度，加上滾轉率建立起來與舵面走到底
+ * 的時間。與實際滿舵滾 180° 的差距大多在 0.1 s 內；拉桿到 5 G 約慢一成，不計。
+ */
+export function rollSeconds(spec: FlightSpec, altitude: number, tas: number, angle: number): number {
+  atmosphere(altitude, air)
+  const v = Math.max(40, tas), qbar = 0.5 * air.density * v * v, b = spec.wing.span
+  const rate = Math.max(0.2, maxRollRate(spec, altitude, v) * lowSpeedEffectiveness(spec, qbar))
+  return angle / rate + 0.1 + (spec.inertia.roll * 2 * v) / (qbar * spec.wing.area * b * b * Math.abs(spec.moments.clP))
 }
 
 /**

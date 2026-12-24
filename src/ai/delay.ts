@@ -96,9 +96,11 @@ export class CommandDelay {
    * @param trimTau      穩態補償器的時間常數，s；`<= 0` 關閉（實驗中）
    * @param fireSeconds  扳機自己的延遲，s。省略時等於 `delaySeconds`，也就是
    *                     四個欄位一起延遲的舊行為
+   * @param foreseen     瞄準方向已經是照反應延遲之前看到的推算出來的
+   *                     （`Foresight`）：瞄準、跟瞄與扳機直通，不再延後一次
    */
   push(input: Command, delaySeconds: number, dt: number, out: Command,
-    trimTau = 0, fireSeconds = delaySeconds): void {
+    trimTau = 0, fireSeconds = delaySeconds, foreseen = false): void {
     const cap = Math.min(SLOTS - 1, Math.round(MAX_REACTION_DELAY / dt))
     const raw = delaySeconds > 0 && dt > 0 ? Math.round(delaySeconds / dt) : 0
     const steps = Math.min(raw, cap)
@@ -113,6 +115,9 @@ export class CommandDelay {
     out.upright = input.upright
     // 【強制翻轉後拉同理】
     out.pull = input.pull
+    // 只有推算出來的追瞄會指定，與瞄準方向一起直通；延後的瞄準方向不能配此刻的它
+    if (foreseen) out.lift.copy(input.lift)
+    else out.lift.set(0, 0, 0)
     if (steps <= 0 && fireSteps <= 0) {
       out.aimWorld.copy(input.aimWorld)
       out.throttle = input.throttle
@@ -175,6 +180,11 @@ export class CommandDelay {
       out.aimWorld.z += this.tz
     } else if (this.tx !== 0 || this.ty !== 0 || this.tz !== 0) {
       this.tx = this.ty = this.tz = 0
+    }
+    if (foreseen) {
+      out.aimWorld.copy(input.aimWorld)
+      out.trackTurn = input.trackTurn
+      out.firing = input.firing
     }
 
     this.write = (w + 1) % SLOTS

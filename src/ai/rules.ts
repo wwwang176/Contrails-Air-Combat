@@ -597,7 +597,10 @@ export function stepRules(
       // **計時器一定會走完，條件式不一定。**
       s.trackExtend = 0
       s.trackCooldown = cfg.trackCooldown
-    } else if (committed && sit.nearestRange > cfg.extendRange) {
+    } else if (Number.isFinite(sit.reengageRange)
+      // 【拉開夠了就是夠了】距離由自己的迴旋半徑算出來時，不必再等承諾的秒數
+      ? sit.nearestRange > sit.reengageRange
+      : committed && sit.nearestRange > cfg.extendRange) {
       // 【正常出場不罰】拉開了代表這一趟有用，沒有理由罰它
       //
       // 【量的是最近敵機，不是當前目標】「出球了沒」問的是離最近的敵人多遠。

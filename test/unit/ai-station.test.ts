@@ -242,8 +242,62 @@ describe('stationCommand（M6 spec §6.4）', () => {
     expect(Number.isFinite(out.aimWorld.length())).toBe(true)
   })
 
-  it('DEFAULT_STATION 的四個值都是正數', () => {
-    expect(DEFAULT_STATION.blendRange).toBeGreaterThan(0)
+  it('稍微超前站位時照樣往前飛，不掉頭', () => {
+    const lead = craft(new Vector3(0, 4000, 0), new Vector3(0, 0, -200))
+    const station = new Vector3()
+    stationPoint(lead, OFFSET, 0, station)
+    const out = createCommand()
+    for (const ahead of [30, 150, 500]) {
+      const wing = craft(station.clone().add(new Vector3(20, -10, -ahead)), new Vector3(0, 0, -210))
+      stationCommand(wing, lead, OFFSET, 0, out)
+      expect(out.aimWorld.z).toBeLessThan(-0.95)
+    }
+  })
+
+  it('左右怎麼修與前後差多少無關', () => {
+    const lead = craft(new Vector3(0, 4000, 0), new Vector3(0, 0, -200))
+    const station = new Vector3()
+    stationPoint(lead, OFFSET, 0, station)
+    const out = createCommand()
+    const slope = (behind: number) => {
+      const wing = craft(station.clone().add(new Vector3(100, 0, behind)), new Vector3(0, 0, -200))
+      stationCommand(wing, lead, OFFSET, 0, out)
+      return out.aimWorld.x / out.aimWorld.z
+    }
+    expect(slope(-400)).toBeCloseTo(slope(0), 6)
+    expect(slope(400)).toBeCloseTo(slope(0), 6)
+  })
+
+  it('超前很遠時繞回去', () => {
+    const lead = craft(new Vector3(0, 4000, 0), new Vector3(0, 0, -200))
+    const station = new Vector3()
+    stationPoint(lead, OFFSET, 0, station)
+    const wing = craft(station.clone().add(new Vector3(0, 0, -3000)), new Vector3(0, 0, -200))
+    const out = createCommand()
+    stationCommand(wing, lead, OFFSET, 0, out)
+    expect(out.aimWorld.z).toBeGreaterThan(0.9)
+    expect(out.brake).toBe(0)
+  })
+
+  it('長機緩緩轉彎時，內側僚機不會翻成倒飛', () => {
+    const lead = craft(new Vector3(0, 3000, 0), new Vector3(0, 0, -150))
+    const wing = onStation(lead)
+    const cl = createCommand(), cw = createCommand(), up = new Vector3()
+    let lowest = 1
+    for (let s = 0; s < 25 * 240; s++) {
+      const h = s / 240 * 3 * Math.PI / 180
+      cl.aimWorld.set(Math.sin(h), 0, -Math.cos(h))
+      stationCommand(wing, lead, OFFSET, 0, cw)
+      lead.update(cl.aimWorld, 0.7, 1 / 240)
+      wing.update(cw.aimWorld, cw.throttle, 1 / 240, cw.brake)
+      lowest = Math.min(lowest, up.set(0, 1, 0).applyQuaternion(wing.state.orientation).y)
+    }
+    expect(lowest).toBeGreaterThan(0.5)
+  })
+
+  it('DEFAULT_STATION 的值都是正數', () => {
+    expect(DEFAULT_STATION.ahead).toBeGreaterThan(0)
+    expect(DEFAULT_STATION.overrun).toBeGreaterThan(0)
     expect(DEFAULT_STATION.leadTime).toBeGreaterThan(0)
     expect(DEFAULT_STATION.speedGain).toBeGreaterThan(0)
     expect(DEFAULT_STATION.speedBand).toBeGreaterThan(0)

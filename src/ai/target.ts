@@ -505,6 +505,10 @@ export interface TargetCandidate {
    * 與「已經升空」。測試用的最小候選可以省略。
    */
   readonly takeoff?: TakeoffRoll | null
+  /** 剩餘血量。AI 只拿自己的這一格分辨「我被打中了」與傷得多重 */
+  readonly hp?: number
+  /** 這一架目前的指令。只讀它在不在開火：對著我開火的人看得到曳光 */
+  readonly command?: { readonly firing: boolean }
 }
 
 /** 全場共享的目標指派板（M5 spec §6.3）。 */
@@ -717,13 +721,14 @@ export function createTargetState(): TargetState {
  *
  * @param dt 距離上次呼叫的秒數。呼叫端是 10 Hz 的決策節拍，所以這裡通常是
  *           0.1 —— 最小停留因此以「秒」而不是「拍數」計。
- * @param eligible 可選的任務候選遮罩；1 才能選，省略時所有敵機照舊參與。
+ * @param eligible 可選的候選遮罩；1 才能選，省略時所有敵機照舊參與。
+ * @param worth 每一架的評分再乘這個比例；省略時不乘。
  *
  * 熱路徑之外（10 Hz），但仍然不配置。
  */
 export function selectTarget(
   state: TargetState, board: TargetBoard, selfIndex: number,
-  dt: number, cfg: TargetConfig, eligible?: Uint8Array,
+  dt: number, cfg: TargetConfig, eligible?: Uint8Array, worth?: Float64Array,
 ): Aircraft | null {
   const { candidates, assignments, priority } = board
   const self = candidates[selfIndex]
@@ -752,7 +757,7 @@ export function selectTarget(
     if (eligible !== undefined && eligible[i] !== 1) continue
     if (!c.alive || c.team === self.team) continue
     const locks = countLocks(board, self.team, selfIndex, i)
-    const s = targetScore(self.aircraft, c.aircraft, locks, cfg, priority[i]!)
+    const s = targetScore(self.aircraft, c.aircraft, locks, cfg, priority[i]!) * (worth === undefined ? 1 : worth[i]!)
     if (s > bestScore) {
       bestScore = s
       bestIndex = i
@@ -772,7 +777,7 @@ export function selectTarget(
     const cur = candidates[state.current]!
     const curLocks = countLocks(board, self.team, selfIndex, state.current)
     const curScore = targetScore(
-      self.aircraft, cur.aircraft, curLocks, cfg, priority[state.current]!)
+      self.aircraft, cur.aircraft, curLocks, cfg, priority[state.current]!) * (worth === undefined ? 1 : worth[state.current]!)
     // 【乘法門檻在這裡才安全】targetScore 恆非負（見該函數註解）
     if (bestScore > curScore * (1 + cfg.switchMargin)) {
       state.current = bestIndex

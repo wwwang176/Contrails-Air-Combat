@@ -26,6 +26,10 @@ const EXEMPT: readonly string[] = [
   'src/ai/rules.ts',
   // 戰鬥機攻防換招：招式名進代飛讀數那一行，理由與效果紀錄只有攻防實驗頁讀
   'src/ai/attackManeuvers.ts',
+  'src/ai/stalemate.ts',
+  'src/ai/leavePlan.ts',
+  'src/ai/defencePlan.ts',
+  'src/ai/AiController.ts#gaugeLabel',
   'src/ai/defenceAdaptive.ts',
   'src/ai/defenceHeight.ts',
   'src/ai/defenceManeuvers.ts',

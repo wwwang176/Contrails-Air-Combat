@@ -8,8 +8,11 @@ import { sustainedTurnRate } from '../analysis/envelope'
 import { DEFAULT_STEER } from './steerConfig'
 import { holdTurnLevel, TRACK_TURN_CONE } from './steer'
 import { manoeuvreSpeed } from './doctrine'
+import type { DangerField } from './dangerField'
+import { ROUTE_COST, type RouteCost } from './routeCost'
 import { DEFAULT_FIRE, type FireAim } from './fire'
 import { losBlocked, type LandField } from '../world/occlusion'
+import { GROUND_RUN, holdForHeight, pullOutDue, type GroundRunPlan } from './groundRun'
 import type { Aircraft } from '../aircraft/Aircraft'
 import type { Command } from '../control/Controller'
 import type { Ship, ShipClassId } from '../world/ships'
@@ -125,6 +128,23 @@ export interface GroundStrafeState {
   reattackRange: number
   /** 當前對地預瞄解的飛行時間，s；離場或無解時為 NO_INTERCEPT。 */
   interceptTime: number
+  /** 附近的敵機槍口與防空區；null = 不避，照原航向直直離場。由控制器接上，重設不清 */
+  danger: DangerField | null
+  /** 還要多久重新比一次離場方向，s */
+  egressWait: number
+}
+
+/** `replan` 多久來一次：控制器的決策節拍（10 Hz），s */
+const REPLAN_SECONDS = 0.1
+
+/** 選離場方向的旋鈕 */
+export const EGRESS_PLAN = {
+  /** 每一種多偏幾度、往前看幾秒 */
+  step: 30, seconds: 10,
+  /** 在危險區裡每一秒的權重；每偏一度算幾秒 */
+  danger: 3, turn: 0.02,
+  /** 每隔幾秒重比一次；換方向要贏這麼多，s */
+  every: 1, keep: 0.5,
 }
 
 export function createGroundStrafeState(): GroundStrafeState {
@@ -135,6 +155,8 @@ export function createGroundStrafeState(): GroundStrafeState {
     egressHeading: new Vector3(0, 0, -1),
     reattackRange: 0,
     interceptTime: NO_INTERCEPT,
+    danger: null,
+    egressWait: 0,
   }
 }
 
@@ -145,6 +167,7 @@ export function resetGroundStrafe(state: GroundStrafeState): void {
   state.egressHeading.set(0, 0, -1)
   state.reattackRange = 0
   state.interceptTime = NO_INTERCEPT
+  state.egressWait = 0
 }
 
 export function createShipAim(): ShipAim {
@@ -165,7 +188,8 @@ const P0 = /* @__PURE__ */ new Vector3()
  * 挑一個對艦目標：敵隊、還浮著、在接戰半徑內。
  *
  * 先看任務指定的那一艘（`priorityShip`），再看指定的艦級，同順位保留有效的既有目標，
- * 尚未鎖定才挑最近的。那一艘沉了或不在接戰半徑內就不在候選裡，自然落回艦級。
+ * 尚未鎖定才挑代價最低的（`route`；沒給就挑最近的）。那一艘沉了或不在接戰半徑內就不在
+ * 候選裡，自然落回艦級。
  * 選中之後取最近砲位；砲位打光改瞄船體。血量只決定耐打程度，不參與選船。
  *
  * @param priorityShip `ships` 的序號；−1 = 沒有指定
@@ -177,6 +201,7 @@ export function pickShipTarget(
   selfVel: Vector3 | null = null,
   priorityClass: ShipClassId | null = null,
   priorityShip = -1,
+  route: RouteCost | null = null,
 ): boolean {
   const heldShip = out.ship
   const heldPoint = out.point
@@ -185,7 +210,7 @@ export function pickShipTarget(
   out.point = -1
   const rangeSq = SHIP_ATTACK_RANGE * SHIP_ATTACK_RANGE
   let bestPriority = -1
-  let bestSq = Infinity
+  let bestCost = Infinity
   for (let i = 0; i < ships.length; i++) {
     const s = ships[i]!
     if (!s.alive || s.team === selfTeam) continue
@@ -209,12 +234,13 @@ export function pickShipTarget(
 
     if (nearSq > rangeSq) continue
     // 同順位不因距離交錯而換船；原目標失效時自然不會進入候選。
-    if (priority === bestPriority) {
-      if (out.ship === heldShip) continue
-      if (i !== heldShip && nearSq >= bestSq) continue
-    }
+    if (priority === bestPriority && out.ship === heldShip) continue
+    // 【代價只在同順位之間比】任務指定的船再危險也排在前面
+    const cost = i === heldShip ? 0 : route !== null
+      ? route.seconds(s.position, priority > bestPriority ? Infinity : bestCost) : nearSq
+    if (priority === bestPriority && i !== heldShip && cost >= bestCost) continue
     bestPriority = priority
-    bestSq = nearSq
+    bestCost = cost
     out.ship = i
     out.gun = gun
     out.point = point
@@ -261,23 +287,24 @@ function pickHullPoint(ship: Ship, pos: Vector3, vel: Vector3 | null, held: numb
 }
 
 /**
- * 轟炸機挑地面目標。**與 `pickShipTarget` 同一條規則**：價值優先、同價值
- * 比距離，跳過死的與同隊的。地面目標沒有砲位，距離量到它的位置。
+ * 挑地面目標。**與 `pickShipTarget` 同一條規則**：價值優先、同價值比代價（`route`；沒給就
+ * 比距離），跳過死的與同隊的。地面目標沒有砲位，距離量到它的位置。
  *
  * 【與船分開一支】船那一支要掃砲位、要給戰鬥機掃射用，地面目標沒有那些。
  * 硬併成一支會讓兩邊都多一個「這是船還是建築」的分支。
  *
+ * @param held 手上那一個的索引；用代價挑時讓它少算 `ROUTE_COST.keep` 秒，−1 = 沒有
  * @returns 目標在 `targets` 裡的索引，沒有就 −1
  *
  * 熱路徑（決策拍，10 Hz）：不配置。
  */
 export function pickGroundTarget(
   selfPos: Vector3, selfTeam: Team, targets: readonly GroundTarget[], range: number,
-  onlyUnit: GroundUnitId | null = null,
+  onlyUnit: GroundUnitId | null = null, route: RouteCost | null = null, held = -1,
 ): number {
   let best = -1
   let bestValue = -1
-  let bestSq = Infinity
+  let bestCost = Infinity
   const rangeSq = range * range
   for (let i = 0; i < targets.length; i++) {
     const t = targets[i]!
@@ -286,10 +313,13 @@ export function pickGroundTarget(
     if (t.value < bestValue) continue
     const d = selfPos.distanceToSquared(t.position)
     if (d > rangeSq) continue
-    if (t.value === bestValue && d >= bestSq) continue
+    const keep = i === held ? ROUTE_COST.keep : 0
+    const cost = route === null ? d
+      : route.seconds(t.position, (t.value > bestValue ? Infinity : bestCost) + keep) - keep
+    if (t.value === bestValue && cost >= bestCost) continue
     best = i
     bestValue = t.value
-    bestSq = d
+    bestCost = cost
   }
   return best
 }
@@ -380,16 +410,16 @@ export function fighterShipAttackCommand(
 export function groundAttackCommand(
   state: GroundStrafeState, self: Aircraft, target: GroundTarget, replan: boolean, out: Command,
   fireAim?: FireAim, land: LandField | null = null,
-  reattackScale = 1,
+  reattackScale = 1, plan: GroundRunPlan | null = null,
 ): void {
   const p = target.position
   const aim = S.v[0]!.set(p.x, (p.y + target.impactY) / 2, p.z)
   if (target.speed === 0) {
-    groundStrafeCommand(state, target, self, aim, 0, 0, 0, replan, out, fireAim, land, reattackScale)
+    groundStrafeCommand(state, target, self, aim, 0, 0, 0, replan, out, fireAim, land, reattackScale, plan)
     return
   }
   const tv = S.v[3]!.set(0, 0, -1).applyQuaternion(target.orientation).multiplyScalar(target.speed)
-  groundStrafeCommand(state, target, self, aim, tv.x, tv.y, tv.z, replan, out, fireAim, land, reattackScale)
+  groundStrafeCommand(state, target, self, aim, tv.x, tv.y, tv.z, replan, out, fireAim, land, reattackScale, plan)
 }
 
 /** 掛炸彈的戰鬥機採較短航次；實際距離仍不得小於持續迴轉的直徑。 */
@@ -426,6 +456,33 @@ function enterGroundEgress(state: GroundStrafeState, self: Aircraft, reattackSca
   if (heading.lengthSq() < MIN_ERROR) heading.set(0, 0, -1)
   else heading.normalize()
   state.reattackRange = groundStrafeReattackRange(self, reattackScale)
+  state.egressWait = 0
+}
+
+/**
+ * 離場往哪邊走：原航向與左右各偏 30°、60°，挑沿路經過防空區與敵機槍口最少的。沒有危險時
+ * 不動航向。`dx, dz` 是到剛打完的目標的水平向量。
+ *
+ * 【少了它會怎樣】打完一律照原航向直直飛出去，前面是整排防空砲也照飛。
+ */
+export function chooseEgress(state: GroundStrafeState, self: Aircraft, dx: number, dz: number): void {
+  const danger = state.danger
+  if (danger === null || (danger.size === 0 && danger.gunCount === 0)) return
+  const h = state.egressHeading, p = self.state.position, v = Math.max(1, self.state.velocity.length())
+  const away = Math.max(1, Math.hypot(dx, dz)), climb = Math.sin(GROUND_STRAFE_EGRESS_CLIMB) * v
+  let best = Infinity, bx = h.x, bz = h.z
+  for (let k = -2; k <= 2; k++) {
+    const a = k * EGRESS_PLAN.step * DEG, c = Math.cos(a), s = Math.sin(a)
+    const x = h.x * c - h.z * s, z = h.x * s + h.z * c
+    // 【不准繞回目標】只有原航向可以朝著它（剛改出、還沒飛過去的時候）
+    if (k !== 0 && (x * dx + z * dz) / away > 0.3) continue
+    let cost = Math.abs(k) * EGRESS_PLAN.step * EGRESS_PLAN.turn + (k === 0 ? 0 : EGRESS_PLAN.keep)
+    for (let t = 1; t <= EGRESS_PLAN.seconds; t++) {
+      cost += danger.at(p.x + x * v * t, p.y + climb * t, p.z + z * v * t, t, null) * EGRESS_PLAN.danger
+    }
+    if (cost < best) { best = cost; bx = x; bz = z }
+  }
+  h.set(bx, 0, bz)
 }
 
 /** 這一趟現在就結束、轉入離場，並寫好這一步的離場指令 */
@@ -461,8 +518,11 @@ function groundStrafeCommand(
   out: Command,
   fireAim: FireAim | undefined,
   land: LandField | null,
-  reattackScale: number,
+  baseScale: number,
+  plan: GroundRunPlan | null = null,
 ): void {
+  // 離場中每次決策都重算回頭距離，所以倍率在最前面套一次
+  const reattackScale = plan === null ? baseScale : baseScale * GROUND_RUN.egressScale
   const los = S.v[1]!.copy(aim).sub(self.state.position)
   const horizontalRange = Math.hypot(los.x, los.z)
   const nose = S.v[2]!.copy(FWD).applyQuaternion(self.state.orientation)
@@ -492,8 +552,18 @@ function groundStrafeCommand(
     if (replan || !(state.reattackRange > 0)) {
       state.reattackRange = groundStrafeReattackRange(self, reattackScale)
     }
+    // 【還在往下掉時不選】改出要先把機翼擺平拉起來，這時候帶坡度會撞地
+    if (replan && self.state.velocity.y >= 0) {
+      state.egressWait -= REPLAN_SECONDS
+      if (state.egressWait <= 0) { chooseEgress(state, self, los.x, los.z); state.egressWait = EGRESS_PLAN.every }
+    }
     if (horizontalRange < state.reattackRange) {
       commandGroundEgress(state, out)
+      // 【改出要拉得夠乾脆】還在往下掉時用離場的緩爬升角，會慢到又輪到防墜接手
+      if (plan !== null && self.state.velocity.y < 0) {
+        const c = Math.cos(GROUND_RUN.pullPitch), h = state.egressHeading
+        out.aimWorld.set(h.x * c, Math.sin(GROUND_RUN.pullPitch), h.z * c)
+      }
       return
     }
     state.phase = 'approach'
@@ -528,6 +598,14 @@ function groundStrafeCommand(
     return
   }
 
+  // 【這一趟到此為止】自己先拉起來；防墜已經接手的話也不再壓回去 —— 兩邊輪流
+  // 拉扯就是機頭上下點的那個動作。離場拉開之後重新取得高度再來
+  if (plan !== null && state.armed && (plan.rescued || pullOutDue(plan, self))) {
+    enterGroundEgress(state, self, reattackScale)
+    commandGroundEgress(state, out)
+    return
+  }
+
   los.divideScalar(range)
   // 【瞄預瞄點，與空戰相同：有解就用，不看射程】彈丸帶著飛機自己的速度，而飛機
   // 的速度方向與機鼻差一個攻角、又在下滑 —— 機鼻對著目標本身的話，彈道落在目標
@@ -540,6 +618,9 @@ function groundStrafeCommand(
   out.brake = cornerRatio > DEFAULT_STEER.brakeCornerRatio
     ? Math.min(1, cornerRatio - DEFAULT_STEER.brakeCornerRatio)
     : 0
+  if (plan !== null && state.armed && self.state.velocity.y < 0 && cornerRatio > GROUND_RUN.easeRatio) {
+    out.throttle = GROUND_RUN.easeThrottle
+  }
   // 【回頭進場不壓機鼻】與空戰同一條規則（`holdTurnLevel`）：目標還在機頭
   // 75° 以外就水平轉，轉到前方才往下。瞄準直接指著地上的目標的話，回頭會變成
   // 滾過 90° 的螺旋俯衝，γ −35° 左右被防墜硬拉起。
@@ -554,6 +635,14 @@ function groundStrafeCommand(
   )
   // 【跟瞄與空戰相同】瞄準貼著預瞄點時，指揮儀把改平改到那個轉彎要的坡度
   out.trackTurn = t !== NO_INTERCEPT && out.aimWorld.angleTo(lead) <= TRACK_TURN_CONE
+  // 【不夠高就先別壓下去】朝目標平飛或爬升，等目標落到機頭下方夠低再整個對準。
+  // 轉彎中（目標還在側後方）由上面那條水平轉的規則管
+  if (plan !== null && aspect <= DEFAULT_STEER.turnFrontCone && holdForHeight(
+    plan, self, los.x * range, los.y * range, los.z * range, out.aimWorld,
+  )) {
+    out.trackTurn = false
+    out.brake = 0
+  }
 
   // ── 開火：與空戰的 `shouldFire` 同一組條件 ──────────────────
   //

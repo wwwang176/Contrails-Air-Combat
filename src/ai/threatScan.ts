@@ -4,6 +4,11 @@ import type { TargetBoard } from './target'
 import type { DefenceThreats } from './defenceThreats'
 import type { LandField } from '../world/occlusion'
 
+/** 這一架我發現了沒有。沒發現的人對判斷來說不存在 */
+export interface ThreatNotice {
+  notices(index: number, enemy: Aircraft, range: number, alarm: number, firing: boolean): boolean
+}
+
 /** 找出來襲威脅中最強的一架，並更新呼叫端的最近距離 */
 export function scanThreat(
   board: Pick<TargetBoard, 'candidates'> | null,
@@ -12,6 +17,7 @@ export function scanThreat(
   sit: Pick<Situation, 'range' | 'nearestRange'>,
   group?: DefenceThreats,
   land: LandField | null = null,
+  notice: ThreatNotice | null = null,
 ): Aircraft | null {
   // 【沒有板就退回目標距離】單機對單機沒有「別的敵機」，最近的就是他
   sit.nearestRange = sit.range
@@ -35,6 +41,8 @@ export function scanThreat(
     // **包含** `threatFactor` 的（同樣的錐、同樣的解，只是少乘距離因子），
     // 所以換過來只會多找到人，不會少。
     const value = alarmFactor(candidate.aircraft, self)
+    if (notice !== null && !notice.notices(
+      i, candidate.aircraft, distance, value, candidate.command?.firing === true)) continue
     group?.observe(self, candidate.aircraft, value, distance, land)
     if (value > bestValue) {
       bestValue = value

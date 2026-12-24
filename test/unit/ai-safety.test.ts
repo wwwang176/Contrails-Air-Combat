@@ -688,6 +688,37 @@ describe('超速守線', () => {
     expect(applySafety(a, 0, createCommand())).toBe('none')
   })
 
+  it('黃線到收到底之間連續收，不算接管', () => {
+    let throttle = 2, brake = -1
+    for (const r of [0.852, 0.86, 0.867, 0.873, 0.879]) {
+      const cmd = createCommand()
+      cmd.throttle = 1.1; cmd.trackTurn = true
+      expect(applySafety(overspeeding(r, -20), 0, cmd)).toBe('none')
+      expect(cmd.throttle).toBeLessThanOrEqual(throttle)
+      expect(cmd.brake).toBeGreaterThanOrEqual(brake)
+      expect(cmd.trackTurn).toBe(true)
+      throttle = cmd.throttle; brake = cmd.brake
+    }
+    expect(throttle).toBeCloseTo(THROTTLE_FLOOR, 6)
+    expect(brake).toBeGreaterThan(0.8)
+  })
+
+  it('一路俯衝到限速時，油門不會一格開一格關', () => {
+    const a = overspeeding(0.8, -20), cmd = createCommand(), g = 20 * Math.PI / 180
+    let last = NaN, jumps = 0, top = 0
+    for (let s = 0; s < 10 * 240 && a.state.position.y > 800; s++) {
+      cmd.aimWorld.set(0, -Math.sin(g), -Math.cos(g)); cmd.throttle = 1.1; cmd.brake = 0
+      applySafety(a, 0, cmd)
+      if (Math.abs(cmd.throttle - last) > 0.2) jumps++
+      last = cmd.throttle
+      a.update(cmd.aimWorld, cmd.throttle, 1 / 240, cmd.brake)
+      top = Math.max(top, Math.sqrt((2 * a.diag.aero.qbar) / 1.225) / A6M5.limits.vne)
+    }
+    expect(top).toBeGreaterThan(0.85)
+    expect(top).toBeLessThan(0.88)
+    expect(jumps).toBe(0)
+  })
+
   it('撞地與超速同時成立時撞地贏', () => {
     const a = overspeeding(0.95, -60)
     a.state.position.y = 150

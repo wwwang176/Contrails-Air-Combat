@@ -22,6 +22,8 @@ export interface CommandOutputContext {
   readonly profile: DifficultyProfile
   readonly selfIndex: number
   readonly band: Pick<ReturnType<typeof createBandState>, 'kind'>
+  /** 瞄準方向已經是照反應延遲之前看到的推算出來的，不再延後 */
+  readonly foreseen: boolean
   safetyAction: SafetyAction
   safetyActive: boolean
 }
@@ -33,8 +35,12 @@ export interface CommandOutputState {
   recoveryTrialActive: boolean
   readonly groundReleaseGate: GroundReleaseGate
   recoveryClock: number
+  /** 最近一次完整預演說改出要多少高度，m；0 = 沒有結果或不需要 */
+  recoveryNeeded: number
   tacticalPhase: string
   controlOverride: string
+  /** 上一步防墜接手了（拉起或驗證中） */
+  groundRescue: boolean
   readonly sense: TerrainSense
   senseTick: number
   readonly groundCapture: GroundCaptureState
@@ -50,8 +56,10 @@ export function createCommandOutputState(): CommandOutputState {
     recoveryTrialActive: false,
     groundReleaseGate: { safeSince: -1, sequence: -1 },
     recoveryClock: 0,
+    recoveryNeeded: 0,
     tacticalPhase: 'off',
     controlOverride: 'off',
+    groundRescue: false,
     sense: createSense(),
     senseTick: 0,
     groundCapture: { active: false, armed: false },
@@ -66,6 +74,7 @@ export function resetCommandOutputTerrain(state: CommandOutputState, selfIndex: 
   resetSense(state.sense)
   state.tacticalPhase = 'off'
   state.controlOverride = 'off'
+  state.groundRescue = false
   // 【連採樣節拍一起重設】只清 sense 的話，新場最多要等 11 個物理步才會
   // 第一次感知，那段時間 AI 是用 floor = 0 在飛。負的起點讓
   // (senseTick + 感知相位) 在下一次輸出就命中 0
@@ -120,7 +129,7 @@ export function emitAiCommand(
   state.tacticalPhase = 'off'
   state.controlOverride = 'off'
   state.delay.push(raw, ctx.profile.reactionDelay, dt, out,
-    ctx.profile.trimTau ?? 0, ctx.profile.fireDelay ?? ctx.profile.reactionDelay)
+    ctx.profile.trimTau ?? 0, ctx.profile.fireDelay ?? ctx.profile.reactionDelay, ctx.foreseen)
   // 【地板是局部值，不寫回 ctx.seaHeight】見那個欄位的說明
   let floor = ctx.seaHeight
   let sense: TerrainSense | undefined
@@ -140,6 +149,7 @@ export function emitAiCommand(
   const rolloutNeeded = updateRecoveryAssist(
     state.recoveryAssist, self, floor, sense?.turn ?? 0, state.recoveryClock,
   )
+  state.recoveryNeeded = rolloutNeeded
   const desiredDownward = out.aimWorld.y < 0
   let trialStatus: RecoveryTrialStatus = 'pending'
   if (surface.groundStrafeActive && state.groundCapture.active && desiredDownward) {
@@ -192,6 +202,7 @@ export function emitAiCommand(
     else if (out.firing) state.tacticalPhase = '對地射擊'
     else state.tacticalPhase = '對地進場'
   }
+  state.groundRescue = hardGround || capture
   if (hardGround) {
     state.controlOverride = '防墜拉起'
   } else if (capture) {

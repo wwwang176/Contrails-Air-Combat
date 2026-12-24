@@ -224,6 +224,31 @@ describe('空層鎖的回升：卸載把拉桿收掉時不加回去', () => {
   })
 })
 
+describe('空層鎖：敵人低、離得遠', () => {
+  it('下降角不比直線飛過去更陡；近了照舊給滿', () => {
+    const self = new Aircraft(P51D, 4200, 180)
+    self.state.position.set(0, 4200, 0)
+    self.state.velocity.set(0, 0, -180)
+    const pitchAt = (range: number, toward = -1) => {
+      const target = new Aircraft(B17G, 3700, 90)
+      target.state.position.set(0, 3700, -range)
+      target.state.velocity.set(0, 0, 90 * toward)
+      const sit = createSituation(), basis = createEngageBasis(), band = createBandState(), cmd = createCommand()
+      evaluateGeometry(self, target, sit)
+      buildEngageBasis(self, target, basis)
+      band.kind = 'level'; band.hold = 1; band.altitude = 3700
+      steerCommand('approach', 'normal', sit, basis, self, 0, { leadLag: 1, vertical: 0, diveIas: 0 },
+        createDefendState(), null, cmd, DEFAULT_STEER, false, band)
+      return Math.asin(cmd.aimWorld.y) / DEG
+    }
+    expect(pitchAt(9000)).toBeGreaterThan(-4)
+    expect(pitchAt(9000)).toBeLessThan(-2)
+    expect(pitchAt(1200)).toBeLessThan(-15)
+    // 迎面來的在半路就碰上，要降得比較陡
+    expect(pitchAt(9000, 1)).toBeLessThan(pitchAt(9000) - 1)
+  })
+})
+
 describe('空層鎖的回升：時間上限', () => {
   it('鎖每一步放開又重鎖，每一個回升的步照樣計時，到上限就放棄', () => {
     const r = regaining()

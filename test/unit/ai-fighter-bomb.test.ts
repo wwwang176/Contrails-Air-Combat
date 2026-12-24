@@ -8,6 +8,9 @@ import { wireBattleAi } from '../../src/app/wireBattleAi'
 import { createGroundTarget } from '../../src/world/groundTargets'
 import { KI84 } from '../../src/specs/ki84'
 import { KI84_BOMB_LOADOUT } from '../../src/weapons/stores'
+import { createCommand } from '../../src/control/Controller'
+import type { StrikeTarget } from '../../src/world/strikeTarget'
+import { createBombAim, setBombBallistics, stepBombAim } from '../../src/ai/bombRun'
 
 /**
  * # 掛彈的 AI 戰鬥機會對地投彈
@@ -45,5 +48,45 @@ describe('AI 戰鬥機對地投彈', () => {
     const t0 = w.time
     while (w.time < t0 + FALL_SECONDS) w.step(DT)
     expect(c.alive).toBe(true)
+  })
+})
+
+describe('低空對地進場不往下栽', () => {
+  /** 高 `height`、朝 −Z 平飛的疾風，卡車在水平方位 `bearing`（0 = 正前方）、距離 `range` */
+  function setup(height: number, range: number, bearing: number) {
+    const self = new Aircraft(KI84, height, 120)
+    self.state.position.set(0, height, 0)
+    self.state.velocity.set(0, 0, -120)
+    self.state.orientation.identity()
+    const a = bearing * Math.PI / 180
+    return { self, truck: createGroundTarget(0, 'usTruck', 'red', Math.sin(a) * range, -Math.cos(a) * range, 0) }
+  }
+
+  it('落彈點的瞄準只在目標轉到機頭前方之後接手', () => {
+    const takes = (bearing: number) => {
+      const { self, truck } = setup(200, 900, bearing), state = createBombAim()
+      setBombBallistics(0.0001, DT)
+      stepBombAim(state, self, truck as StrikeTarget, true, true, null, 2000, 60)
+      return state.active
+    }
+    expect(takes(0)).toBe(true)
+    expect(takes(60)).toBe(true)
+    expect(takes(100)).toBe(false)
+    expect(takes(170)).toBe(false)
+  })
+
+  it('比目標高不到 150 m、目標在前方時保持正飛；夠高或還在轉彎時不管', () => {
+    const upright = (height: number, range: number, bearing: number) => {
+      const { self, truck } = setup(height, range, bearing), ai = new AiController(), out = createCommand()
+      ai.board = createTargetBoard([{ index: 0, aircraft: self, team: 'blue', alive: true }])
+      ai.selfIndex = 0
+      ai.groundTargets = [truck]
+      ai.update(self, DT, out)
+      expect(ai.groundTarget).toBe(truck)
+      return out.upright
+    }
+    expect(upright(130, 1500, 0)).toBe(true)
+    expect(upright(400, 1500, 0)).toBe(false)
+    expect(upright(130, 4000, 120)).toBe(false)
   })
 })

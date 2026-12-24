@@ -265,6 +265,11 @@ export interface Situation {
    */
   timeToBear: number
   /**
+   * 規則 3 脫離要拉開到多遠，m：自己的迴旋直徑加上轉回來瞄準要飛的那一段。
+   * Infinity = 沒有算，規則層改用 `RuleConfig.extendRange`。
+   */
+  reengageRange: number
+  /**
    * 離**最近一架活著的敵機**的距離，m。沒有指派板時等於 `range`。
    *
    * 【為什麼不能拿 `range` 當「拉開了沒」】`range` 量的是當前目標，而目標
@@ -292,6 +297,7 @@ export function createSituation(): Situation {
     climbAngle: 0,
     threatInstant: 0, threatLos: new Vector3(0, 0, -1), shotInstant: 0,
     timeToBear: Infinity,
+    reengageRange: Infinity,
     nearestRange: Infinity,
   }
 }

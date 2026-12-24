@@ -93,6 +93,8 @@ export class PlayerController implements Controller {
     // 【跟瞄恆開】滑鼠準星是世界固定的，不是由自己的速度導出的 —— 瞄準方向在
     // 轉就是玩家在跟一個轉彎。見 `Command.trackTurn`
     out.trackTurn = true
+    // 【機背朝哪由玩家決定】AI 代飛時寫的要清掉
+    out.lift.set(0, 0, 0)
     // 【搖桿】讀 `stickActive`（`playerControl` 這一幀套用的）不讀 `controlMode`
     if (this.input.stickActive) {
       shapeStick(this.input.stickX, this.input.stickY, this.shaped)

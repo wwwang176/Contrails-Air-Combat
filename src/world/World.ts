@@ -517,7 +517,7 @@ export class World {
       }
       c.aircraft.update(
         c.command.aimWorld, c.command.throttle, dt, c.command.brake, c.command.upright,
-        c.command.trackTurn, c.command.pull, c.command.manual ? c.command : null,
+        c.command.trackTurn, c.command.pull, c.command.manual ? c.command : null, c.command.lift,
       )
     }
     // 【撞地要在開火之前判】撞地的那一步不該還打得出子彈。

@@ -10,7 +10,9 @@ import type { Vector3 } from 'three'
  * `TargetCandidate` 是同一個手法。
  *
  * `position` / `velocity` 是 `readonly` 的**參考**（內容仍可 `copy` 進去），
- * `cornerRatio` / `hpFraction` / `shotInstant` / `alive` 每步會被呼叫端改寫。
+ * `cornerRatio` / `shotInstant` / `alive` 每步會被呼叫端改寫。
+ *
+ * 【這裡不放血量】玩家在畫面上看不出敵機剩多少血，指揮層也不能拿它挑目標。
  */
 export interface CommandUnit {
   readonly position: Vector3
@@ -20,12 +22,6 @@ export interface CommandUnit {
   /** 升限，m。集合點的高度上界 */
   readonly serviceCeiling: number
   /**
-   * 剩餘血量佔滿血的比例，0..1（1 = 毫髮無傷）。集火挑目標用。
-   *
-   * 【為什麼是比例而不是絕對值】兩個機種的滿血不同，絕對值跨機種比不了。
-   */
-  hpFraction: number
-  /**
    * 上一格的射擊解強度，0 = 沒有解。**排名用**（spec §4）。
    *
    * 【為什麼是這個量而不是「誰最有機會」】排名問的是「叫誰去，損失最小」。
@@ -34,8 +30,7 @@ export interface CommandUnit {
    * 分隊放棄了現有位置」。
    *
    * 【資料是現成的】`AiController.shotInstant` 已經存在，它的註解寫的就是
-   * 「只為量測存在」。`setup.ts` 每步抄過來，與 `cornerRatio`、`hpFraction`
-   * 同一手。
+   * 「只為量測存在」。`setup.ts` 每步抄過來，與 `cornerRatio` 同一手。
    */
   shotInstant: number
   alive: boolean

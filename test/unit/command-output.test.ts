@@ -34,7 +34,7 @@ function setup() {
   const self = new Aircraft(P51D)
   const state = createCommandOutputState()
   const ctx: CommandOutputContext = {
-    seaHeight: 0, terrain: null, profile: ACE, selfIndex: 0, band: createBandState(),
+    seaHeight: 0, terrain: null, profile: ACE, selfIndex: 0, band: createBandState(), foreseen: false,
     safetyAction: 'none', safetyActive: false,
   }
   const raw = createCommand()

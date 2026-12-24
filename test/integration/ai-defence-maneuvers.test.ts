@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Vector3 } from 'three'
 import { Aircraft } from '../../src/aircraft/Aircraft'
 import { AiController } from '../../src/ai/AiController'
 import { createTargetBoard } from '../../src/ai/target'
+import { GAUGES } from '../../src/ai/gauges'
 import { VETERAN } from '../../src/ai/profile'
 import { P51D } from '../../src/specs/p51d'
 import { applyFeel, GAME_FEEL } from '../../src/specs/feel'
@@ -33,6 +34,13 @@ class PersistentPursuer extends ObserverAi {
     out.aimWorld.copy(this.smooth);out.trackTurn=true;out.throttle=1;out.brake=0
   }
 }
+
+/**
+ * 這裡只驗防禦不會動到攻擊目標，所以把目標用集火命令釘住。挑目標的推算開著時，集火只是
+ * 加分，會改打後方的近敵，就分不出是誰改的。
+ */
+beforeAll(() => { GAUGES.shot = 0 })
+afterAll(() => { GAUGES.shot = 1 })
 
 describe('正式防禦換招的實際飛行',()=>{
   for(const [altitude,count] of [[2500,1],[400,1],[2500,3]] as const)it(`${altitude} m／${count} 架持續追擊下會換招，保留安全輸出與有限高度預算`,()=>{

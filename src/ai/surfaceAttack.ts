@@ -7,9 +7,12 @@ import type { Team } from '../world/team'
 import type { GroundUnitId } from '../specs/ground'
 import { BOMB_BLAST_RADIUS, BOMB_SALVO_INTERVAL, type BombBay } from '../weapons/bomb'
 import type { OrdnanceKind } from '../weapons/stores'
+import { GAUGES } from './gauges'
 import type { TargetBoard } from './target'
 import type { TerrainSource } from './terrainSense'
 import type { FireAim } from './fire'
+import type { GroundRunPlan } from './groundRun'
+import type { RouteCost } from './routeCost'
 import {
   createGroundStrafeState, groundAttackCommand, pickGroundTarget, pickShipTarget,
   resetGroundStrafe, shipAttackCommand, SHIP_ATTACK_RANGE,
@@ -18,7 +21,7 @@ import {
 import type { createShipAim } from './shipAttack'
 import {
   AI_RELEASE_FLOOR, BOMB_AIM_RANGE, GROUND_BOMB_AIM_RANGE, SHIP_INNER_SCALE, resetBombAim,
-  setBombBallistics, stepBombAim,
+  noseToward, setBombBallistics, stepBombAim,
 } from './bombRun'
 import type { createBombAim } from './bombRun'
 import { resetStrike, stepStrike, type StrikeProfile } from './strikeRun'
@@ -44,6 +47,8 @@ export interface SurfaceAttackContext {
   readonly bombDrag: number
   /** 掛的那一顆炸彈的殺傷半徑，m（`blastRadiusOf`）。掛彈戰鬥機的內窗用 */
   readonly bombBlastRadius: number
+  /** 掃射一趟的飛法；null 或省略 = 直接對準壓下去，由防墜收尾 */
+  readonly groundRun?: GroundRunPlan | null
   readonly strikeProfile: StrikeProfile
   readonly strikeRef: StrikeRef
   readonly strike: ReturnType<typeof createStrikeState>
@@ -61,6 +66,8 @@ export interface SurfaceAttackState {
   groundStrafeActive: boolean
   /** 飛越目標後的離場狀態；不得因一般重選目標而重建。 */
   readonly groundStrafe: ReturnType<typeof createGroundStrafeState>
+  /** 挑目標時怎麼算代價；null = 挑最近的。控制器每個決策拍填 */
+  route: RouteCost | null
   /**
    * 掛彈戰鬥機的落彈點最後一次瞄的是哪一種目標：`'ground'` = `groundAim`、
    * `'ship'` = `shipAim`。攻擊流程沒跑的拍由 `judgeLockedBomb` 照它判斷放不放
@@ -75,6 +82,7 @@ export function createSurfaceAttackState(): SurfaceAttackState {
     groundAttackActive: false,
     groundStrafeActive: false,
     groundStrafe: createGroundStrafeState(),
+    route: null,
   }
 }
 
@@ -125,6 +133,15 @@ const AI_BOMB_MIN_HEIGHT = 80
  * `AI_BOMB_MIN_HEIGHT` 高一截，留給瞄準律壓機首、等內窗的那幾拍。**起始值，由試飛裁定。**
  */
 const GROUND_BOMB_HOLD_HEIGHT = 150
+
+/**
+ * 對地進場比目標高不到這麼多時保持正飛（`Command.upright`），m。
+ *
+ * 【少了它會怎樣】目標很近時瞄準方向很陡，指揮儀會翻成倒飛再往下拉。離地一百公尺倒著，防墜接手
+ * 也要先花一兩秒滾正，來不及就撞地。【太高也不行】推頭比翻過去拉慢，門檻到六百公尺時機首壓不下去，
+ * 常常整趟投不出來。
+ */
+const GROUND_UPRIGHT_HEIGHT = 150
 
 /**
  * 對地內窗半徑的下限，m。決策拍之間落點移動三、四公尺；內窗比這個窄的話抽到內窗的
@@ -192,15 +209,22 @@ export function strafeGround(
     resetGroundStrafe(s.groundStrafe)
     return false
   }
-  // 【離場途中也挑】挑到的是下一趟要打的那一台；離場拉開到它的回頭門檻才轉回來
+  // 【一趟認定一台】進場中別台變得比較近也不改挑，機頭才不會在兩台之間擺來擺去。
+  // 只在離場途中、剛從空戰回來（航次狀態已清）、或手上那一台打不了時才挑。
+  //
+  // 離場途中挑到的是下一趟要打的那一台；離場拉開到它的回頭門檻才轉回來
   // （`groundStrafeCommand` 換目標時不打斷離場）。
   //
   // 【每一步都要複查】上一個決策拍之後它可能已經被打掉或起飛離場 —— 當場補挑，
   // 不等下一拍：少了這一格，掃射狀態會被清掉，離場做到一半就變成回頭進場
   const held = s.groundAim >= 0 ? ctx.groundTargets[s.groundAim] : undefined
-  if (decide || (held !== undefined && !held.alive)) {
+  const keep = GAUGES.pass > 0 && held !== undefined && held.alive
+    && s.groundStrafe.phase === 'approach' && s.groundStrafe.target === held
+    && (onlyUnit === null || held.unit.id === onlyUnit)
+    && self.state.position.distanceTo(held.position) <= SHIP_ATTACK_RANGE
+  if (!keep && (decide || (held !== undefined && !held.alive))) {
     s.groundAim = pickGroundTarget(
-      self.state.position, me.team, ctx.groundTargets, SHIP_ATTACK_RANGE, onlyUnit,
+      self.state.position, me.team, ctx.groundTargets, SHIP_ATTACK_RANGE, onlyUnit, s.route, s.groundAim,
     )
   }
   const t = s.groundAim >= 0 ? ctx.groundTargets[s.groundAim] : undefined
@@ -210,10 +234,16 @@ export function strafeGround(
     return false
   }
   groundAttackCommand(s.groundStrafe, self, t, decide, out, aim, ctx.terrain?.land ?? null,
-    usesFighterBombRun(ctx, self) ? FIGHTER_BOMB_EGRESS_SCALE : 1)
+    usesFighterBombRun(ctx, self) ? FIGHTER_BOMB_EGRESS_SCALE : 1,
+    // 【帶著彈的那一趟照投彈的飛法】投彈要壓得更低，高度與改出由落彈點那一層管
+    (ctx.bombBay?.load ?? 0) > 0 ? null : ctx.groundRun ?? null)
   // 【掃射也吃點放】瞄得準就咬住，瞄得爛只點兩下 —— 與打飛機同一條規則
   out.firing = out.firing && burstOpen
   bombGround(s, ctx, self, t, decide, out)
+  // 轉彎中（目標還在側後方）不管：那時要的是坡度
+  const p = self.state.position, dx = t.position.x - p.x, dy = t.position.y - p.y, dz = t.position.z - p.z
+  if (s.groundStrafe.phase === 'approach' && -dy < GROUND_UPRIGHT_HEIGHT
+    && noseToward(self, dx, dy, dz, Math.hypot(dx, dy, dz))) out.upright = true
   s.groundAttackActive = true
   s.groundStrafeActive = true
   return true
@@ -358,7 +388,7 @@ export function attackShip(
   if (decide || (heldShip !== undefined && !heldShip.alive)) {
     pickShipTarget(
       self.state.position, me.team, ctx.ships, ctx.shipAim, self.state.velocity, ctx.priorityShipClass,
-      ctx.priorityShip,
+      ctx.priorityShip, s.route,
     )
   }
   const bay = ctx.bombBay

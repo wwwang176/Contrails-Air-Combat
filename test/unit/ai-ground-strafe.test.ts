@@ -52,6 +52,42 @@ function toward(self: Aircraft, x: number, z: number): Vector3 {
   return new Vector3(x, 0, z).sub(self.state.position).normalize()
 }
 
+describe('一趟認定一台', () => {
+  const setup = () => {
+    const self = craft(BF109K4, 0, 800, 0), ai = new AiController(), out = createCommand()
+    ai.board = createTargetBoard([{ index: 0, aircraft: self, team: 'blue', alive: true }])
+    ai.selfIndex = 0
+    const targets = [
+      createGroundTarget(0, 'usTruck', 'red', 0, -2000, 0), createGroundTarget(1, 'usTruck', 'red', 100, -2200, 0)]
+    ai.groundTargets = targets
+    const step = () => ai.update(self, 0.1, out)
+    step()
+    expect(ai.groundTarget).toBe(targets[0])
+    targets[1]!.position.set(0, 0, -1000)
+    return { self, ai, targets, step }
+  }
+
+  it('進場中旁邊那一台變得比較近也不改；手上那一台被打掉才換', () => {
+    const { ai, targets, step } = setup()
+    step()
+    expect(ai.groundTarget).toBe(targets[0])
+    targets[0]!.alive = false
+    step()
+    expect(ai.groundTarget).toBe(targets[1])
+  })
+
+  it('離場途中會改挑；手上那一台離得太遠也會', () => {
+    const c = setup()
+    c.ai['surface'].groundStrafe.phase = 'egress'
+    c.step()
+    expect(c.ai.groundTarget).toBe(c.targets[1])
+    const far = setup()
+    far.targets[0]!.position.set(0, 0, -90_000)
+    far.step()
+    expect(far.ai.groundTarget).toBe(far.targets[1])
+  })
+})
+
 describe('戰鬥機掃射地面目標', () => {
   it('換場清除舊掃射航次，下一拍改用新場地面目標', () => {
     const self = craft(BF109K4, 0, 100, -500)

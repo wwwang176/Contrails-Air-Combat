@@ -8,6 +8,8 @@ export type DefendConfig = Pick<SteerConfig, 'reversalRange' | 'reversalAspect' 
 
 const UP = new Vector3(0, 1, 0)
 const D = makeScratch(3)
+/** 離正後方這麼多以內不分左右，sin 值（約 8°） */
+const ASTERN = 0.14
 
 /**
  * 每個物理步更新 `extend` 的轉向側。與 `stepDefend` 同一個位階、同一個
@@ -100,6 +102,7 @@ export function createDefendState(): DefendState {
  * 不在佔比。不要拿佔比去砍它。
  *
  * @param defending 這一格的意圖是不是 `defend`
+ * @param towardAttacker 進入破防時朝攻擊者那一側轉
  *
  * 熱路徑（240 Hz），不配置。
  */
@@ -110,6 +113,7 @@ export function stepDefend(
   defending: boolean,
   dt: number,
   cfg: DefendConfig = DEFAULT_STEER,
+  towardAttacker = false,
 ): void {
   if (state.reversal > 0) {
     // 換人就取消；否則倒數
@@ -147,6 +151,14 @@ export function stepDefend(
         h.normalize()
         const lift = D.v[1]!.copy(UP).applyQuaternion(self.state.orientation)
         state.axisSign = h.dot(lift) >= 0 ? 1 : -1
+        // 【朝他那一側轉】他偏在左後或右後時，往另一側轉是把機尾讓給他、幫他
+        // 省下一個大提前角。幾乎正後方時沒有哪一側比較對，留著轉場最小的那一側
+        if (towardAttacker) {
+          const v = self.state.velocity
+          const side = (v.x * dir.z - v.z * dir.x) / Math.max(1, Math.hypot(v.x, v.z))
+          const along = v.x * dir.x + v.y * dir.y + v.z * dir.z
+          if (along < 0 && Math.abs(side) > ASTERN) state.axisSign = side > 0 ? 1 : -1
+        }
       } else state.axisSign = 1
     } else state.axisSign = 1
   }
