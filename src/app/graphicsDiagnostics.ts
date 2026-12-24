@@ -22,7 +22,7 @@ export interface GraphicsDiagnosticsSource {
   readonly terrain: () => {
     readonly object: Object3D
     readonly fieldClip: Pick<
-      NonNullable<Terrain['fieldClip']>, 'stats' | 'setInnerRadius' | 'benchFarBake' | 'canopyLookup'
+      NonNullable<Terrain['fieldClip']>, 'stats' | 'setInnerRadius' | 'setFineRadius' | 'benchFarBake' | 'canopyLookup'
     > | null
     readonly viewShade?: Terrain['viewShade']
   }
@@ -111,10 +111,11 @@ export function createGraphicsDiagnostics(source: GraphicsDiagnosticsSource) {
       return { calls: r.calls, triangles: r.triangles, programs: programs.length, names }
     },
 
-    __fieldClip(inner?: number) {
+    __fieldClip(inner?: number, fine?: number) {
       const c = source.terrain().fieldClip
       if (c === null) return null
       if (inner !== undefined) c.setInnerRadius(inner)
+      if (fine !== undefined) c.setFineRadius(fine)
       return { ...c.stats }
     },
 

@@ -1,5 +1,5 @@
 import {
-  AddEquation, CustomBlending, DoubleSide, Group, OneFactor, OneMinusSrcAlphaFactor, SrcAlphaFactor, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, OrthographicCamera,
+  AddEquation, CustomBlending, DoubleSide, Group, OneFactor, OneMinusSrcAlphaFactor, SrcAlphaFactor, LinearFilter, LinearMipmapLinearFilter, NearestFilter, Mesh, MeshStandardMaterial, OrthographicCamera,
   PlaneGeometry, RGFormat, Scene, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget,
   type BufferGeometry, type DataTexture, type WebGLProgramParametersWithUniforms, type WebGLRenderer,
 } from 'three'
@@ -230,10 +230,12 @@ export interface FieldClipmapOptions {
    * 每個片段少比五六顆種子；沒給就走完整的 3×3，答案相同
    */
   readonly candidates?: { texture: DataTexture; table: RegionCandidates }
-  /** 鏡頭周圍走算式的半徑，m。0 = 純貼圖 */
+  /** 鏡頭周圍走算式的半徑，m。0 = 純貼圖。有 `detail` 時恆為 0：近處的細紋由 `fineRadius` 補 */
   readonly innerRadius?: number
   /** 內圈往外漸變到貼圖的寬度，m */
   readonly innerBand?: number
+  /** 田色查貼圖、只有細紋逐像素補的半徑，m；0 = 不補。沒給是 500。只在 `detail` 有作用 */
+  readonly fineRadius?: number
   /**
    * 植被的點用的那一張表（`viewShade.ts`）。給了的話遠處的樣子（遠圖、最外層、遠景層）
    * 多烘一張樹冠份量，地面把那一份樹冠換成照點的算式畫：
@@ -250,7 +252,7 @@ export interface FieldClipmapOptions {
   readonly viewShade?: ViewShade
   /** 近圖邊緣漸變到遠圖的寬度，佔近窗半寬的比例 */
   readonly edgeBlend?: number
-  /** 地面疊上凹凸與深淺的細節（`groundDetail.ts`） */
+  /** 地面疊上凹凸與深淺的細節（`groundDetail.ts`）。要一起給 `viewShade` */
   readonly detail?: boolean
 }
 
@@ -294,6 +296,8 @@ export interface FieldClipmap {
    */
   layerAt(x: number, z: number): string
   setInnerRadius(m: number): void
+  /** 改 `fineRadius` */
+  setFineRadius(m: number): void
   /**
    * **量測用**：烘遠圖時畫不畫空地的樹點，然後把遠圖整張重烘一次、等 GPU 做完，
    * 回傳毫秒。同頁 A/B 烘圖的成本用
@@ -352,10 +356,10 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
    * @param share 要不要第二張（樹冠份量）。**近處的樣子（近圖、中圖）不要**：份量恆為 0。
    *   烘圖的材質照樣寫第二個輸出，沒有那張附件時 GL 丟掉它
    */
-  const level = (spec: ClipLevelSpec, share = false): Level => {
+  const level = (spec: ClipLevelSpec, share = false, info = false): Level => {
     const rt = new WebGLRenderTarget(spec.size, spec.size, {
       minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true,
-      depthBuffer: false, stencilBuffer: false, anisotropy, count: share ? 2 : 1,
+      depthBuffer: false, stencilBuffer: false, anisotropy, count: share || info ? 2 : 1,
     })
     // 【第二張只要兩個通道、不開各向異性】建構選項套到每一張；第一張的 alpha 是疊圖的覆蓋率，
     // 要留 RGBA。份量只是換算顏色的比例，不必銳利
@@ -363,12 +367,20 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
       rt.textures[1]!.format = RGFormat
       rt.textures[1]!.anisotropy = 1
     }
+    // 【近圖的第二張是地的種類與行的方向】兩格之間內插出來的種類不存在，只能取最近的一格
+    if (info) {
+      const t = rt.textures[1]!
+      t.minFilter = t.magFilter = NearestFilter
+      t.anisotropy = 1
+    }
     return {
       n: spec.size, m: spec.metersPerTexel, span: spec.size * spec.metersPerTexel,
       rt, centre: new Vector2(), ox: 0, oz: 0, primed: false,
     }
   }
-  const near = level(opts.near)
+  // 【細紋要第二個輸出】那個輸出的宣告跟著樹冠份量走
+  if (detail && !tree) throw new Error('createFieldClipmap：detail 要一起給 viewShade')
+  const near = level(opts.near, false, detail)
   const drawn = opts.drawnTiles
   const mid = opts.mid === undefined || drawn === undefined ? null : level(opts.mid)
   const far = level(opts.far, tree)
@@ -409,7 +421,10 @@ ${detail ? `uniform float uMetres;\n${detailGlsl}` : glsl}
 void main() { fieldFar = uBakeFar; fieldTrees = uBakeFar * uBakeTrees; gl_FragColor = vec4(fieldColorAt(vWorld), 0.0);${
   detail ? `
   if (uDetailOn > 0.5) gl_FragColor.rgb = detailCoarseUnder(gl_FragColor.rgb, vWorld, uMetres, ${tree ? 'fieldTree' : 'vec2(0.0)'});` : ''}${
-  tree ? ` treeBake = vec4(fieldTree * ${TREE_BAKE_SCALE.toFixed(3)}, 0.0, 0.0);` : ''} }`,
+  tree ? ` treeBake = vec4(fieldTree * ${TREE_BAKE_SCALE.toFixed(3)}, 0.0, 0.0);` : ''}${
+  // 疊圖蓋過的地方被 overlayMat 衰減成 0：沒有細紋
+  detail ? `
+  if (uBakeFar < 0.5) treeBake = vec4(fieldRow.w > 0.5 ? fieldRow.xy * 0.5 + 0.5 : vec2(0.5), (detailLayer + 1.0) / 8.0, 0.0);` : ''} }`,
   })
   const quadGeo = new PlaneGeometry(2, 2)
   const bakeScene = new Scene()
@@ -480,7 +495,7 @@ void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
     L.rt.viewport.set(p.tx, p.tz, p.w, p.h)
     L.rt.scissor.set(p.tx, p.tz, p.w, p.h)
     L.rt.scissorTest = true
-    for (const t of L.rt.textures) t.generateMipmaps = last
+    for (const t of L.rt.textures) t.generateMipmaps = last && t.minFilter === LinearMipmapLinearFilter
     bakeMat.uniforms['uCell0']!.value.set(p.cx0, p.cz0)
     bakeMat.uniforms['uCells']!.value.set(p.w, p.h)
     bakeMat.uniforms['uMetres']!.value = L.m
@@ -532,8 +547,9 @@ void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
       ...drawn.uniforms,
     }),
     uCam: { value: new Vector2() },
-    uInner: { value: opts.innerRadius ?? 500 },
+    uInner: { value: detail ? 0 : opts.innerRadius ?? 500 },
     uInnerBand: { value: opts.innerBand ?? 100 },
+    ...(detail ? { uFine: { value: opts.fineRadius ?? 500 }, uNearInfo: { value: near.rt.textures[1]! } } : {}),
     uEdgeBlend: { value: opts.edgeBlend ?? 0.05 },
     uBypass: { value: 0 },
     ...(horizon === null ? {} : {
@@ -765,7 +781,7 @@ uniform sampler2D uNear; uniform vec2 uNearCentre; uniform float uNearSpan;
 uniform sampler2D uFar; uniform vec2 uFarCentre; uniform float uFarSpan;
 uniform vec2 uCam; uniform float uInner; uniform float uInnerBand; uniform float uEdgeBlend;
 uniform float uBypass;
-${midDecl}
+${detail ? 'uniform sampler2D uNearInfo; uniform float uFine;\n' : ''}${midDecl}
 ${horizonDecl}${treeDecl()}
 ${detail ? detailGlsl : glsl}
 ${horizonColour}`)
@@ -792,8 +808,7 @@ ${horizonColour}`)
   fieldFar = eN >= 1.0 ? 1.0 - drawn : 0.0;${tree ? `
   vec2 s = vec2(0.0);
   if (proc) { c = fieldColorAt(w); s = fieldTree * ${TREE_BAKE_SCALE.toFixed(3)}; }` : `
-  if (proc) c = fieldColorAt(w);`}${detail ? `
-  if (tIn < 1.0 && uDetailOn > 0.5) c = detailNear(c, w, w0, gx0, gy0, 1.0 - tIn);` : ''}
+  if (proc) c = fieldColorAt(w);`}
   // 【內圈疊回烘進貼圖的平面】算式裡沒有街、鎮地面、礦坑；貼圖的透明度記著它們。
   // 近圖外（內圈可以伸出近窗）讀遠圖。
   // 【不是 mix(c, rgb, a)】過濾過的 rgb 本來就是田色與疊圖照覆蓋率混好的，再乘一次
@@ -807,7 +822,12 @@ ${horizonColour}`)
   }
   if (tex) {${texBlock}
 ${detail ? `
-    if (uDetailOn > 0.5 && eN < 1.0) t *= detailBeyond(w, gx0, gy0, uNearSpan / ${near.n.toFixed(1)});` : ''}
+    // 【用沒歪過的座標】紋理跟著歪會捲成大理石紋
+    if (uDetailOn > 0.5 && eN < 1.0 && uFine > 0.0) {
+      t *= detailBeyond(w0, gx0, gy0, uNearSpan / ${near.n.toFixed(1)});
+      float fine = 1.0 - smoothstep(uFine - uInnerBand, uFine, distance(w0, uCam));
+      if (fine > 0.0 && detailRead(texelFetch(uNearInfo, ivec2(fract(qN) * ${near.n.toFixed(1)}), 0), w0)) t = detailFine(t, w0, gx0, gy0, fine, fine);
+    }` : ''}
     c = proc ? mix(c, t, tIn) : t;${tree ? `
     s = proc ? mix(s, ts, tIn) : ts;` : ''}
   }${treeShade()}
@@ -924,7 +944,8 @@ uniform vec2 uFarCentre; uniform float uFarSpan;`)
       }
       return '最外層外：最外層的平均色＋粗網格'
     },
-    setInnerRadius(m) { U.uInner.value = m },
+    setInnerRadius(m) { if (!detail) U.uInner.value = m },
+    setFineRadius(m) { if ('uFine' in U) (U.uFine as { value: number }).value = m },
     benchFarBake(trees) {
       bakeMat.uniforms['uBakeTrees']!.value = trees ? 1 : 0
       // 【讀回一個像素才等得到 GPU】瀏覽器的 finish 不保證等 GPU 做完

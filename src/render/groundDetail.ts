@@ -24,7 +24,7 @@ import { FIELD_COLORS, type Season } from './season'
  * 格子。遠處每一種尺度各自被 mipmap 平均掉，不必另外照距離淡出。
  *
  * 【大的烘進田色、細的逐像素】幾公尺以上的深淺與色調跟著田色烘進 clipmap，遠處每一幀不必再算；
- * 細的紋理、行、凹凸只在內圈（`uInner`）逐像素算。內圈是 0 的畫質檔位只有烘的那一份。
+ * 細的紋理、行、凹凸只在鏡頭附近（`uFine`）逐像素補。田色本身不逐像素重算，那比細紋貴好幾倍。
  *
  * 【平均值不變】每一層的坡度、深淺平均都是 0：加了細節之後整體的明暗與色調不動，遠處
  * 淡成平均色時看不出邊界。
@@ -205,10 +205,10 @@ const ROW = { crop: 1.4, soil: 2.33 } as const
  * 著色器的宣告與函式。呼叫端先宣告 `vec4 fieldRow`（`fieldShaders.ts` 的 `fieldGlslWithRows`）。
  *
  * - `detailCoarse`：幾公尺以上的深淺與色調。烘田色貼圖時算一次，遠處每一幀不必再算
- * - `detailBeyond`：內圈外、看得比貼圖的一格還細的地方補上的深淺
+ * - `detailBeyond`：看得比貼圖的一格還細的地方補上的深淺
  * - `detailWarp`：查田色之前把座標歪一點
- * - `detailNear`：內圈逐像素的那一份 —— `detailCoarse` 加上細的紋理、行、凹凸，
- *   並寫 `detailSlope`（世界座標的坡度）與 `detailRough`
+ * - `detailRead`＋`detailFine`：鏡頭附近逐像素補的細紋、行、凹凸，並寫 `detailSlope`（世界座標的坡度）
+ *   與 `detailRough`。地的種類與行的方向由近圖的第二張讀回來
  */
 export function groundDetailGlsl(season: Season): string {
   const c = FIELD_COLORS[season]
@@ -220,8 +220,7 @@ const float OPEN_LOG = ${logMean(c.open, c.openAlt)};
 const float WOOD_LOG = ${logMean(c.wood, c.wood)};
 vec2 detailSlope = vec2(0.0);
 float detailRough = 0.0;
-vec2 detailMoved = vec2(0.0);
-// detailCoarse 留給 detailNear 用的：這一點是哪一種地、中與大兩個尺度的坡度
+// detailFine 要的：這一點是哪一種地、它的深淺倍率、中尺度的坡度
 float detailLayer = 0.0;
 float detailTone = 0.0;
 vec2 detailBase = vec2(0.0);
@@ -241,8 +240,7 @@ vec2 detailWarp(vec2 w, vec2 gx, vec2 gy) {
   vec2 b = textureLod(uDetail, vec3(w.yx / 19.0, 0.0), max(3.5, log2(px / 19.0))).zw - 0.5;
   // 最細的一層幅度小於它自己的起伏，田邊碎而不折疊
   vec2 e = textureLod(uDetail, vec3(w / 7.0, 0.0), max(3.0, log2(px / 7.0))).zw - 0.5;
-  detailMoved = (a * 5.0 + b * 1.6 + e * 0.7) * uDetailWarp;
-  return w + detailMoved;
+  return w + (a * 5.0 + b * 1.6 + e * 0.7) * uDetailWarp;
 }
 
 vec3 detailCoarse(vec3 c, vec2 w, float px) {
@@ -258,7 +256,6 @@ vec3 detailCoarse(vec3 c, vec2 w, float px) {
 
   vec4 b = detailTap(w, px, detailLayer, 47.0, 0.4536, 0.8912);
   vec4 d = detailTap(w, px, detailLayer, 211.0, -0.6536, 0.7568);
-  detailBase = b.xy * 0.4 + d.xy * 0.22;
   float z = b.z * 0.42 + d.z * 0.5;
 
   // 【大塊的深淺】幾十到幾百公尺一片的乾與濕：草往枯黃、往深綠各偏一點
@@ -284,22 +281,21 @@ vec3 detailCoarseUnder(vec3 c, vec2 w, float px, vec2 tree) {
   return top + detailCoarse(max(c - top, vec3(0.0)) / keep, w, px) * keep;
 }
 
-// 內圈外到像素比貼圖的一格（texel 公尺）還大之前：補上烘的那一份存不下的細處，只有深淺
+// 像素比貼圖的一格（texel 公尺）還小的地方：補上烘的那一份存不下的細處，只有深淺
 float detailBeyond(vec2 w, vec2 gx, vec2 gy, float texel) {
   float la = length(gx), lb = length(gy);
   float px = max(min(la, lb), max(la, lb) * 0.35);
   float keep = 1.0 - smoothstep(0.4 * texel, 0.9 * texel, px);
   if (keep <= 0.0) return 1.0;
   // 【減的是兩格大的平均】貼圖內插把接近一格大的起伏也抹淡了，連那一段一起補
-  float z = detailTap(w, px, 0.0, 47.0, 0.4536, 0.8912).z - detailTap(w, texel * 2.0, 0.0, 47.0, 0.4536, 0.8912).z;
+  vec4 b = detailTap(w, px, 0.0, 47.0, 0.4536, 0.8912);
+  float z = b.z - detailTap(w, texel * 2.0, 0.0, 47.0, 0.4536, 0.8912).z;
+  detailBase = b.xy * 0.4;
   return 1.0 + z * 0.42 * keep * uDetailTone;
 }
 
-// w 是歪過的座標（查田色的那一個），w0 是原來的；amount 是內圈淡出的份量
-vec3 detailNear(vec3 c, vec2 w, vec2 w0, vec2 gx, vec2 gy, float amount) {
-  float la = length(gx), lb = length(gy);
-  float px = max(min(la, lb), max(la, lb) * 0.35);
-  c = detailCoarse(c, w, px);
+// 細的紋理、行、凹凸。amount 是凹凸淡出的份量、tint 是深淺淡出的份量。呼叫前 detailLayer、detailTone、detailBase、fieldRow 已寫好
+vec3 detailFine(vec3 c, vec2 w0, vec2 gx, vec2 gy, float amount, float tint) {
   bool soil = detailLayer == ${layer.soil.toFixed(1)};
   bool road = detailLayer == ${layer.gravel.toFixed(1)};
   float bump = road ? 0.3 : (soil ? 0.9 : (detailLayer == ${layer.crop.toFixed(1)} ? 0.45 : 0.51));
@@ -315,14 +311,25 @@ vec3 detailNear(vec3 c, vec2 w, vec2 w0, vec2 gx, vec2 gy, float amount) {
     float pitch = soil ? ${ROW.soil.toFixed(2)} : ${ROW.crop.toFixed(2)};
     float across = length(vec2(dot(gx, fieldRow.xy), dot(gy, fieldRow.xy))) / pitch;
     float keep = fieldRow.w * (1.0 - smoothstep(0.2, 0.5, across));
-    // 行不跟著田邊歪
-    float ph = (fieldRow.z - dot(detailMoved, fieldRow.xy)) / pitch * 6.2831853 + a.z * 0.6;
+    float ph = fieldRow.z / pitch * 6.2831853 + a.z * 0.6;
     rows = sin(ph) * keep * (soil ? 0.3 : 0.24);
     rowSlope = fieldRow.xy * cos(ph) * keep * (soil ? 0.3 : 0.2);
   }
   detailSlope = ((a.xy * 0.62 + detailBase) * bump + rowSlope) * uDetailBump * amount;
   detailRough = road ? (0.08 + 0.1 * a.z) * amount : 0.0;
-  return c * max(1.0 + (a.z * 0.42 * detailTone + rows + min(a.w, 0.0) * 0.21) * uDetailTone, 0.25);
+  return c * max(1.0 + (a.z * 0.42 * detailTone + rows + min(a.w, 0.0) * 0.21) * uDetailTone * tint, 0.25);
+}
+
+// 近圖烘的那一份（nearInfo）解回 detailFine 要的：地的種類、行的方向
+bool detailRead(vec4 info, vec2 w0) {
+  if (info.z < 0.06) return false;
+  detailLayer = floor(info.z * 8.0 + 0.5) - 1.0;
+  detailTone = detailLayer == ${layer.gravel.toFixed(1)} ? 0.4 : (detailLayer == ${layer.soil.toFixed(1)} ? 0.36 : (detailLayer == ${layer.crop.toFixed(1)} ? 0.42 : 0.62));
+  // 方向在一塊田裡處處相同，拿它乘世界座標當行的座標：每塊田的起點不同，行照樣是直的
+  vec2 dir = info.xy * 2.0 - 1.0;
+  float len = length(dir);
+  fieldRow = len < 0.5 ? vec4(0.0) : vec4(dir / len, dot(w0, dir / len), 1.0);
+  return true;
 }
 `
 }

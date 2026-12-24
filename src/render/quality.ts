@@ -19,7 +19,8 @@ export interface QualityLevel {
   /** 給 renderer 的 pixel ratio，再夾到 `pixelRatioFor` 的上限 */
   readonly pixelRatio: number
   /**
-   * 鏡頭周圍多少公尺內的田色仍逐像素算，m；0 = 全部查貼圖。
+   * 鏡頭周圍多少公尺內的田色仍逐像素算，m；0 = 全部查貼圖。有地面細節的地圖
+   * （`groundDetail.ts`）每一檔都查貼圖，不看這一項。
    *
    * 【為什麼前兩檔要留一圈】貼圖是 2 m 一格，貼地 100 m 以下田埂的邊緣會軟；
    * 算式在那一圈裡與貼圖上線前的畫面逐位元相同。代價只在貼地飛時付 ——
