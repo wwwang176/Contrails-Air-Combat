@@ -335,6 +335,7 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
   const tree = shade !== undefined
   const detail = opts.detail === true
   const glsl = fieldGlslWithSite(opts.season, opts.site, cand !== undefined, opts.open ?? false, tree)
+  const detailGlsl = detail ? fieldGlslWithRows(glsl) + groundDetailGlsl(opts.season) : ''
   /**
    * 候選表的兩個 uniform，加上戰場痕跡的圖集（有的話）；烘圖材質與地面材質各掛一份
    * 同樣的。圖集是共用的物件（`SCAR_ATLAS`）—— 進場前已經載好
@@ -394,6 +395,7 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
       uBakeFar: { value: 0 },
       uBakeTrees: { value: 1 },
       ...candUniforms(),
+      ...(detail ? groundDetailUniforms(anisotropy) : {}),
     },
     vertexShader: `uniform vec2 uCell0; uniform vec2 uCells; uniform float uMetres; varying vec2 vWorld;
 void main() { vWorld = (uCell0 + uv * uCells) * uMetres; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
@@ -403,8 +405,10 @@ void main() { vWorld = (uCell0 + uv * uCells) * uMetres; gl_Position = vec4(posi
     // 【第二個輸出】three 把這支編成 GLSL 300 es，gl_FragColor 是它宣告的 location 0；
     // 樹冠份量寫 location 1
     fragmentShader: `varying vec2 vWorld; uniform float uBakeFar; uniform float uBakeTrees;${TREE_OUT(tree)}
-${glsl}
+${detail ? `uniform float uMetres;\n${detailGlsl}` : glsl}
 void main() { fieldFar = uBakeFar; fieldTrees = uBakeFar * uBakeTrees; gl_FragColor = vec4(fieldColorAt(vWorld), 0.0);${
+  detail ? `
+  if (uDetailOn > 0.5) gl_FragColor.rgb = detailCoarseUnder(gl_FragColor.rgb, vWorld, uMetres, ${tree ? 'fieldTree' : 'vec2(0.0)'});` : ''}${
   tree ? ` treeBake = vec4(fieldTree * ${TREE_BAKE_SCALE.toFixed(3)}, 0.0, 0.0);` : ''} }`,
   })
   const quadGeo = new PlaneGeometry(2, 2)
@@ -763,7 +767,7 @@ uniform vec2 uCam; uniform float uInner; uniform float uInnerBand; uniform float
 uniform float uBypass;
 ${midDecl}
 ${horizonDecl}${treeDecl()}
-${detail ? fieldGlslWithRows(glsl) + groundDetailGlsl(opts.season) : glsl}
+${detail ? detailGlsl : glsl}
 ${horizonColour}`)
       .replace('#include <color_fragment>', `
 {
@@ -775,8 +779,8 @@ ${horizonColour}`)
   // 一條線，所以用 textureGrad 配 world/span 的導數；導數指令不能放進分支
   vec2 qN = w / uNearSpan;
   vec2 qF = w / uFarSpan;
-  vec2 dNx = dFdx(qN); vec2 dNy = dFdy(qN);
-  vec2 dFx = dFdx(qF); vec2 dFy = dFdy(qF);${horizonGrad}${midGrad}
+  vec2 dNx = ${detail ? 'gx0 / uNearSpan' : 'dFdx(qN)'}; vec2 dNy = ${detail ? 'gy0 / uNearSpan' : 'dFdy(qN)'};
+  vec2 dFx = ${detail ? 'gx0 / uFarSpan' : 'dFdx(qF)'}; vec2 dFy = ${detail ? 'gy0 / uFarSpan' : 'dFdy(qF)'};${horizonGrad}${midGrad}
   float eN = max(abs(w.x - uNearCentre.x), abs(w.y - uNearCentre.y)) / (0.5 * uNearSpan);
   float eF = max(abs(w.x - uFarCentre.x), abs(w.y - uFarCentre.y)) / (0.5 * uFarSpan);
   float tIn = uInner <= 0.0 ? 1.0 : smoothstep(uInner - uInnerBand, uInner, distance(w, uCam));
@@ -788,7 +792,8 @@ ${horizonColour}`)
   fieldFar = eN >= 1.0 ? 1.0 - drawn : 0.0;${tree ? `
   vec2 s = vec2(0.0);
   if (proc) { c = fieldColorAt(w); s = fieldTree * ${TREE_BAKE_SCALE.toFixed(3)}; }` : `
-  if (proc) c = fieldColorAt(w);`}
+  if (proc) c = fieldColorAt(w);`}${detail ? `
+  if (tIn < 1.0 && uDetailOn > 0.5) c = detailNear(c, w, w0, gx0, gy0, 1.0 - tIn);` : ''}
   // 【內圈疊回烘進貼圖的平面】算式裡沒有街、鎮地面、礦坑；貼圖的透明度記著它們。
   // 近圖外（內圈可以伸出近窗）讀遠圖。
   // 【不是 mix(c, rgb, a)】過濾過的 rgb 本來就是田色與疊圖照覆蓋率混好的，再乘一次
@@ -801,10 +806,12 @@ ${horizonColour}`)
     c = mix(c, o.rgb, clamp(o.a * 4.0, 0.0, 1.0));`}
   }
   if (tex) {${texBlock}
+${detail ? `
+    if (uDetailOn > 0.5 && eN < 1.0) t *= detailBeyond(w, gx0, gy0, uNearSpan / ${near.n.toFixed(1)});` : ''}
     c = proc ? mix(c, t, tIn) : t;${tree ? `
     s = proc ? mix(s, ts, tIn) : ts;` : ''}
   }${treeShade()}
-  diffuseColor.rgb = ${detail ? `uDetailOn > 0.5 ? detailShade(c, w0, gx0, gy0, ${tree ? 'canopyMatte' : '0.0'}) : c` : 'c'};
+  diffuseColor.rgb = c;
 }`)
     if (detail) {
       shader.fragmentShader = shader.fragmentShader

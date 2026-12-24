@@ -23,6 +23,9 @@ import { FIELD_COLORS, type Season } from './season'
  * 【三個尺度疊在一起】同一張貼圖用三種大小、三個方向各鋪一次，重複的週期對不上，看不出
  * 格子。遠處每一種尺度各自被 mipmap 平均掉，不必另外照距離淡出。
  *
+ * 【大的烘進田色、細的逐像素】幾公尺以上的深淺與色調跟著田色烘進 clipmap，遠處每一幀不必再算；
+ * 細的紋理、行、凹凸只在內圈（`uInner`）逐像素算。內圈是 0 的畫質檔位只有烘的那一份。
+ *
  * 【平均值不變】每一層的坡度、深淺平均都是 0：加了細節之後整體的明暗與色調不動，遠處
  * 淡成平均色時看不出邊界。
  */
@@ -33,7 +36,7 @@ const LAYERS = 4
 
 /** 細節的強度。除錯出口 `__groundDetail` 改它們，同頁對照 */
 export const GROUND_DETAIL = {
-  /** 0 = 整段不算 */
+  /** 0 = 逐像素的那一份不算；烘進貼圖的要等那一塊重烘才會消失 */
   on: { value: 1 },
   /** 凹凸的坡度倍率 */
   bump: { value: 1 },
@@ -170,7 +173,7 @@ export function groundDetailTexture(anisotropy: number): DataArrayTexture {
   t.minFilter = LinearMipmapLinearFilter
   t.magFilter = LinearFilter
   t.generateMipmaps = true
-  t.anisotropy = Math.min(8, anisotropy)
+  t.anisotropy = Math.min(4, anisotropy)
   t.needsUpdate = true
   texture = t
   return t
@@ -201,11 +204,15 @@ const ROW = { crop: 1.4, soil: 2.33 } as const
 /**
  * 著色器的宣告與函式。呼叫端先宣告 `vec4 fieldRow`（`fieldShaders.ts` 的 `fieldGlslWithRows`）。
  *
+ * - `detailCoarse`：幾公尺以上的深淺與色調。烘田色貼圖時算一次，遠處每一幀不必再算
+ * - `detailBeyond`：內圈外、看得比貼圖的一格還細的地方補上的深淺
  * - `detailWarp`：查田色之前把座標歪一點
- * - `detailShade`：回傳深淺與色調的倍率，並寫 `detailSlope`（世界座標的坡度）與 `detailRough`
+ * - `detailNear`：內圈逐像素的那一份 —— `detailCoarse` 加上細的紋理、行、凹凸，
+ *   並寫 `detailSlope`（世界座標的坡度）與 `detailRough`
  */
 export function groundDetailGlsl(season: Season): string {
   const c = FIELD_COLORS[season]
+  const layer = DETAIL_LAYER
   return `
 uniform highp sampler2DArray uDetail;
 uniform float uDetailOn; uniform float uDetailBump; uniform float uDetailTone; uniform float uDetailWarp;
@@ -214,22 +221,17 @@ const float WOOD_LOG = ${logMean(c.wood, c.wood)};
 vec2 detailSlope = vec2(0.0);
 float detailRough = 0.0;
 vec2 detailMoved = vec2(0.0);
+// detailCoarse 留給 detailNear 用的：這一點是哪一種地、中與大兩個尺度的坡度
+float detailLayer = 0.0;
+float detailTone = 0.0;
+vec2 detailBase = vec2(0.0);
 
-// 轉 (cs, sn) 之後每 tile 公尺鋪一次；坡度轉回世界的方向
-vec4 detailTap(vec2 w, vec2 gx, vec2 gy, float layer, float tile, float cs, float sn) {
+// 轉 (cs, sn) 之後每 tile 公尺鋪一次；坡度轉回世界的方向。px 是一個像素（或一格）多大，m
+vec4 detailTap(vec2 w, float px, float layer, float tile, float cs, float sn) {
   mat2 m = mat2(cs, -sn, sn, cs);
-  vec4 t = textureGrad(uDetail, vec3(m * w / tile, layer), m * gx / tile, m * gy / tile);
-  t = t * 2.0 - 1.0;
+  vec4 t = textureLod(uDetail, vec3(m * w / tile, layer), log2(px * ${SIZE.toFixed(1)} / tile)) * 2.0 - 1.0;
   t.xy = t.xy * m;
   return t;
-}
-
-// 三個尺度：xy 坡度、z 深淺、w 高度
-vec4 detailStack(vec2 w, vec2 gx, vec2 gy, float layer) {
-  vec4 a = detailTap(w, gx, gy, layer, 11.0, 0.9553, 0.2955);
-  vec4 b = detailTap(w, gx, gy, layer, 47.0, 0.4536, 0.8912);
-  vec4 d = detailTap(w, gx, gy, layer, 211.0, -0.6536, 0.7568);
-  return vec4(a.xy * 0.62 + b.xy * 0.4 + d.xy * 0.22, a.z * 0.42 + b.z * 0.42 + d.z * 0.5, a.w * 0.6 + b.w * 0.4);
 }
 
 vec2 detailWarp(vec2 w, vec2 gx, vec2 gy) {
@@ -243,60 +245,84 @@ vec2 detailWarp(vec2 w, vec2 gx, vec2 gy) {
   return w + detailMoved;
 }
 
-vec3 detailShade(vec3 c, vec2 w, vec2 gx, vec2 gy, float canopy) {
+vec3 detailCoarse(vec3 c, vec2 w, float px) {
   vec3 lc = log(max(c, vec3(1.0e-3)));
   float soil = 1.0 - smoothstep(0.32, 0.55, distance(lc, ${logColour(c.ploughed)}));
   float road = 1.0 - smoothstep(0.1, 0.24, distance(lc, ${logColour(c.track)}));
   float wood = 1.0 - smoothstep(0.25, 0.7, distance(lc, ${logColour(c.wood)}));
   // 牧草地的藍比作物少，兩邊的亮度範圍重疊
   float crop = smoothstep(0.45, 0.49, c.b / max(c.g, 1.0e-3)) * (1.0 - wood);
-
-  vec4 g = detailStack(w, gx, gy, crop > 0.5 ? ${DETAIL_LAYER.crop.toFixed(1)} : ${DETAIL_LAYER.grass.toFixed(1)});
-  float bump = crop > 0.5 ? 0.15 : 0.17;
-  float tone = crop > 0.5 ? 0.42 : 0.62;
   float bare = max(soil, road);
-  if (bare > 0.01) {
-    vec4 s = detailStack(w, gx, gy, road > soil ? ${DETAIL_LAYER.gravel.toFixed(1)} : ${DETAIL_LAYER.soil.toFixed(1)});
-    float k = smoothstep(0.25, 0.75, bare + (s.w - g.w) * 0.5);
-    g = mix(g, s, k);
-    bump = mix(bump, road > soil ? 0.1 : 0.3, k);
-    tone = mix(tone, road > soil ? 0.4 : 0.36, k);
-  }
+  detailLayer = bare > 0.5 ? (road > soil ? ${layer.gravel.toFixed(1)} : ${layer.soil.toFixed(1)}) : (crop > 0.5 ? ${layer.crop.toFixed(1)} : ${layer.grass.toFixed(1)});
+  detailTone = bare > 0.5 ? (road > soil ? 0.4 : 0.36) : (crop > 0.5 ? 0.42 : 0.62);
 
-  // 【犁溝與作物行】fieldRow = (行的方向, 垂直於行的座標, 有多深)；行比像素細時淡掉
-  float rows = 0.0;
-  vec2 rowSlope = vec2(0.0);
-  if (fieldRow.w > 0.0) {
-    // 行不跟著田邊歪
-    float u = (fieldRow.z - dot(detailMoved, fieldRow.xy)) / (soil > 0.5 ? ${ROW.soil.toFixed(2)} : ${ROW.crop.toFixed(2)});
-    float across = length(vec2(dot(gx, fieldRow.xy), dot(gy, fieldRow.xy))) / (soil > 0.5 ? ${ROW.soil.toFixed(2)} : ${ROW.crop.toFixed(2)});
-    float keep = fieldRow.w * (1.0 - smoothstep(0.2, 0.5, across)) * (1.0 - road);
-    float ph = u * 6.2831853 + g.z * 0.6;
-    rows = sin(ph) * keep;
-    rowSlope = fieldRow.xy * cos(ph) * keep * (soil > 0.5 ? 0.3 : 0.2);
-  }
+  vec4 b = detailTap(w, px, detailLayer, 47.0, 0.4536, 0.8912);
+  vec4 d = detailTap(w, px, detailLayer, 211.0, -0.6536, 0.7568);
+  detailBase = b.xy * 0.4 + d.xy * 0.22;
+  float z = b.z * 0.42 + d.z * 0.5;
 
   // 【大塊的深淺】幾十到幾百公尺一片的乾與濕：草往枯黃、往深綠各偏一點
-  float big = detailTap(w, gx, gy, 0.0, 870.0, 0.2675, 0.9636).z * 0.8
-    + detailTap(w, gx, gy, 0.0, 3700.0, -0.8011, 0.5985).z * 0.8;
-  float keepGround = 1.0 - canopy;
+  float big = (detailTap(w, px, 0.0, 870.0, 0.2675, 0.9636).z + detailTap(w, px, 0.0, 3700.0, -0.8011, 0.5985).z) * 0.8;
 
   // 【林子的邊】田色在空地與林地之間漸變，寬幾十公尺，近看是一圈糊掉的暗影。照細節把漸變
   // 拆成一塊一塊的落葉與草；兩頭（全是草、全是林地）不動
   if (crop < 0.5 && bare < 0.01) {
     float f = clamp((OPEN_LOG - dot(lc, vec3(0.3333))) / (OPEN_LOG - WOOD_LOG), 0.0, 1.0);
-    float mixed = 4.0 * f * (1.0 - f);
-    float f2 = clamp(f + (g.z * 0.9 + big * 0.35) * mixed * uDetailTone, 0.0, 1.0);
-    c *= exp((f - f2) * (OPEN_LOG - WOOD_LOG) * keepGround);
+    float f2 = clamp(f + (z * 0.9 + big * 0.35) * 4.0 * f * (1.0 - f) * uDetailTone, 0.0, 1.0);
+    c *= exp((f - f2) * (OPEN_LOG - WOOD_LOG));
   }
-  float dry = clamp(big * 1.5 + g.z * 0.6, -1.0, 1.0) * uDetailTone * keepGround;
-  float green = 1.0 - bare;
-  vec3 tint = mix(vec3(1.0), dry > 0.0 ? vec3(1.2, 1.08, 0.98) : vec3(0.76, 0.9, 0.84), abs(dry) * (0.25 + 0.75 * green));
+  float dry = clamp(big * 1.5 + z * 0.6, -1.0, 1.0) * uDetailTone;
+  vec3 tint = mix(vec3(1.0), dry > 0.0 ? vec3(1.2, 1.08, 0.98) : vec3(0.76, 0.9, 0.84), abs(dry) * (1.0 - 0.75 * bare));
+  return c * tint * max(1.0 + (z * detailTone + min(b.w, 0.0) * 0.14) * uDetailTone, 0.25);
+}
 
-  float light = 1.0 + (g.z * tone + rows * (soil > 0.5 ? 0.3 : 0.24) + min(g.w, 0.0) * 0.35) * uDetailTone * keepGround;
-  detailSlope = (g.xy * bump * 3.0 + rowSlope) * uDetailBump * keepGround;
-  detailRough = road * (0.08 + 0.1 * g.z);
-  return c * tint * max(light, 0.25);
+// tree 是 c 裡樹冠色的那一份（闊葉、針葉的份量）：地面著色器會把它減掉換成點的亮度，只能動其餘的地面
+vec3 detailCoarseUnder(vec3 c, vec2 w, float px, vec2 tree) {
+  vec3 top = tree.x * BROAD_FAR_COLOR + tree.y * CONE_FAR_COLOR;
+  float keep = 1.0 - min(tree.x + tree.y, 1.0);
+  if (keep < 0.05) return c;
+  return top + detailCoarse(max(c - top, vec3(0.0)) / keep, w, px) * keep;
+}
+
+// 內圈外到像素比貼圖的一格（texel 公尺）還大之前：補上烘的那一份存不下的細處，只有深淺
+float detailBeyond(vec2 w, vec2 gx, vec2 gy, float texel) {
+  float la = length(gx), lb = length(gy);
+  float px = max(min(la, lb), max(la, lb) * 0.35);
+  float keep = 1.0 - smoothstep(0.4 * texel, 0.9 * texel, px);
+  if (keep <= 0.0) return 1.0;
+  // 【減的是兩格大的平均】貼圖內插把接近一格大的起伏也抹淡了，連那一段一起補
+  float z = detailTap(w, px, 0.0, 47.0, 0.4536, 0.8912).z - detailTap(w, texel * 2.0, 0.0, 47.0, 0.4536, 0.8912).z;
+  return 1.0 + z * 0.42 * keep * uDetailTone;
+}
+
+// w 是歪過的座標（查田色的那一個），w0 是原來的；amount 是內圈淡出的份量
+vec3 detailNear(vec3 c, vec2 w, vec2 w0, vec2 gx, vec2 gy, float amount) {
+  float la = length(gx), lb = length(gy);
+  float px = max(min(la, lb), max(la, lb) * 0.35);
+  c = detailCoarse(c, w, px);
+  bool soil = detailLayer == ${layer.soil.toFixed(1)};
+  bool road = detailLayer == ${layer.gravel.toFixed(1)};
+  float bump = road ? 0.3 : (soil ? 0.9 : (detailLayer == ${layer.crop.toFixed(1)} ? 0.45 : 0.51));
+
+  const mat2 m = mat2(0.9553, -0.2955, 0.2955, 0.9553);
+  vec4 a = textureGrad(uDetail, vec3(m * w0 / 11.0, detailLayer), m * gx / 11.0, m * gy / 11.0) * 2.0 - 1.0;
+  a.xy = a.xy * m;
+
+  // 【犁溝與作物行】fieldRow = (行的方向, 垂直於行的座標, 有多深)；行比像素細時淡掉
+  float rows = 0.0;
+  vec2 rowSlope = vec2(0.0);
+  if (fieldRow.w > 0.0 && !road) {
+    float pitch = soil ? ${ROW.soil.toFixed(2)} : ${ROW.crop.toFixed(2)};
+    float across = length(vec2(dot(gx, fieldRow.xy), dot(gy, fieldRow.xy))) / pitch;
+    float keep = fieldRow.w * (1.0 - smoothstep(0.2, 0.5, across));
+    // 行不跟著田邊歪
+    float ph = (fieldRow.z - dot(detailMoved, fieldRow.xy)) / pitch * 6.2831853 + a.z * 0.6;
+    rows = sin(ph) * keep * (soil ? 0.3 : 0.24);
+    rowSlope = fieldRow.xy * cos(ph) * keep * (soil ? 0.3 : 0.2);
+  }
+  detailSlope = ((a.xy * 0.62 + detailBase) * bump + rowSlope) * uDetailBump * amount;
+  detailRough = road ? (0.08 + 0.1 * a.z) * amount : 0.0;
+  return c * max(1.0 + (a.z * 0.42 * detailTone + rows + min(a.w, 0.0) * 0.21) * uDetailTone, 0.25);
 }
 `
 }
