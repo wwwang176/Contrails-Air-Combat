@@ -34,6 +34,34 @@ export const A6M5_MODEL: GlbAircraft = {
   accentColor: 0x262829,
   // 貼圖由 tools/livery/a6m5.py 畫
   livery: { url: '/textures/a6m5.png', scale: 92, planZ: 2.15, sideY: 0.45 },
+  skin: {
+    ao: '/textures/a6m5_ao.png', bodyHalf: 0.55,
+    seams: {
+      // 防火牆；座艙後面是前後機身的接合處與後機身的蒙皮
+      frames: [-0.02, 4.55],
+      rings: { from: 2.25, step: 0.8, count: 3 },
+      plan: {
+        panels: [
+          // 主樑、襟翼與副翼的鉸鏈線、兩者之間的接縫
+          [0.55, 0.12, 5.3, 0.12], [0.55, 1.58, 2.9, 1.2], [2.9, 1.2, 5.1, 0.82],
+          [2.9, -0.48, 2.9, 1.54], [5.1, 0.82, 5.1, 1.02],
+          // 平尾：升降舵
+          [0.1, 5.5, 2.38, 5.4],
+        ],
+        // 機砲艙蓋
+        lines: [[1.8, 0.12, 1.8, 0.72], [2.35, 0.12, 2.35, 0.72], [1.8, 0.72, 2.35, 0.72]],
+      },
+      side: {
+        // 方向舵
+        panels: [[5.95, 0.15, 5.95, 1.75]],
+        // 方向舵下緣與尾錐
+        lines: [[5.95, 0.16, 6.75, 0.14]],
+      },
+    },
+    exhaust: { front: -0.85, back: -0.6, y: -0.04, length: 1.4, drift: -0.02 },
+    cowl: { front: -1.84, back: -0.78, rings: [-1.62, -1.1] },
+    walk: { inner: 0.58, outer: 1.3, front: 0.0, back: 1.9 },
+  },
 
   /** GLB 材質名 → 遊戲材質 */
   materials: {

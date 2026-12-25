@@ -50,6 +50,8 @@ export interface SkinDetail {
    * 只畫在高於 `above` 的面。`back` 要在武器表的槍口後面一點
    */
   readonly troughs?: { readonly x: number; readonly front: number; readonly back: number; readonly above: number }
+  /** 暗色材質的引擎罩（z，m）：前後緣與兩圈接縫。沒有塗裝貼圖，髒污另外畫，見 `installCowlDirt` */
+  readonly cowl?: { readonly front: number; readonly back: number; readonly rings: readonly [number, number] }
   /** 翼根上面踩得到的範圍（機體座標，m）：離中線 `inner`…`outer`，z 從 `front` 到 `back` */
   readonly walk?: { readonly inner: number; readonly outer: number; readonly front: number; readonly back: number }
 }
@@ -196,8 +198,8 @@ if (uSkinOn > 0.5) {
     float patches = texture(uDetail, vec3(vSkin.zx / 4.7 + 0.21, ${G})).b * 2.0 - 1.0;
     float worn = tread * (0.36 + 0.8 * patches + 0.95 * grain);
     col *= 1.0 - tread * (0.16 + 0.14 * grain + 0.12 * patches) * mix(0.7, 1.6, metal);
-    bare = smoothstep(0.4, 0.52, worn) * (1.0 - metal);
-    col = mix(col, vec3(0.17, 0.172, 0.172) * (1.0 + 0.3 * grain), bare * 0.8);
+    bare = smoothstep(0.42, 0.62, worn) * 0.5 * (1.0 - metal);
+    col = mix(col, vec3(0.17, 0.172, 0.172) * (1.0 + 0.3 * grain), bare * 0.85);
     metalnessFactor = mix(metalnessFactor, 0.25, bare);
     roughnessFactor += 0.22 * tread * metal;
   }
@@ -318,4 +320,59 @@ export function installSkinDetail(m: MeshStandardMaterial, d: SkinDetail, ao: Te
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${LIGHT}`)
   }
   m.customProgramCacheKey = () => `${key()}:skin`
+}
+
+const COWL_PARS = `
+varying vec3 vSkin;
+uniform highp sampler2DArray uDetail;
+uniform float uSkinOn;
+uniform float uSkinSoot;
+uniform vec4 uCowl;
+`
+
+/** 槳葉與引擎罩同一份材質：槳葉的座標以轉軸為原點，z 不在引擎罩的範圍內，不會被畫到 */
+const COWL_SURFACE = `
+if (uSkinOn > 0.5 && uSkinSoot > 0.0 && vSkin.z > uCowl.x - 0.01 && vSkin.z < uCowl.y + 0.01) {
+  vec3 pb = max(fwidth(vSkin), vec3(1.0e-4));
+  float seen = 1.0 - smoothstep(0.06, 0.25, max(pb.x, max(pb.y, pb.z)));
+  float round = 0.7 * atan(abs(vSkin.x), vSkin.y) + abs(vSkin.x) - vSkin.y + 0.3 * vSkin.x;
+  float fade = texture(uDetail, vec3(round / 3.7 + 0.4, vSkin.z / 6.1, ${G}), 3.0).b * 2.0 - 1.0;
+  float fine = texture(uDetail, vec3(round / 1.9, vSkin.z / 7.3 + 0.2, ${G}), 1.0).b * 2.0 - 1.0;
+  float grain = texture(uDetail, vec3(round / 1.1, vSkin.z / 1.1, ${G})).b * 2.0 - 1.0;
+  // 兩圈接縫，加上左右兩側的橫向接縫
+  float ring = min(abs(vSkin.z - uCowl.z), abs(vSkin.z - uCowl.w));
+  float line = clamp((${n(SEAM)} - ring) / pb.z + 0.5, 0.0, 1.0) * min(1.0, ${n(2 * SEAM)} / pb.z);
+  line = max(line, clamp((${n(SEAM)} - abs(vSkin.y)) / pb.y + 0.5, 0.0, 1.0) * min(1.0, ${n(2 * SEAM)} / pb.y) * step(uCowl.z, vSkin.z));
+  float trail = vSkin.z - (vSkin.z > uCowl.w ? uCowl.w : uCowl.z);
+  float oil = trail > 0.0 ? smoothstep(0.1, 0.55, fine) * exp(-trail / 0.3) : 0.0;
+  // 灰塵與排氣的灰褐色往後緣變多；油漬從接縫往後流，比較黑也比較亮
+  float rear = smoothstep(uCowl.x, uCowl.y, vSkin.z);
+  float dust = clamp(0.22 + 0.3 * rear + 0.45 * fade + 0.4 * fine, 0.0, 1.0);
+  float chip = smoothstep(0.5, 0.62, grain) * exp(-min(ring, uCowl.y - vSkin.z) / 0.05) * 0.4 * seen;
+  vec3 col = mix(diffuseColor.rgb, vec3(0.088, 0.078, 0.066), dust * 0.55);
+  col *= (1.0 - 0.55 * line) * (1.0 - 0.6 * oil);
+  diffuseColor.rgb = mix(col, vec3(0.15), chip);
+  roughnessFactor = clamp(roughnessFactor + 0.25 * dust - 0.22 * oil, 0.2, 1.0);
+}
+`
+
+/** 引擎罩的髒污與接縫。`m` 是暗色材質，掛在 `registerReflective` 之後 */
+export function installCowlDirt(m: MeshStandardMaterial, c: NonNullable<SkinDetail['cowl']>): void {
+  const compile = m.onBeforeCompile
+  const key = m.customProgramCacheKey.bind(m)
+  const range = new Vector4(c.front, c.back, c.rings[0], c.rings[1])
+  m.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer)
+    shader.uniforms['uDetail'] = groundDetailUniforms(4)['uDetail']!
+    shader.uniforms['uSkinOn'] = SKIN_DETAIL.on
+    shader.uniforms['uSkinSoot'] = SKIN_DETAIL.soot
+    shader.uniforms['uCowl'] = { value: range }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSkin;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX}`)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>${COWL_PARS}`)
+      .replace(BEFORE_NORMAL, `${COWL_SURFACE}${BEFORE_NORMAL}`)
+  }
+  m.customProgramCacheKey = () => `${key()}:cowl`
 }

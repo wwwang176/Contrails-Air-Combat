@@ -26,7 +26,7 @@ def main(faces):
     edges = L.wing_edges(['A6M5_Wing'], 0.7, 5.3)
     profile = L.fuselage_profile(['A6M5_Fuselage'])
     L.countershade(GREEN, GRAY_GREEN, profile, 0.5)
-    L.panels(PLAN + SIDE, 0.5, 0.5, 3)
+    # 分片線與每一片的深淺由遊戲畫（a6m5.model.ts 的 skin.seams），不進貼圖
 
     L.edge_strip(PLAN, edges, 0.7, 2.5, 0.2, YELLOW)
     for v in PLAN:

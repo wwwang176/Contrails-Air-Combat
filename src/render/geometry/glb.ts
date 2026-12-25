@@ -11,7 +11,7 @@ import { assetUrl } from '../../core/asset'
 import { countBlades, createPropBlurMaterial } from '../propBlur'
 import { applyLiveryUv, liveryMoveFor, type LiveryLayout } from './livery'
 import { registerReflective } from '../environment'
-import { installSkinDetail, type SkinDetail } from './skinDetail'
+import { installCowlDirt, installSkinDetail, type SkinDetail } from './skinDetail'
 import { smoothNormals } from './smoothNormals'
 
 /**
@@ -235,6 +235,7 @@ export async function parseGlbTemplate(
   registerReflective(body, skin)
   if (def.skin !== undefined && livery !== null && ao !== null) installSkinDetail(body, def.skin, ao)
   registerReflective(accent, 'paint')
+  if (def.skin?.cowl !== undefined && ao !== null) installCowlDirt(accent, def.skin.cowl)
   registerReflective(frame, skin)
   registerReflective(glass, 'glass')
   const mats = { body, accent, glass, cockpit, frame, inner }
