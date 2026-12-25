@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_QUALITY, QUALITY_LEVELS,
-  antialiasNeedsReload, effectiveAntialias, fieldInnerFor, pixelRatioFor, qualityAvailable, readAntialias, readQuality,
+  antialiasNeedsReload, effectiveAntialias, fieldInnerFor, fineRiverFor, pixelRatioFor, qualityAvailable, readAntialias, readQuality,
   saveAntialias,
 } from '../../src/render/quality'
 import { en } from '../../src/i18n/en'
@@ -75,6 +75,10 @@ describe('畫質檔位', () => {
   it('前兩檔留內圈算式、其餘純貼圖，查不到的檔位回到第一檔', () => {
     expect(QUALITY_LEVELS.map((lv) => fieldInnerFor(lv.pixelRatio))).toEqual([500, 500, 0, 0, 0])
     expect(fieldInnerFor(0.7)).toBe(QUALITY_LEVELS[0]!.fieldInner)
+  })
+
+  it('低與最低兩檔的河面是平面版', () => {
+    expect(QUALITY_LEVELS.map((lv) => fineRiverFor(lv.pixelRatio))).toEqual([true, true, true, false, false])
   })
 
   it('抗鋸齒是多重取樣、FXAA、關三個選項，預設多重取樣且排在第一顆', () => {

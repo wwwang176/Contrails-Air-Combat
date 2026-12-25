@@ -11,6 +11,7 @@ import {
 } from './floraShapes'
 import { POOL_NAMES, IS_POINT, RUN_CAP, RUN_SPLIT_MIN } from './vegetationPolicy'
 import type { Season } from './season'
+import { installFloraDetail } from './floraDetail'
 import { FLORA_ROUGHNESS, VIEW_SHADE_GLSL, ViewShadeRow, type ViewShade } from './viewShade'
 
 /**
@@ -97,16 +98,16 @@ function withFade(frag: string, fade: FadeGroup): string {
 if (floraFadeThreshold(gl_FragCoord.xy) ${test} uFade) discard;`)
 }
 
-/** 網格池的材質；`fade` 是淡入或淡出時加上抖動丟棄 */
-function createMeshMaterial(fade: FadeGroup, uFade: { value: number }): MeshStandardMaterial {
+/** 網格池的材質：表面的細節（`floraDetail.ts`），`fade` 是淡入或淡出時加上抖動丟棄 */
+function createMeshMaterial(
+  pool: MeshPool, season: Season, fade: FadeGroup, uFade: { value: number },
+): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: FLORA_ROUGHNESS })
-  if (fade !== FadeGroup.None) {
-    m.onBeforeCompile = (shader) => {
-      shader.uniforms['uFade'] = uFade
-      shader.fragmentShader = withFade(shader.fragmentShader, fade)
-    }
-    m.customProgramCacheKey = () => `flora-mesh${FADE_KEY[fade]}`
-  }
+  installFloraDetail(m, pool, season, FADE_KEY[fade], (shader) => {
+    if (fade === FadeGroup.None) return
+    shader.uniforms['uFade'] = uFade
+    shader.fragmentShader = withFade(shader.fragmentShader, fade)
+  })
   return m
 }
 
@@ -193,12 +194,11 @@ export function createVegetationPools(
   const geometries = createFloraGeometries(season)
   /** 換級淡化的進度 0..1，淡入、淡出的材質共用 */
   const uFade = { value: 1 }
-  /** 網格池的材質：一般、淡入、淡出（以 `FadeGroup` 索引） */
-  const meshMaterials = [
-    createMeshMaterial(FadeGroup.None, uFade),
-    createMeshMaterial(FadeGroup.In, uFade),
-    createMeshMaterial(FadeGroup.Out, uFade),
-  ]
+  /** 網格池的材質，一池一組：一般、淡入、淡出（以 `FadeGroup` 索引）。同一種樣子共用一支程式 */
+  const meshMaterialSets = Object.fromEntries(POOL_NAMES.filter((n) => !IS_POINT[n]).map((n) => [n,
+    [FadeGroup.None, FadeGroup.In, FadeGroup.Out].map((f) => createMeshMaterial(n as MeshPool, season, f, uFade)),
+  ])) as Record<MeshPool, MeshStandardMaterial[]>
+  const meshList = Object.values(meshMaterialSets).flat()
   /** 點池的材質，每個樹種一組：一般、淡入、淡出 */
   const pointMaterialSets = Object.fromEntries((['broadPoint', 'conePoint', 'bushPoint'] as const).map((n) => [n, [
     createPointMaterial(POINT_ROW[n], shade),
@@ -296,7 +296,7 @@ export function createVegetationPools(
     const runs: MeshRun[] = []
     for (let r = 0; r < RUN_CAP * GROUPS; r++) {
       runs.push(createMeshRun(r === 0 ? base : shareGeometry(base),
-        meshMaterials[r < RUN_CAP * 2 ? 0 : 2]!, mats[0]!, cols[0]!))
+        meshMaterialSets[name as MeshPool][r < RUN_CAP * 2 ? 0 : 2]!, mats[0]!, cols[0]!))
       if (r > 0) {
         runs[r]!.mesh.visible = false
         runs[0]!.mesh.add(runs[r]!.mesh)
@@ -473,7 +473,7 @@ export function createVegetationPools(
         continue
       }
       const runs = meshRuns[name]!
-      for (let r = RUN_CAP; r < RUN_CAP * 2; r++) runs[r]!.mesh.material = meshMaterials[fading ? 1 : 0]!
+      for (let r = RUN_CAP; r < RUN_CAP * 2; r++) runs[r]!.mesh.material = meshMaterialSets[name as MeshPool][fading ? 1 : 0]!
     }
   }
 
@@ -484,7 +484,7 @@ export function createVegetationPools(
 
   function dispose(): void {
     disposeFloraGeometries(geometries)
-    for (const m of meshMaterials) m.dispose()
+    for (const m of meshList) m.dispose()
     for (const m of pointList) m.dispose()
     for (const name of POOL_NAMES) {
       for (const run of meshRuns[name] ?? []) {

@@ -1,6 +1,8 @@
 import type { BufferGeometry } from 'three'
 import { PLANT_CENTER } from '../../../world/leuna'
 import { parseGroundGlb } from './glb'
+import { FOOTPRINTS_KEY } from '../../contactShade'
+import { markStructures } from '../../structureDetail'
 import { assetUrl } from '../../../core/asset'
 
 /**
@@ -42,6 +44,7 @@ export async function preloadPlantScenery(
   if (cache !== null) return
   const g = await parseGroundGlb(await fetcher(PLANT_GLB_URL))
   g.translate(PLANT_CENTER.x, 0, PLANT_CENTER.z)
+  g.userData[FOOTPRINTS_KEY] = markStructures(g)
   g.computeBoundingSphere()
   cache = g
 }

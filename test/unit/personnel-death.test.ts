@@ -31,7 +31,8 @@ describe('人死不爆炸', () => {
     const targets = [live, dead, dump]
     const models = createGroundModels(targets)
     models.update(targets, new Vector3(0, 100, 0))
-    expect(models.object.children.map((c) => c.visible)).toEqual([true, false, true])
+    // 後面還有一片腳下的暗影，不屬於哪一個目標
+    expect(models.object.children.slice(0, targets.length).map((c) => c.visible)).toEqual([true, false, true])
     models.dispose()
   })
 

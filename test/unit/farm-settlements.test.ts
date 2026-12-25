@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { farmPlaces, farmSettlementFlora } from '../../src/render/farmSettlements'
+import { excluding } from '../../src/render/floraExclude'
+import { standingYards } from '../../src/render/settlementGround'
+import { farmPlaces, farmSettlementFlora, farmSettlements } from '../../src/render/farmSettlements'
 import { createFloraBuffer, FLORA_STRIDE, FloraKind } from '../../src/core/floraBuffer'
 import { villageSite } from '../../src/render/flora'
 import {
@@ -88,5 +90,17 @@ describe('建築', () => {
     const villages = places.filter((p) => p.kind === 'village').length
     expect(churches).toBeGreaterThan(villages * 0.2)
     expect(churches).toBeLessThan(villages * 0.75)
+  })
+})
+
+describe('院子', () => {
+  /** 【跑道旁沒有房子就沒有院子】清房子的範圍改了、院子沒跟著清的話，草地上留一塊印子 */
+  it('房子被清掉的地方不留院子', () => {
+    const { yards, flora } = farmSettlements(3000)
+    const kept = standingYards(yards, excluding(flora, { x0: -4000, x1: 0, z0: -4000, z1: 4000 }))
+    expect(standingYards(yards, flora).length).toBe(yards.length)
+    expect(kept.length).toBe(yards.filter((y) => y.x < -4000 || y.x >= 0 || y.z < -4000 || y.z >= 4000).length)
+    expect(kept.length).toBeGreaterThan(0)
+    expect(kept.length).toBeLessThan(yards.length)
   })
 })

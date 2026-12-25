@@ -9,9 +9,11 @@ import {
 import { installGroundHaze } from './fog'
 import { createStaticScenery } from './staticScenery'
 import { CULL } from './cullRuns'
-import { createFieldClipmap, type ClipLevelSpec } from './fieldClipmap'
+import { createContactShade } from './contactShade'
+import { createFieldClipmap, type ClipLevelSpec, type OverlayGround } from './fieldClipmap'
 import { floraSplats } from './buildingBake'
 import { farmLaneVillages, farmSettlements } from './farmSettlements'
+import { buildYards, standingYards } from './settlementGround'
 import { buildBlasts, buildGardens, buildStreets } from './steppeGeometry'
 import { createFarmGround } from './farmGround'
 import { createFarHorizon } from './farHorizon'
@@ -46,7 +48,7 @@ import { RAVINES } from '../world/rzhevRavines'
 import { excluding } from './floraExclude'
 import { bakeKeepOut, corridorZone, excludingZones, type KeepOutZone } from './keepOutMask'
 import {
-  buildRiverMeshes, CLEAR_HALF, disposeRiverMeshes, riverBankFlora, type RiverSet,
+  buildRiverMeshes, CLEAR_HALF, disposeRiverMeshes, riverBankFlora, riverWaterZone, setRiverFine, updateRiver, type RiverSet,
 } from './river'
 import { buildLeunaRivers, leunaRiverPaths, preloadLeunaRivers } from './leunaRiver'
 import { buildLeunaDressing, leunaFeatureZones, preloadLeunaFeatures, type LandDressing } from './leunaFeatures'
@@ -384,7 +386,7 @@ function createInlandTerrain(
   const clipmap = gfx === undefined ? null : createFieldClipmap(gfx.renderer, {
     season, candidates: ground.candidates, ...(site === undefined ? {} : { site }), open,
     near: FIELD_CLIP_NEAR, far: FIELD_CLIP_FAR, horizon: FIELD_CLIP_HORIZON, backdrop: FIELD_CLIP_BACKDROP,
-    innerRadius: gfx.fieldInner,
+    innerRadius: gfx.fieldInner, detail: true,
     ...(drawnTiles === undefined ? {} : { mid: FIELD_CLIP_MID, drawnTiles }),
     // 草原的遠處沒有樹冠色（林帶是另一個顏色），不多烘那一張
     ...(steppe ? {} : { viewShade }),
@@ -441,6 +443,10 @@ function createInlandTerrain(
     // 【河廊不長樹籬】犁過的方格與樹籬壓到水邊，河會像畫在田上的一條線
     const corridor = corridorZone(rivers.lines, CLEAR_HALF)
     fieldZones.push(corridor)
+    // 沿岸與鎮上的樹照資料的中心線撒，畫出來的水面在急彎與匯流口會漫到它們腳下
+    const water = riverWaterZone(rivers.lines)
+    wildZones.push(water)
+    buildings = excludingZones(buildings, bakeKeepOut([water], maskExtent))
     // 真實地物的建築已經避開河道；程序村沒有，要包河廊
     if (dressing === undefined) buildings = excludingZones(buildings, bakeKeepOut([corridor], maskExtent))
     bank = riverBankFlora(rivers.lines, farm.field.cell * (farm.field.size - 1) / 2 + RIVER_FLORA_BEYOND)
@@ -472,12 +478,17 @@ function createInlandTerrain(
   // 模型），最後烘、蓋在鎮的地面上。最外層的窗最遠碰得到場地外半個窗寬
   const reach = farm.field.cell * (farm.field.size - 1) / 2
     + FIELD_CLIP_HORIZON.size * FIELD_CLIP_HORIZON.metersPerTexel / 2
-  const roofs = clipmap === null ? null : floraSplats(splatted, -reach, -reach, reach, reach, season)
+  /** 房子（雪地還有樹）腳下的暗影 */
+  const houseMarks: number[] = []
+  const roofs = clipmap === null ? null : floraSplats(splatted, -reach, -reach, reach, reach, season, {
+    out: houseMarks, reach: villageReach, heightAt: (x, z) => solid.sample(x, z), snow: season === 'winterSteppe',
+  })
+  const houseShade = houseMarks.length === 0 ? null : createContactShade(houseMarks)
   /** 菜園、支路與彈坑貼片的網格。烘圖的 overlay 不替呼叫端丟幾何，`dispose` 要自己丟 */
   const villageGeometry: BufferGeometry[] = []
   if (clipmap !== null && roofs !== null) {
     for (const m of dressing?.baked ?? []) {
-      clipmap.addOverlay(m.geometry, true)
+      clipmap.addOverlay(m.geometry, true, false, m.userData['ground'] as OverlayGround | undefined)
       clipmap.replaces(m)
     }
     // 草原的沖溝：不透明的溝帶蓋掉底下的田與路，再把凹路穿過溝的地方補回去（渡口）。先進
@@ -489,9 +500,14 @@ function createInlandTerrain(
     // 【次序】菜園在最底、支路壓過它、彈坑最上（被炸到的房子連路一起炸掉一角）
     if (villages !== null) {
       const sample = (x: number, z: number): number => solid.sample(x, z)
+      if (season !== 'winterSteppe' && villages.yards.length > 0) {
+        const g = buildYards(sample, standingYards(villages.yards, buildings), season).geometry
+        villageGeometry.push(g)
+        clipmap.addOverlay(g, true, false, 'yard')
+      }
       if (villages.gardens.length > 0) villageGeometry.push(buildGardens(sample, villages.gardens))
       if (villages.streets.length > 0) villageGeometry.push(buildStreets(sample, villages.streets))
-      for (const g of villageGeometry) clipmap.addOverlay(g, true)
+      if (steppe) for (const g of villageGeometry) clipmap.addOverlay(g, true)
       if (villages.blasts.length > 0) {
         const g = buildBlasts(sample, villages.blasts)
         villageGeometry.push(g)
@@ -520,7 +536,7 @@ function createInlandTerrain(
   }
   // 【河掛在陸地底下】它是地表的一部分：`__gfx` 關陸地時一起關，群組的位置
   // 契約也不動。放在換材質那一圈之後 —— 那一圈把每一個孩子都當成田
-  const river = rivers === undefined ? null : buildRiverMeshes(rivers)
+  const river = rivers === undefined ? null : buildRiverMeshes(rivers, gfx?.fineRiver)
   if (river !== null) ground.object.add(river)
   if (dressing !== undefined) ground.object.add(dressing.object)
   // 【河道上是水面不是河底】與海面同一個約定：陸地與水面取較高者。只給河底
@@ -541,6 +557,7 @@ function createInlandTerrain(
   // 【佈景切塊】一整顆的包圍球恆與視錐相交，背對也照畫 —— 見 `SCENERY_CHUNK`
   const sceneryView = scenery === undefined ? null : createStaticScenery(scenery())
   if (sceneryView !== null) group.add(sceneryView.object)
+  if (houseShade !== null) group.add(houseShade.mesh)
 
   return {
     object: group,
@@ -554,16 +571,21 @@ function createInlandTerrain(
       vegetation.setPointLight(p.foliage, p.foliageTint)
       groundHaze.value = p.groundHaze ?? 0
       viewShade.setPalette(p)
+      clipmap?.setPalette(p)
     },
     viewShade,
     islands: farm.hills,
     land: { field: solid, ceiling: HILL_PEAK_MAX, landAbove: -Infinity },
     fieldClip: clipmap,
+    ...(river !== null && rivers !== undefined && {
+      setFineRiver: (fine: boolean): void => { setRiverFine(river, rivers, fine) },
+    }),
     oceanHeight: null,
     // 【遠景環與地面是固定的】植被跟著鏡頭補格，田色貼圖跟著鏡頭挪窗。
     // 【植被換級的淡化吃真實時間】遊戲時間在上帝視角與暫停時停住，淡化會停在一半 ——
     // 淡入的樹整片不見。淡化只是畫面，與模擬無關
-    update(_time, centerX, centerZ) {
+    update(time, centerX, centerZ) {
+      updateRiver(time)
       centre.x = centerX
       centre.z = centerZ
       vegetation.update(centerX, centerZ, performance.now() / 1000)
@@ -595,6 +617,7 @@ function createInlandTerrain(
       if (river !== null) disposeRiverMeshes(river)
       dressing?.dispose()
       sceneryView?.dispose()
+      houseShade?.dispose()
     },
   }
 }

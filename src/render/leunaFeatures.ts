@@ -1,6 +1,7 @@
 import { Group, type Mesh, type MeshStandardMaterial } from 'three'
 import { assetUrl } from '../core/asset'
 import type { FloraSource } from '../core/floraBuffer'
+import type { OverlayGround } from './fieldClipmap'
 import { createFloodplain } from './floodplain'
 import { terrainGrid } from './groundDecal'
 import { corridorZone, type KeepOutZone } from './keepOutMask'
@@ -8,7 +9,7 @@ import type { PoolName } from './floraShapes'
 import type { RiverSet } from './river'
 import { settlementLayout } from './settlements'
 import { settlementZone } from './settlementSpatial'
-import { buildGreens, buildSettlementGround, buildStreets } from './settlementGround'
+import { buildGreens, buildSettlementGround, buildStreets, buildYards } from './settlementGround'
 import { buildMines, mineTest, mineZone } from './mines'
 import { buildMotorway, motorwayProfiles } from './motorway'
 import { FLAK_SITES } from '../world/leuna'
@@ -172,12 +173,15 @@ export function buildLeunaDressing(
   object.name = 'landFeatures'
   const floodplain = createFloodplain(rivers.lines)
   // 【河漫灘最先烘】沿河的鎮、礦坑蓋在它上面
+  // `ground`：烘圖時補哪一種地的紋理（`fieldClipmap.ts` 的 `addOverlay`）
+  const kind = (m: Mesh, ground: OverlayGround): Mesh => { m.userData['ground'] = ground; return m }
   const baked = [
-    floodplain.buildGround(sample, FLOODPLAIN_EXTENT, FLOODPLAIN_GRID),
-    buildSettlementGround(sample, f.places),
-    buildGreens(sample, layout.greens),
-    buildMines(sample, f.mines),
-    buildStreets(sample, layout.streets),
+    kind(floodplain.buildGround(sample, FLOODPLAIN_EXTENT, FLOODPLAIN_GRID), 'grass'),
+    kind(buildSettlementGround(sample, f.places), 'soil'),
+    kind(buildYards(sample, layout.yards, 'lateAutumn'), 'yard'),
+    kind(buildGreens(sample, layout.greens), 'grass'),
+    kind(buildMines(sample, f.mines), 'soil'),
+    kind(buildStreets(sample, layout.streets), 'gravel'),
   ]
   const beyond = [
     floodplain.buildGround(sample, FLOODPLAIN_EXTENT, coarse, 'floodplainFar'),

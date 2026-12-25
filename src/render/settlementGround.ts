@@ -1,9 +1,11 @@
 import { BufferAttribute, BufferGeometry, Color, Mesh, MeshStandardMaterial } from 'three'
 import { insideSettlement, settlementRadius, type Place } from '../world/landFeatures'
+import { createFloraBuffer, type FloraSource } from '../core/floraBuffer'
 import type { HeightSampler } from '../world/river'
 import { buildDecals, DECAL_LIFT, type DecalGrid, type DecalRegion } from './groundDecal'
 import { MEADOW } from './river'
-import type { GreenPatch } from './settlements'
+import type { Season } from './season'
+import type { GreenPatch, Yard } from './settlements'
 import type { Street } from './townPlan'
 
 /** 將聚落輪廓與配置好的綠地、街道建成地面網格；配置與避讓查詢各自獨立。 */
@@ -22,7 +24,7 @@ const PARK_GROUND = MEADOW
 
 /**
  * 鎮的地面。**村不鋪** —— 農莊只沿著巷子與綠地排，輪廓裡大半是院子後面的田與
- * 花園；鋪滿的話是一大片沒有田紋的平地。
+ * 花園；鋪滿的話是一大片沒有田紋的平地。村只在每棟房子周圍鋪院子（`buildYards`）。
  */
 export function buildSettlementGround(
   sample: HeightSampler, places: readonly Place[], grid?: DecalGrid, name = 'settlementGround',
@@ -88,6 +90,74 @@ export function buildGreens(sample: HeightSampler, greens: readonly GreenPatch[]
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
   }))
   mesh.name = 'greens'
+  return mesh
+}
+
+/** 院子：踩實的泥與草。草原的村有自己的菜園與路（`steppeGeometry.ts`），不鋪 */
+const YARD_GROUND: Readonly<Record<Exclude<Season, 'winterSteppe'>, number>> = { summer: 0x67654a, lateAutumn: 0x5f5a49 }
+/** 院子比房子的外接圓多出去多少，m；中間不透明的那一塊佔半徑的比例 */
+const YARD_MARGIN = 20
+const YARD_CORE = 0.55
+const YARD_SIDES = 8
+
+/**
+ * 房子還在的院子。`buildings` 是清過機場與河道之後、真的要畫的那一個散佈器 —— 不濾的話，
+ * 沒有房子的跑道旁會留一塊院子的印子
+ */
+export function standingYards(yards: readonly Yard[], buildings: FloraSource): Yard[] {
+  const buf = createFloraBuffer(8)
+  return yards.filter((y) => {
+    buf.count = 0
+    buildings(y.x - 0.01, y.z - 0.01, y.x + 0.01, y.z + 0.01, () => 0, buf)
+    return buf.count > 0
+  })
+}
+
+/**
+ * 村裡每棟房子周圍的院子，邊緣淡進田裡。沒有它的話犁溝從屋腳底下直直穿過去。相鄰的院子疊起來
+ * 連成一片，院子之間空著的地仍是田。
+ */
+export function buildYards(sample: HeightSampler, yards: readonly Yard[], season: keyof typeof YARD_GROUND): Mesh {
+  const stride = 1 + YARD_SIDES * 2
+  const pos = new Float32Array(yards.length * stride * 3)
+  const col = new Float32Array(yards.length * stride * 4)
+  const idx = new Uint32Array(yards.length * YARD_SIDES * 9)
+  const c = new Color(YARD_GROUND[season])
+  let v = 0
+  let t = 0
+  const vertex = (x: number, z: number, a: number): void => {
+    pos.set([x, sample(x, z) + DECAL_LIFT, z], v * 3)
+    col.set([c.r, c.g, c.b, a], v * 4)
+    v++
+  }
+  for (const y of yards) {
+    const base = v
+    const r = y.reach + YARD_MARGIN
+    vertex(y.x, y.z, 1)
+    for (const [k, a] of [[YARD_CORE, 1], [1, 0]] as const) {
+      for (let i = 0; i < YARD_SIDES; i++) {
+        const th = (i / YARD_SIDES) * Math.PI * 2
+        vertex(y.x + Math.cos(th) * r * k, y.z + Math.sin(th) * r * k, a)
+      }
+    }
+    for (let i = 0; i < YARD_SIDES; i++) {
+      const p = base + 1 + i, q = base + 1 + ((i + 1) % YARD_SIDES)
+      // 逆著 θ 走才朝上
+      idx.set([base, q, p, p, q, p + YARD_SIDES, q, q + YARD_SIDES, p + YARD_SIDES], t)
+      t += 9
+    }
+  }
+  const geo = new BufferGeometry()
+  geo.setAttribute('position', new BufferAttribute(pos, 3))
+  geo.setAttribute('color', new BufferAttribute(col, 4))
+  geo.setIndex(new BufferAttribute(idx, 1))
+  geo.computeVertexNormals()
+  geo.computeBoundingSphere()
+  const mesh = new Mesh(geo, new MeshStandardMaterial({
+    vertexColors: true, roughness: 0.95, transparent: true,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+  }))
+  mesh.name = 'yards'
   return mesh
 }
 

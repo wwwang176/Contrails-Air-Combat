@@ -118,7 +118,7 @@ describe('圖形診斷', () => {
     expect(probe.__canopyPerPixel(true)).toBeNull()
     const clip = {
       stats: { recentres: 1, pieces: 2, texels: 3 },
-      setInnerRadius: vi.fn(),
+      setInnerRadius: vi.fn(), setFineRadius: vi.fn(),
       benchFarBake: vi.fn(() => 12.5),
       canopyLookup: vi.fn((on?: boolean) => on ?? false),
     }

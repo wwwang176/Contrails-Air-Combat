@@ -13,6 +13,8 @@ export interface TerrainGfx {
   readonly renderer: WebGLRenderer
   /** 鏡頭周圍多少公尺內的田色仍逐像素算，m。見 `render/quality.ts` 的 `fieldInner` */
   readonly fieldInner: number
+  /** 河面用細緻版。見 `render/quality.ts` 的 `fineRiver` */
+  readonly fineRiver: boolean
 }
 
 export interface Terrain {
@@ -79,6 +81,8 @@ export interface Terrain {
    * 畫質換檔位時經它調內圈半徑；量測出口經它讀挪窗統計。
    */
   readonly fieldClip: FieldClipmap | null
+  /** 畫質換檔位時換河面的細緻版與平面版。**沒有河的地形沒有這一項** */
+  setFineRiver?(fine: boolean): void
   /**
    * 海面的浪高 uniform（`Ocean.heightUniforms`）。**沒有海的地形是 null。** 貼著海面的
    * 東西（航跡）在自己的著色器裡配 `OCEAN_HEIGHT_GLSL` 用它

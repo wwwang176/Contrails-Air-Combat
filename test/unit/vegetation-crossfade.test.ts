@@ -8,7 +8,7 @@ import { createDrawnTiles, DRAWN_TILES_N, type DrawnTiles } from '../../src/rend
 import { visibleRuns } from '../../src/render/cullRuns'
 import { createFloraBuffer, pushFlora, FloraKind, type FloraSource } from '../../src/core/floraBuffer'
 import {
-  CROSSFADE_SECONDS, FLORA_RADIUS, LOD_HYSTERESIS, LOD_NONE, POOL_NAMES, REBUILD_EVERY, REBUILD_MOVE,
+  CROSSFADE_SECONDS, FLORA_RADIUS, JUMP_MOVE, LOD_HYSTERESIS, LOD_NONE, POOL_NAMES, REBUILD_EVERY, REBUILD_MOVE,
   TILE_SIZE, outerFor,
 } from '../../src/render/vegetationPolicy'
 import type { PoolName } from '../../src/render/floraShapes'
@@ -153,7 +153,7 @@ describe('換上之後的淡化（vegetation）', () => {
     const at = t
     expect(log).toContain('publish:true')
     // 鏡頭移動到該重建的距離，淡化期間照樣不開始
-    x = REBUILD_MOVE * 3
+    x = REBUILD_MOVE * 2
     while (t < at + CROSSFADE_SECONDS - 0.05) {
       step()
       expect(v.stats.rebuilds).toBe(1)
@@ -163,6 +163,49 @@ describe('換上之後的淡化（vegetation）', () => {
     expect(v.stats.rebuilds).toBeGreaterThan(1)
     v.dispose()
     d.dispose()
+  })
+
+  it('跳躍：那一次 update 就換上近處的樹、不淡，淡到一半也不等', () => {
+    const { d, log } = spyDrawn()
+    const v = createVegetation([everyTile], FLAT, { radius: 1500, drawnTiles: d })
+    let t = 0
+    while (v.stats.rebuilds === 0) { t += 1 / 60; v.update(0, 0, t) }
+    log.length = 0
+    const x = JUMP_MOVE * 20
+    v.update(x, 0, t + 1 / 60)
+    expect(log[log.length - 1]).toBe('publish:false')
+    expect(d.drawnAt(Math.floor(x / TILE_SIZE), 0)).toBe(true)
+    v.dispose()
+    d.dispose()
+  })
+
+  it('跳躍打斷寫到一半的重建：換上的是新地方的樹', () => {
+    const { d } = spyDrawn()
+    const v = createVegetation([everyTile], FLAT, { radius: 1500, drawnTiles: d, rebuildBudget: 1 })
+    let t = 0
+    for (let f = 0; f < REBUILD_EVERY + 4; f++) { t += 1 / 60; v.update(0, 0, t) }
+    expect(v.stats.rebuilds).toBe(0)
+    const x = JUMP_MOVE * 20
+    v.update(x, 0, t + 1 / 60)
+    expect(v.stats.rebuilds).toBe(1)
+    expect(d.drawnAt(Math.floor(x / TILE_SIZE), 0)).toBe(true)
+    expect(d.drawnAt(0, 0)).toBe(false)
+    v.dispose()
+    d.dispose()
+  })
+
+  it('往前飛：前方的格比後方同樣遠的格早一級', () => {
+    const v = createVegetation([everyTile], FLAT, { radius: 1500 })
+    v.update(0, TILE_SIZE / 2, 0)
+    v.settle()
+    // 停在格界上，前後兩格的格心一樣遠；一幀走 4 m（240 m/s）走到那裡
+    const x = 0
+    v.update(x - 4, TILE_SIZE / 2, 1)
+    v.update(x, TILE_SIZE / 2, 1 + 1 / 60)
+    const lod = (i: number): number => v.debugTiles().find((q) => q.i === i && q.j === 0)!.lod
+    expect(lod(1)).toBe(0)
+    expect(lod(-2)).toBe(1)
+    v.dispose()
   })
 
   it('settle 不淡：淡到一半的直接到終點', () => {

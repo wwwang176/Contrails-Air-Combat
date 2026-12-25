@@ -7,6 +7,7 @@ import type { HeightFieldData } from '../world/heightfield'
 import { FIELD_HALF, LEYTE_ROADS, ROAD_WIDTH, SAND_TOP, farHeight } from '../world/leyte'
 import { buildGroundRect, DRAW_FLOOR } from './groundGeometry'
 import { createTerrainBatch } from './terrainBatch'
+import { landDetail } from './landDetail'
 import { matteGround } from './matteGround'
 
 /**
@@ -243,6 +244,7 @@ function roadGlsl(map: RoadSegmentMap): string {
     float mud = 0.88 + 0.12 * sin(0.047 * vRoadXZ.x + 0.029 * vRoadXZ.y) * sin(0.13 * vRoadXZ.y - 0.07 * vRoadXZ.x);
     float rut = mix(${ROAD_CENTER_SHADE.toFixed(3)}, 1.0, smoothstep(0.0, max(halfW, 1.0e-3), roadD));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)}) * mud * rut, cover);
+    roadPaint = cover;
   }`
 }
 
@@ -278,6 +280,10 @@ function glslVec3(c: Color): string {
  * 樹、樹冠畫成圓。**平均起來與頂點色相同**，所以一個像素蓋很多格時（遠處）淡回
  * 頂點色，不會閃也不會變暗。
  *
+ * 【遠山的林子一片一片】頂點 500 m 一個，覆蓋率又是期望值，整片山是同一個綠。照幾百公尺到
+ * 幾公里的雜訊把它分成密林與草坡：密的地方加倍再多一成、疏的地方
+ * 留兩成；平地也有一叢一叢的林子，場地邊界才看不出一條直線。
+ *
  * 【雜湊用整數】世界座標到幾萬公尺，`fract(sin(…))` 那種浮點雜湊在那個量級會
  * 失去精度、排出條紋。
  */
@@ -294,6 +300,14 @@ function canopyGlsl(map: CanopyMap): string {
     } else {
       vec3 dg = ${grass} - ${canopy};
       float cov = clamp(dot(${grass} - diffuseColor.rgb, dg) / dot(dg, dg), 0.0, 1.0);
+      if (cov > 0.0 && uDetailOn > 0.5) {
+        float far = max(length(dFdx(vRoadXZ)), length(dFdy(vRoadXZ))) * 0.5;
+        float patches = detailTap(vRoadXZ, far, 0.0, 1700.0, 0.6157, 0.7880).z * 0.8
+          + detailTap(vRoadXZ, far, 0.0, 5300.0, 0.8253, 0.5646).z
+          + detailTap(vRoadXZ, far, 0.0, 14100.0, -0.3420, 0.9397).z;
+        cov = clamp(mix(cov * 0.2, cov * 2.2 + 0.12, smoothstep(-0.05, 0.22, patches)), 0.0, 0.85);
+        diffuseColor.rgb = ${grass} - dg * cov;
+      }
       vec2 q = vRoadXZ / ${FAR_TREE_CELL.toFixed(1)};
       float fade = 1.0 - smoothstep(0.35, 0.9, length(fwidth(q)));
       if (cov > 0.0 && fade > 0.0) {
@@ -314,7 +328,7 @@ function createGroundMaterial(
   road: { ids: DataTexture; segments: DataTexture }, map: RoadSegmentMap,
   canopyUniform: { value: DataTexture }, canopy: CanopyMap,
 ): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: ROUGHNESS })
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness: ROUGHNESS })
   m.onBeforeCompile = (shader) => {
     shader.uniforms['uRoadIds'] = { value: road.ids }
     shader.uniforms['uRoadSegs'] = { value: road.segments }
@@ -330,7 +344,7 @@ function createGroundMaterial(
       .replace(
         '#include <common>',
         '#include <common>\nvarying vec2 vRoadXZ;\nvarying float vRoadY;\nuniform sampler2D uRoadIds;\n'
-          + 'uniform highp sampler2D uRoadSegs;\nuniform sampler2D uCanopy;',
+          + 'uniform highp sampler2D uRoadSegs;\nuniform sampler2D uCanopy;\nfloat roadPaint = 0.0;',
       )
       // 【樹冠先、路後】路的清空帶本來就沒有樹，路面蓋在最上面
       .replace('#include <color_fragment>', `#include <color_fragment>${canopyGlsl(canopy)}${roadGlsl(map)}`)
@@ -338,6 +352,7 @@ function createGroundMaterial(
   // 【快取鍵】注入的程式要有自己的鍵，否則 three 會拿別的 MeshStandardMaterial
   // 編好的程式來用 —— 症狀是路不見了，或別的東西上面畫出一條路
   m.customProgramCacheKey = () => 'leyte-ground-road-canopy'
+  landDetail(m, { open: GRASS, wood: CANOPY_MAP, sandTop: SAND_TOP, road: 'roadPaint' })
   matteGround(m)
   return m
 }
@@ -416,13 +431,27 @@ function buildFarTile(
   const n = FAR_TILE_CELLS + 1
   const positions = new Float32Array(n * n * 3)
   const colors = new Float32Array(n * n * 3)
+  const normals = new Float32Array(n * n * 3)
   const c = new Color()
+  // 高度往外多算一圈，塊與塊的交界兩邊法線才相同
+  const m = n + 2
+  const heights = new Float32Array(m * m)
+  for (let j = 0; j < m; j++) {
+    for (let i = 0; i < m; i++) heights[j * m + i] = farHeight(x0 + (i - 1) * FAR_CELL, z0 + (j - 1) * FAR_CELL)
+  }
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
       const x = x0 + i * FAR_CELL
       const z = z0 + j * FAR_CELL
-      const h = farHeight(x, z)
+      const k = (j + 1) * m + i + 1
+      const h = heights[k]!
       const v = (j * n + i) * 3
+      const nx = (heights[k - 1]! - heights[k + 1]!) / (2 * FAR_CELL)
+      const nz = (heights[k - m]! - heights[k + m]!) / (2 * FAR_CELL)
+      const len = Math.hypot(nx, 1, nz)
+      normals[v] = nx / len
+      normals[v + 1] = 1 / len
+      normals[v + 2] = nz / len
       positions[v] = x
       positions[v + 1] = h
       positions[v + 2] = z
@@ -457,7 +486,7 @@ function buildFarTile(
   geo.setAttribute('position', new BufferAttribute(positions, 3))
   geo.setAttribute('color', new BufferAttribute(colors, 3))
   geo.setIndex(indices)
-  geo.computeVertexNormals()
+  geo.setAttribute('normal', new BufferAttribute(normals, 3))
   geo.computeBoundingSphere()
   return geo
 }

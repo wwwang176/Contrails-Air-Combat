@@ -13,6 +13,25 @@ import type { HeightFieldData } from '../world/heightfield'
 export const DRAW_FLOOR = -5.5
 
 /**
+ * 高度場在格點 (col, row) 的法線，寫進 `out` 的第 `v` 格起。
+ *
+ * 【不用 `computeVertexNormals`】後者只看得到一塊網格自己的三角形，塊與塊的交界兩邊法線不同，
+ * 地上會有一條明暗接縫
+ */
+export function writeFieldNormal(field: HeightFieldData, col: number, row: number, out: Float32Array, v: number): void {
+  const { size, cell, data } = field
+  const last = size - 1
+  const x0 = Math.max(0, col - 1), x1 = Math.min(last, col + 1)
+  const z0 = Math.max(0, row - 1), z1 = Math.min(last, row + 1)
+  const nx = (data[row * size + x0]! - data[row * size + x1]!) / ((x1 - x0) * cell)
+  const nz = (data[z0 * size + col]! - data[z1 * size + col]!) / ((z1 - z0) * cell)
+  const len = Math.hypot(nx, 1, nz)
+  out[v] = nx / len
+  out[v + 1] = 1 / len
+  out[v + 2] = nz / len
+}
+
+/**
  * 高度場上一塊方框（格點欄 `c0..c1`、列 `r0..r1`，含端點）的 geometry。
  * **頂點高度直接讀 `field.data`**，與碰撞共用高度來源；整格沉在水下的不畫。
  * 範圍不到一格時回 null。
@@ -32,6 +51,7 @@ export function buildGroundRect(
 
   const positions = new Float32Array(nx * nz * 3)
   const colors = new Float32Array(nx * nz * 3)
+  const normals = new Float32Array(nx * nz * 3)
   const scratch = new Color()
 
   for (let j = 0; j < nz; j++) {
@@ -45,6 +65,7 @@ export function buildGroundRect(
       positions[v] = x
       positions[v + 1] = h
       positions[v + 2] = z
+      writeFieldNormal(field, col, row, normals, v)
       const c = shadeAt(h, coverAt(x, z), scratch)
       colors[v] = c.r
       colors[v + 1] = c.g
@@ -84,7 +105,7 @@ export function buildGroundRect(
   geo.setAttribute('position', new BufferAttribute(positions, 3))
   geo.setAttribute('color', new BufferAttribute(colors, 3))
   geo.setIndex(new BufferAttribute(indices.subarray(0, k), 1))
-  geo.computeVertexNormals()
+  geo.setAttribute('normal', new BufferAttribute(normals, 3))
   geo.computeBoundingSphere()
   return geo
 }

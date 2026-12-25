@@ -12,6 +12,7 @@ import type { Season } from './season'
 import type { HeightFieldData } from '../world/heightfield'
 import { SCAR_ATLAS } from './battleScars'
 import { createTerrainBatch } from './terrainBatch'
+import { writeFieldNormal } from './groundGeometry'
 import { matteGround } from './matteGround'
 
 /**
@@ -25,8 +26,8 @@ import { matteGround } from './matteGround'
  * 那一套對農地沒有意義，而且 80 m 的格會把田的邊界糊成一格寬的漸層。
  * 顏色全部由片段著色器算 —— 見 `fields.ts`。
  *
- * 【平面著色仍然開著】起伏的面由光照分出來，田的邊界由片段分出來。
- * 兩者互不干擾，這正是「大片多邊形」與「Bocage 的田」可以同時成立的原因。
+ * 【明暗平滑過渡】每個頂點帶高度場在那一點的坡向，面與面之間內插。逐三角形著色的話，
+ * 80 m 的格在緩坡上是一塊塊尖角的灰影，雪地上最明顯。
  *
  * 【為什麼切塊】5 × 5 = 25 塊，每塊 6 km 見方、各有包圍球，所以背對著的
  * 半張圖不會進畫面。合批後仍各自剔除，只集中提交可見區塊。
@@ -46,6 +47,7 @@ function buildChunk(
   const nv = n + 1
 
   const positions = new Float32Array(nv * nv * 3)
+  const normals = new Float32Array(nv * nv * 3)
   for (let j = 0; j < nv; j++) {
     const row = r0 + j
     const z = (row - half) * cell
@@ -55,6 +57,7 @@ function buildChunk(
       positions[v] = (col - half) * cell
       positions[v + 1] = data[row * size + col]!
       positions[v + 2] = z
+      writeFieldNormal(field, col, row, normals, v)
     }
   }
 
@@ -77,7 +80,7 @@ function buildChunk(
   const geo = new BufferGeometry()
   geo.setAttribute('position', new BufferAttribute(positions, 3))
   geo.setIndex(new BufferAttribute(indices, 1))
-  geo.computeVertexNormals()
+  geo.setAttribute('normal', new BufferAttribute(normals, 3))
   geo.computeBoundingSphere()
   return geo
 }
@@ -141,7 +144,7 @@ export function createFarmGround(
   dispose(): void
 } {
   const group = new Group()
-  const material = new MeshStandardMaterial({ flatShading: true, roughness: ROUGHNESS })
+  const material = new MeshStandardMaterial({ roughness: ROUGHNESS })
   // 【區塊候選表進關卡時建】田區著色器每個片段原本要比九顆區塊種子；查表後
   // 平均只比三四顆，答案相同（`field-region-candidates.test.ts`）。範圍取蓋住
   // 整片地的區塊格，場外的片段落回完整搜尋。遠景環不查表，走完整搜尋

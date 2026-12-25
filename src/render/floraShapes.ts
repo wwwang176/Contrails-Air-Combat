@@ -54,6 +54,13 @@ const BUSH_RY = 4
 const BUSH_CY = 4
 const BUSH_CARD_TOP = 8
 
+/** 樹冠下緣的高度與樹冠多高（縮放 1），m。上下的明暗照它算 */
+export const CROWN_SPAN = {
+  broad: { y0: BROAD_CROWN_Y0, h: 2 * BROAD_CROWN_RY },
+  cone: { y0: CONE_CROWN_Y0, h: TREE_HEIGHT - CONE_CROWN_Y0 },
+  bush: { y0: BUSH_CY - BUSH_RY, h: 2 * BUSH_RY },
+} as const
+
 const TRUNK = 0x4a3b2a
 // 樹冠色由季節決定（`season.ts`）；房子的顏色不換季
 export const WALL = 0xbfb49b

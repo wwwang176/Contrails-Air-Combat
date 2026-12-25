@@ -1,14 +1,16 @@
 import {
-  AddEquation, CustomBlending, DoubleSide, Group, OneFactor, OneMinusSrcAlphaFactor, SrcAlphaFactor, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, OrthographicCamera,
+  AddEquation, Color, CustomBlending, DoubleSide, Group, OneFactor, OneMinusSrcAlphaFactor, SrcAlphaFactor, LinearFilter, LinearMipmapLinearFilter, NearestFilter, Mesh, MeshStandardMaterial, OrthographicCamera,
   PlaneGeometry, RGFormat, Scene, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget,
   type BufferGeometry, type DataTexture, type WebGLProgramParametersWithUniforms, type WebGLRenderer,
 } from 'three'
-import { fieldGlslWithSite } from './fieldShaders'
+import { fieldGlslWithRows, siteWarpGlsl, fieldGlslWithSite } from './fieldShaders'
+import { DETAIL_LAYER, groundDetailGlsl, groundDetailUniforms } from './groundDetail'
 import {
   OPEN_CONIFER_SHARE, OPEN_TREE_SCALE, OPEN_WOOD_DENSITY, WOOD_GRID, type RegionCandidates,
 } from './fields'
 import { type SiteLayout } from './siteSurface'
-import { SCAR_ATLAS } from './battleScars'
+import { litScarsGlsl, SCAR_ATLAS } from './battleScars'
+import { DAY_PALETTES, paletteSunDir, type DayPalette } from './timeOfDay'
 import type { Season } from './season'
 import { matteGround } from './matteGround'
 import { DRAWN_TILES_N, type DrawnTiles } from './drawnTiles'
@@ -229,10 +231,12 @@ export interface FieldClipmapOptions {
    * 每個片段少比五六顆種子；沒給就走完整的 3×3，答案相同
    */
   readonly candidates?: { texture: DataTexture; table: RegionCandidates }
-  /** 鏡頭周圍走算式的半徑，m。0 = 純貼圖 */
+  /** 鏡頭周圍走算式的半徑，m。0 = 純貼圖。有 `detail` 時恆為 0：近處的細紋由 `fineRadius` 補 */
   readonly innerRadius?: number
   /** 內圈往外漸變到貼圖的寬度，m */
   readonly innerBand?: number
+  /** 田色查貼圖、只有細紋逐像素補的半徑，m；0 = 不補。沒給是 500。只在 `detail` 有作用 */
+  readonly fineRadius?: number
   /**
    * 植被的點用的那一張表（`viewShade.ts`）。給了的話遠處的樣子（遠圖、最外層、遠景層）
    * 多烘一張樹冠份量，地面把那一份樹冠換成照點的算式畫：
@@ -249,7 +253,12 @@ export interface FieldClipmapOptions {
   readonly viewShade?: ViewShade
   /** 近圖邊緣漸變到遠圖的寬度，佔近窗半寬的比例 */
   readonly edgeBlend?: number
+  /** 地面疊上凹凸與深淺的細節（`groundDetail.ts`） */
+  readonly detail?: boolean
 }
+
+/** 疊圖是哪一種地：草與林地、裸土、鋪面；`yard` 是院子，草的紋理，田色裡的路與鋪面不蓋 */
+export type OverlayGround = 'grass' | 'soil' | 'gravel' | 'yard'
 
 export interface FieldClipmapStats {
   recentres: number
@@ -273,8 +282,11 @@ export interface FieldClipmap {
    *
    * 【貼圖版】`textured` 為真時改讀頂點的 `uv`，顏色與不透明度取自戰場痕跡的圖集
    * （`battleScars.ts` 的 `SCAR_ATLAS`），不讀 `color`。燒毀房屋底下的彈坑用它。
+   *
+   * 【`ground`】這片地是哪一種。給了就與田色一樣疊上大塊的深淺，近處也有細紋；沒給是平塗。
+   * 只在 `detail` 有作用。
    */
-  addOverlay(geometry: BufferGeometry, near: boolean, textured?: boolean): void
+  addOverlay(geometry: BufferGeometry, near: boolean, textured?: boolean, ground?: OverlayGround): void
   /**
    * 這顆網格已經整顆烘進兩張貼圖（`addOverlay(…, true)`）：平常不畫，旁路時畫
    */
@@ -284,6 +296,8 @@ export interface FieldClipmap {
    * 不畫（那時 `replaces` 的那一份畫滿全圖）
    */
   beyondFar(mesh: Mesh): void
+  /** 換時段。有戰場痕跡的地圖把坑壁的明暗烘在田色裡，光線變了就整張重烘；其他地圖沒有作用 */
+  setPalette(p: DayPalette): void
   /** 每幀叫，該挪窗就烘 */
   update(camX: number, camZ: number): void
   /**
@@ -291,6 +305,8 @@ export interface FieldClipmap {
    */
   layerAt(x: number, z: number): string
   setInnerRadius(m: number): void
+  /** 改 `fineRadius` */
+  setFineRadius(m: number): void
   /**
    * **量測用**：烘遠圖時畫不畫空地的樹點，然後把遠圖整張重烘一次、等 GPU 做完，
    * 回傳毫秒。同頁 A/B 烘圖的成本用
@@ -330,7 +346,27 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
   const shade = opts.viewShade
   /** 遠處的樣子要不要多烘一張樹冠份量 —— 見 `viewShade` 選項 */
   const tree = shade !== undefined
-  const glsl = fieldGlslWithSite(opts.season, opts.site, cand !== undefined, opts.open ?? false, tree)
+  const detail = opts.detail === true
+  /** 烘圖有沒有第二個輸出：樹冠份量、近圖的細紋資料都寫在那裡 */
+  const second = tree || detail
+  const scars = opts.site?.scars !== undefined
+  const plain = fieldGlslWithSite(opts.season, opts.site, cand !== undefined, opts.open ?? false, second)
+  const glsl = scars ? litScarsGlsl(plain) : plain
+  /** 彈坑與壕溝受光要的太陽方向與照度，烘圖與地面共用 */
+  const scarSun = { value: new Vector3() }
+  const scarLight = { value: new Vector2() }
+  const luma = (hex: number): number => {
+    const c = new Color(hex)
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+  }
+  const lightScars = (p: DayPalette): void => {
+    paletteSunDir(p, scarSun.value)
+    scarLight.value.set(
+      p.hemiIntensity * luma(p.hemiSky) + p.ambientIntensity * luma(p.ambientColor), p.sunIntensity * luma(p.sunColor),
+    )
+  }
+  lightScars(DAY_PALETTES.noon)
+  const detailGlsl = detail ? fieldGlslWithRows(glsl, opts.season, opts.site?.padHex !== undefined, opts.site) + groundDetailGlsl(opts.season) : ''
   /**
    * 候選表的兩個 uniform，加上戰場痕跡的圖集（有的話）；烘圖材質與地面材質各掛一份
    * 同樣的。圖集是共用的物件（`SCAR_ATLAS`）—— 進場前已經載好
@@ -340,17 +376,17 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
       uRegionCand: { value: cand.texture },
       uRegionCandRect: { value: new Vector4(cand.table.gx0, cand.table.gz0, cand.table.blocksX, cand.table.blocksZ) },
     }),
-    ...(opts.site?.scars === undefined ? {} : { uScarAtlas: SCAR_ATLAS }),
+    ...(opts.site?.scars === undefined ? {} : { uScarAtlas: SCAR_ATLAS, uScarSun: scarSun, uScarLight: scarLight }),
   })
   const anisotropy = renderer.capabilities.getMaxAnisotropy()
   /**
    * @param share 要不要第二張（樹冠份量）。**近處的樣子（近圖、中圖）不要**：份量恆為 0。
    *   烘圖的材質照樣寫第二個輸出，沒有那張附件時 GL 丟掉它
    */
-  const level = (spec: ClipLevelSpec, share = false): Level => {
+  const level = (spec: ClipLevelSpec, share = false, info = false): Level => {
     const rt = new WebGLRenderTarget(spec.size, spec.size, {
       minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true,
-      depthBuffer: false, stencilBuffer: false, anisotropy, count: share ? 2 : 1,
+      depthBuffer: false, stencilBuffer: false, anisotropy, count: share || info ? 2 : 1,
     })
     // 【第二張只要兩個通道、不開各向異性】建構選項套到每一張；第一張的 alpha 是疊圖的覆蓋率，
     // 要留 RGBA。份量只是換算顏色的比例，不必銳利
@@ -358,12 +394,18 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
       rt.textures[1]!.format = RGFormat
       rt.textures[1]!.anisotropy = 1
     }
+    // 【近圖的第二張是地的種類與行的方向】兩格之間內插出來的種類不存在，只能取最近的一格
+    if (info) {
+      const t = rt.textures[1]!
+      t.minFilter = t.magFilter = NearestFilter
+      t.anisotropy = 1
+    }
     return {
       n: spec.size, m: spec.metersPerTexel, span: spec.size * spec.metersPerTexel,
       rt, centre: new Vector2(), ox: 0, oz: 0, primed: false,
     }
   }
-  const near = level(opts.near)
+  const near = level(opts.near, false, detail)
   const drawn = opts.drawnTiles
   const mid = opts.mid === undefined || drawn === undefined ? null : level(opts.mid)
   const far = level(opts.far, tree)
@@ -390,6 +432,7 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
       uBakeFar: { value: 0 },
       uBakeTrees: { value: 1 },
       ...candUniforms(),
+      ...(detail ? groundDetailUniforms(anisotropy) : {}),
     },
     vertexShader: `uniform vec2 uCell0; uniform vec2 uCells; uniform float uMetres; varying vec2 vWorld;
 void main() { vWorld = (uCell0 + uv * uCells) * uMetres; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
@@ -398,10 +441,15 @@ void main() { vWorld = (uCell0 + uv * uCells) * uMetres; gl_Position = vec4(posi
     //
     // 【第二個輸出】three 把這支編成 GLSL 300 es，gl_FragColor 是它宣告的 location 0；
     // 樹冠份量寫 location 1
-    fragmentShader: `varying vec2 vWorld; uniform float uBakeFar; uniform float uBakeTrees;${TREE_OUT(tree)}
-${glsl}
+    fragmentShader: `varying vec2 vWorld; uniform float uBakeFar; uniform float uBakeTrees;${TREE_OUT(second)}
+${detail ? `uniform float uMetres;\n${detailGlsl}` : glsl}
 void main() { fieldFar = uBakeFar; fieldTrees = uBakeFar * uBakeTrees; gl_FragColor = vec4(fieldColorAt(vWorld), 0.0);${
-  tree ? ` treeBake = vec4(fieldTree * ${TREE_BAKE_SCALE.toFixed(3)}, 0.0, 0.0);` : ''} }`,
+  detail ? `
+  if (uDetailOn > 0.5) gl_FragColor.rgb = detailCoarseUnder(gl_FragColor.rgb, vWorld, uMetres, fieldTree);` : ''}${
+  second ? ` treeBake = vec4(fieldTree * ${TREE_BAKE_SCALE.toFixed(3)}, 0.0, 0.0);` : ''}${
+  // 疊圖蓋過的地方被 overlayMat 衰減成 0：沒有細紋
+  detail ? `
+  if (uBakeFar < 0.5) treeBake = vec4(fieldRow.w > 0.5 ? fieldRow.xy * 0.5 + 0.5 : vec2(0.5), (detailLayer + 1.0) / 8.0, 0.0);` : ''} }`,
   })
   const quadGeo = new PlaneGeometry(2, 2)
   const bakeScene = new Scene()
@@ -418,8 +466,8 @@ void main() { fieldFar = uBakeFar; fieldTrees = uBakeFar * uBakeTrees; gl_FragCo
 attribute vec4 color; varying vec4 vCol;
 void main() { vCol = color; gl_Position = vec4((position.xz / uMetres - uCell0) / uCells * 2.0 - 1.0, 0.0, 1.0); }`,
     // 疊圖不是樹冠：份量寫 0，透明度與顏色相同，混合時照覆蓋率把底下的份量衰減掉
-    fragmentShader: `varying vec4 vCol;${TREE_OUT(tree)}
-void main() { gl_FragColor = vCol;${tree ? ' treeBake = vec4(0.0, 0.0, 0.0, vCol.a);' : ''} }`,
+    fragmentShader: `varying vec4 vCol;${TREE_OUT(second)}
+void main() { gl_FragColor = vCol;${second ? ' treeBake = vec4(0.0, 0.0, 0.0, vCol.a);' : ''} }`,
     // 世界 z 映到裁切 y，繞序跟著翻
     side: DoubleSide,
     // 【顏色照不透明度混、透明度累加】三個分量的頂點色第四個分量讀成 1，整片蓋掉；
@@ -434,6 +482,31 @@ void main() { gl_FragColor = vCol;${tree ? ' treeBake = vec4(0.0, 0.0, 0.0, vCol
     depthTest: false,
     depthWrite: false,
   })
+  // 【有紋理的版本】與田色走同一支 `detailCoarse`。半透明的地方（草甸淡進田裡）照細節拆成一塊一塊；
+  // 近圖第二張記的是種類，混出來的種類不存在，所以那一張是整格換掉或不動
+  const groundMats = new Map<OverlayGround, ShaderMaterial>()
+  const groundOverlay = (ground: OverlayGround): ShaderMaterial => {
+    const made = groundMats.get(ground)
+    if (made !== undefined) return made
+    const m = overlayMat.clone()
+    m.uniforms = { ...bakeMat.uniforms, uKind: { value: DETAIL_LAYER[ground === 'yard' ? 'grass' : ground] } }
+    m.vertexShader = `uniform vec2 uCell0; uniform vec2 uCells; uniform float uMetres;
+attribute vec4 color; varying vec4 vCol; varying vec2 vWorld;
+void main() { vCol = color; vWorld = position.xz; gl_Position = vec4((position.xz / uMetres - uCell0) / uCells * 2.0 - 1.0, 0.0, 1.0); }`
+    m.fragmentShader = `varying vec4 vCol; varying vec2 vWorld; uniform float uBakeFar; uniform float uKind; uniform float uMetres;${TREE_OUT(second)}
+${detailGlsl}
+void main() {
+${ground === 'yard' ? `  fieldColorAt(vWorld);
+  if (fieldPaved) discard;
+` : ''}  fieldKind = uKind;
+  float z = detailTap(vWorld, uMetres, uKind, 47.0, 0.4536, 0.8912).z + detailTap(vWorld, uMetres, uKind, 211.0, -0.6536, 0.7568).z;
+  float a = clamp(vCol.a + z * 2.4 * vCol.a * (1.0 - vCol.a) * uDetailOn, 0.0, 1.0);
+  gl_FragColor = vec4(uDetailOn > 0.5 ? detailCoarse(vCol.rgb, vWorld, uMetres) : vCol.rgb, a);
+  treeBake = uBakeFar < 0.5 ? vec4(0.5, 0.5, (uKind + 1.0) / 8.0, step(0.5, a)) : vec4(0.0, 0.0, 0.0, a);
+}`
+    groundMats.set(ground, m)
+    return m
+  }
   // 【貼圖版】同一組 uniform 與同一套混合，顏色改取圖集（`SCAR_ATLAS`）。圖集是直的
   // alpha，sRGB 貼圖取樣時 GPU 轉成線性，與頂點色同一個空間。取樣點的偏移由呼叫端的
   // uv 留（`steppeVillage.ts`）
@@ -445,9 +518,9 @@ void main() { gl_FragColor = vCol;${tree ? ' treeBake = vec4(0.0, 0.0, 0.0, vCol
     vertexShader: `uniform vec2 uCell0; uniform vec2 uCells; uniform float uMetres;
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4((position.xz / uMetres - uCell0) / uCells * 2.0 - 1.0, 0.0, 1.0); }`,
-    fragmentShader: `varying vec2 vUv; uniform sampler2D uScarAtlas;${TREE_OUT(tree)}
+    fragmentShader: `varying vec2 vUv; uniform sampler2D uScarAtlas;${TREE_OUT(second)}
 void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
-  tree ? ' treeBake = vec4(0.0, 0.0, 0.0, gl_FragColor.a);' : ''} }`,
+  second ? ' treeBake = vec4(0.0, 0.0, 0.0, gl_FragColor.a);' : ''} }`,
     side: DoubleSide,
     transparent: true,
     blending: CustomBlending,
@@ -472,7 +545,7 @@ void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
     L.rt.viewport.set(p.tx, p.tz, p.w, p.h)
     L.rt.scissor.set(p.tx, p.tz, p.w, p.h)
     L.rt.scissorTest = true
-    for (const t of L.rt.textures) t.generateMipmaps = last
+    for (const t of L.rt.textures) t.generateMipmaps = last && t.minFilter === LinearMipmapLinearFilter
     bakeMat.uniforms['uCell0']!.value.set(p.cx0, p.cz0)
     bakeMat.uniforms['uCells']!.value.set(p.w, p.h)
     bakeMat.uniforms['uMetres']!.value = L.m
@@ -524,8 +597,9 @@ void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
       ...drawn.uniforms,
     }),
     uCam: { value: new Vector2() },
-    uInner: { value: opts.innerRadius ?? 500 },
+    uInner: { value: detail ? 0 : opts.innerRadius ?? 500 },
     uInnerBand: { value: opts.innerBand ?? 100 },
+    ...(detail ? { uFine: { value: opts.fineRadius ?? 500 }, uNearInfo: { value: near.rt.textures[1]! } } : {}),
     uEdgeBlend: { value: opts.edgeBlend ?? 0.05 },
     uBypass: { value: 0 },
     ...(horizon === null ? {} : {
@@ -736,9 +810,9 @@ float canopyMatte = 0.0;`
       + share.y * coverC * uCanopyCone * ${canopyK(ViewShadeRow.Cone, 'vCanopyKC')};
     canopyMatte = clamp(share.x * coverB + share.y * coverC, 0.0, 1.0);
   }`
-  const material = new MeshStandardMaterial({ flatShading: true, roughness: ROUGHNESS })
+  const material = new MeshStandardMaterial({ roughness: ROUGHNESS })
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-    Object.assign(shader.uniforms, U, candUniforms())
+    Object.assign(shader.uniforms, U, candUniforms(), detail ? groundDetailUniforms(anisotropy) : {})
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vFarmWorld;${tree && !perPixel ? `
 varying vec3 vCanopyKB; varying vec3 vCanopyKC;
@@ -757,19 +831,22 @@ uniform sampler2D uNear; uniform vec2 uNearCentre; uniform float uNearSpan;
 uniform sampler2D uFar; uniform vec2 uFarCentre; uniform float uFarSpan;
 uniform vec2 uCam; uniform float uInner; uniform float uInnerBand; uniform float uEdgeBlend;
 uniform float uBypass;
-${midDecl}
+${detail ? 'uniform sampler2D uNearInfo; uniform float uFine;\n' : ''}${midDecl}
 ${horizonDecl}${treeDecl()}
-${glsl}
+${detail ? detailGlsl + siteWarpGlsl(opts.site) : glsl}
 ${horizonColour}`)
       .replace('#include <color_fragment>', `
 {
-  vec2 w = vFarmWorld.xz;
+  vec2 w = vFarmWorld.xz;${detail ? `
+  // 【先歪再查】田界與路的邊跟著細節不規則，廠區與機場裡不歪；窗的判斷也用歪過的座標，差不到兩公尺
+  vec2 w0 = w; vec2 gx0 = dFdx(w); vec2 gy0 = dFdy(w);
+  if (uDetailOn > 0.5) w = mix(w, detailWarp(w, gx0, gy0), siteWarp(w));` : ''}
   // 【導數在分支外算】fract 在 0↔1 交界會讓導數爆掉、mip 掉到最小那一級而畫出
   // 一條線，所以用 textureGrad 配 world/span 的導數；導數指令不能放進分支
   vec2 qN = w / uNearSpan;
   vec2 qF = w / uFarSpan;
-  vec2 dNx = dFdx(qN); vec2 dNy = dFdy(qN);
-  vec2 dFx = dFdx(qF); vec2 dFy = dFdy(qF);${horizonGrad}${midGrad}
+  vec2 dNx = ${detail ? 'gx0 / uNearSpan' : 'dFdx(qN)'}; vec2 dNy = ${detail ? 'gy0 / uNearSpan' : 'dFdy(qN)'};
+  vec2 dFx = ${detail ? 'gx0 / uFarSpan' : 'dFdx(qF)'}; vec2 dFy = ${detail ? 'gy0 / uFarSpan' : 'dFdy(qF)'};${horizonGrad}${midGrad}
   float eN = max(abs(w.x - uNearCentre.x), abs(w.y - uNearCentre.y)) / (0.5 * uNearSpan);
   float eF = max(abs(w.x - uFarCentre.x), abs(w.y - uFarCentre.y)) / (0.5 * uFarSpan);
   float tIn = uInner <= 0.0 ? 1.0 : smoothstep(uInner - uInnerBand, uInner, distance(w, uCam));
@@ -794,11 +871,25 @@ ${horizonColour}`)
     c = mix(c, o.rgb, clamp(o.a * 4.0, 0.0, 1.0));`}
   }
   if (tex) {${texBlock}
+${detail ? `
+    // 【用沒歪過的座標】紋理跟著歪會捲成大理石紋
+    if (uDetailOn > 0.5 && eN < 1.0 && uFine > 0.0) {
+      t *= detailBeyond(w0, gx0, gy0, uNearSpan / ${near.n.toFixed(1)});
+      float fine = 1.0 - smoothstep(uFine - uInnerBand, uFine, distance(w0, uCam));
+      if (fine > 0.0 && detailRead(texelFetch(uNearInfo, ivec2(fract(qN) * ${near.n.toFixed(1)}), 0), w0)) t = detailFine(t, w0, gx0, gy0, fine, fine);
+    }` : ''}
     c = proc ? mix(c, t, tIn) : t;${tree ? `
     s = proc ? mix(s, ts, tIn) : ts;` : ''}
   }${treeShade()}
   diffuseColor.rgb = c;
 }`)
+    if (detail) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = clamp(roughnessFactor - detailRough, 0.3, 1.0);`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+normal = normalize(normal - (viewMatrix * vec4(detailSlope.x, 0.0, detailSlope.y, 0.0)).xyz);`)
+    }
     if (tree) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 totalEmissiveRadiance += canopyLight;
@@ -810,14 +901,14 @@ reflectedLight.indirectSpecular *= 1.0 - canopyMatte;`)
   material.customProgramCacheKey = () =>
     `field-clipmap:${opts.season}:${opts.site === undefined ? '' : 'site'}:${cand === undefined ? '' : 'cand'}`
     + `:${opts.open === true ? 'open' : ''}:${horizon === null ? '' : 'horizon'}:${mid === null ? '' : 'mid'}`
-    + `:${tree ? (perPixel ? 'tree-px' : 'tree-vx') : ''}:${id}`
+    + `:${tree ? (perPixel ? 'tree-px' : 'tree-vx') : ''}:${detail ? 'detail' : ''}:${id}`
   matteGround(material)
 
   return {
     material,
     stats,
-    addOverlay(geometry, toNear, textured = false) {
-      const mesh = new Mesh(geometry, textured ? texturedOverlayMat : overlayMat)
+    addOverlay(geometry, toNear, textured = false, ground) {
+      const mesh = new Mesh(geometry, textured ? texturedOverlayMat : ground !== undefined && detail ? groundOverlay(ground) : overlayMat)
       // 包圍球是世界座標，烘圖的鏡頭是 ±1 的正交盒 —— 不關的話整顆被剔掉
       mesh.frustumCulled = false
       mesh.renderOrder = 1 + overlays.children.length
@@ -903,7 +994,14 @@ uniform vec2 uFarCentre; uniform float uFarSpan;`)
       }
       return '最外層外：最外層的平均色＋粗網格'
     },
-    setInnerRadius(m) { U.uInner.value = m },
+    setPalette(p) {
+      if (!scars) return
+      const sun = scarSun.value.clone(), light = scarLight.value.clone()
+      lightScars(p)
+      if (!sun.equals(scarSun.value) || !light.equals(scarLight.value)) onRestored()
+    },
+    setInnerRadius(m) { if (!detail) U.uInner.value = m },
+    setFineRadius(m) { if ('uFine' in U) (U.uFine as { value: number }).value = m },
     benchFarBake(trees) {
       bakeMat.uniforms['uBakeTrees']!.value = trees ? 1 : 0
       // 【讀回一個像素才等得到 GPU】瀏覽器的 finish 不保證等 GPU 做完
@@ -936,6 +1034,7 @@ uniform vec2 uFarCentre; uniform float uFarSpan;`)
       backdrop?.rt.dispose()
       bakeMat.dispose()
       overlayMat.dispose()
+      for (const m of groundMats.values()) m.dispose()
       texturedOverlayMat.dispose()
       quadGeo.dispose()
       material.dispose()

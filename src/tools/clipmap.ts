@@ -28,7 +28,7 @@ const ctx = createScene(canvas)
 // 【廠區的佈景與河道】`createTerrain` 是同步的，要先載完
 await preloadTerrainScenery('leuna')
 
-const terrain: Terrain = createTerrain('leuna', { renderer: ctx.renderer, fieldInner: 500 })
+const terrain: Terrain = createTerrain('leuna', { renderer: ctx.renderer, fieldInner: 500, fineRiver: true })
 ctx.scene.add(terrain.object)
 applyTimeOfDay(ctx, terrain, 'novemberNoon')
 if (terrain.fieldClip === null) throw new Error('洛伊納給了 renderer 卻沒有田色 clipmap')

@@ -300,6 +300,67 @@ vec4 scarTexel(int cell, vec2 q, float span, float px) {
   float lod = clamp(log2(max(px, 1.0e-3) * ${CELL_PX.toFixed(1)} / span), 0.0, 4.0);
   float inset = 0.5 * exp2(lod) / ${CELL_PX.toFixed(1)};
   vec2 uv = (vec2(float(cell % 4), float(cell / 4)) + mix(vec2(inset), vec2(1.0 - inset), clamp(q, 0.0, 1.0))) / 4.0;
-  return textureLod(uScarAtlas, vec2(uv.x, 1.0 - uv.y), lod);
+  vec4 t = textureLod(uScarAtlas, vec2(uv.x, 1.0 - uv.y), lod);
+  // 彈坑與壕溝的底提亮到凍土的深褐：全黑的底在雪地上像一個個破洞
+  if (cell < 8 || cell > 13) t.rgb = mix(t.rgb, vec3(0.085, 0.075, 0.066), 0.8 - 0.8 * smoothstep(0.02, 0.16, dot(t.rgb, vec3(0.3333))));
+  return t;
 }
 `
+
+/** 算明暗用的彈坑深度：貼圖那一格半寬（`CRATER_R`）的比例。近圖 2 m 一格會把坡抹緩，所以比實際的深 */
+const CRATER_DEPTH = 0.3
+/** 算明暗用的壕溝深度，m。同上，比實際的深 */
+const TRENCH_DEPTH = 3.8
+
+/**
+ * 坑與壕溝受光的明暗。高低由圖集的明暗來：黑的是底、淺色的是翻出來的土，形狀與顏色才對得上。
+ * `uScarSun` 是太陽的方向，`uScarLight` 是（環境光, 太陽光）的照度
+ */
+const SCAR_LIT_GLSL = `
+uniform vec3 uScarSun; uniform vec2 uScarLight;
+float scarRise(int cell, vec2 q, float span, float px) {
+  float lod = clamp(log2(max(px, 1.0e-3) * ${CELL_PX.toFixed(1)} / span), 0.0, 4.0);
+  float inset = 0.5 * exp2(lod) / ${CELL_PX.toFixed(1)};
+  // 沿線重複的壕溝，縱向跨過 0 與 1 要接到另一頭；彈坑的邊本來就是空的
+  q.y = fract(q.y);
+  vec2 uv = (vec2(float(cell % 4), float(cell / 4)) + mix(vec2(inset), vec2(1.0 - inset), clamp(q, 0.0, 1.0))) / 4.0;
+  vec4 t = textureLod(uScarAtlas, vec2(uv.x, 1.0 - uv.y), lod);
+  return t.a * mix(-1.0, 0.3, smoothstep(0.02, 0.16, dot(t.rgb, vec3(0.3333))));
+}
+
+// 這一點比平地亮幾倍。ax、ay 是貼圖橫向與縱向在世界裡的方向，deep 是最深幾公尺
+float scarLit(int cell, vec2 q, vec2 ax, vec2 ay, float span, float deep, float px) {
+  float e = max(px / span, 0.02);
+  float k = deep / (2.0 * e * span);
+  vec2 g = ax * (scarRise(cell, q + vec2(e, 0.0), span, px) - scarRise(cell, q - vec2(e, 0.0), span, px)) * k
+    + ay * (scarRise(cell, q + vec2(0.0, e), span, px) - scarRise(cell, q - vec2(0.0, e), span, px)) * k;
+  vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
+  float lit = uScarLight.x + uScarLight.y * max(dot(n, uScarSun), 0.0);
+  return min(lit / max(uScarLight.x + uScarLight.y * max(uScarSun.y, 0.0), 1.0e-3), 2.5);
+}
+`
+
+/**
+ * 把坑壁與溝壁的明暗加進田色（`scarsGlsl` 的那一段已經在 `glsl` 裡）。
+ *
+ * 【算在田色裡，不在地面的光照裡】田色烘進貼圖，光線開局之後不變，每一幀不必再算；四張貼圖都有，
+ * 遠近看到的一樣。換時段要重烘（`FieldClipmap.setPalette`）
+ */
+export function litScarsGlsl(glsl: string): string {
+  let out = glsl
+  const swap = (from: string, to: string): void => {
+    if (out.split(from).length !== 2) throw new Error(`litScarsGlsl：要剛好一處「${from.trim()}」`)
+    out = out.replace(from, () => to)
+  }
+  const mixed = 'col = mix(col, t.rgb, t.a);'
+  const crater = `vec4 t = scarTexel(int(k >> 29u), q, 2.0 * r, px);\n        ${mixed}`
+  swap(crater, `${crater}
+        col *= scarLit(int(k >> 29u), q, vec2(cos(ang), -sin(ang)), vec2(sin(ang), cos(ang)), 2.0 * r, r * ${CRATER_DEPTH.toFixed(2)}, px);`)
+  const trench = `vec4 t = scarTexel(int(TRENCHES_META[i].z), q, w, px);\n      ${mixed}`
+  if (out.includes('TRENCHES_META')) {
+    swap(trench, `${trench}
+      col *= scarLit(int(TRENCHES_META[i].z), q, vec2(-dir.y, dir.x), dir, w, ${TRENCH_DEPTH.toFixed(1)}, px);`)
+  }
+  swap('vec3 fieldColorAt(vec2 world) {', `${SCAR_LIT_GLSL}\nvec3 fieldColorAt(vec2 world) {`)
+  return out
+}

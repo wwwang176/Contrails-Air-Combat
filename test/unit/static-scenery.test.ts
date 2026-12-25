@@ -85,7 +85,8 @@ describe('固定佈景', () => {
 
   it('機場只有一個區塊也使用相同合批路徑', () => {
     const view = createStaticScenery(buildAirfieldScenery())
-    expect(view.object.children).toHaveLength(1)
+    // 佈景一顆、腳下的暗影一片
+    expect(view.object.children).toHaveLength(2)
     expect(view.object.children[0]).toBeInstanceOf(BatchedMesh)
     expect((view.object.children[0] as BatchedMesh).instanceCount).toBe(1)
     view.dispose()

@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
-  MINE_DASH, MINE_DASH_FADE, MINE_DOT_FADE, MINE_PITCH, scarsGlsl, type BattleScars, type ScarRect,
-} from '../../src/render/battleScars'
+  MINE_DASH, MINE_DASH_FADE, MINE_DOT_FADE, MINE_PITCH, scarsGlsl, type BattleScars, type ScarRect, litScarsGlsl } from '../../src/render/battleScars'
 import { FIELD_CLIP_FAR, FIELD_CLIP_NEAR } from '../../src/render/terrain'
 
 /**
@@ -71,5 +70,21 @@ describe('雷區的著色器', () => {
     const near = half(FIELD_CLIP_NEAR.metersPerTexel)
     expect(near).toBeLessThanOrEqual(MINE_DOT_FADE[0])
     expect(near).toBeLessThanOrEqual(MINE_DASH_FADE[0])
+  })
+})
+
+describe('坑壁與溝壁的明暗', () => {
+  const field = (s: string): string => `vec3 fieldColorAt(vec2 world) {${s}}`
+
+  it('只有彈坑與壕溝受光，履帶痕與燒焦的田照原樣', () => {
+    const lit = litScarsGlsl(field(scarsGlsl({ ...BASE, minefields: [] })))
+    const calls = [...lit.matchAll(/col \*= scarLit\(([^,]+),/g)].map((m) => m[1])
+    expect(calls.sort()).toEqual(['int(TRENCHES_META[i].z)', 'int(k >> 29u)'])
+  })
+
+  it('沒有壕溝也行；田色裡沒有彈坑就當場報錯', () => {
+    const lit = litScarsGlsl(field(scarsGlsl({ ...BASE, minefields: [], trenches: [] })))
+    expect(lit.match(/col \*= scarLit/g)).toHaveLength(1)
+    expect(() => litScarsGlsl(field(''))).toThrow()
   })
 })

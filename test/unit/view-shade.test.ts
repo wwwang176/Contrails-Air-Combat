@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Color, Vector3 } from 'three'
-import { createFloraGeometries } from '../../src/render/floraShapes'
+import { CROWN_SPAN, createFloraGeometries } from '../../src/render/floraShapes'
 import { DAY_PALETTES, type DayPalette } from '../../src/render/timeOfDay'
 import {
   buildViewShadeTable, FLORA_ROUGHNESS, pointBaseOf, radianceOf, shadeFaces, shadeLightsOf, STAND_BLOCKING,
@@ -45,7 +45,7 @@ describe('視角係數的查表', () => {
     for (const [phi, j] of [[0, 3], [Math.PI / 2, 8], [Math.PI, VIEW_SHADE_ROWS - 1]] as const) {
       const V = toCamera(noon, phi, j / (VIEW_SHADE_ROWS - 1))
       const rad = [0, 0, 0]
-      radianceOf(faces, V, L, STAND_BLOCKING, rad)
+      radianceOf(faces, V, L, STAND_BLOCKING, rad, CROWN_SPAN.broad.h)
       const k = viewShadeAt(table, ViewShadeRow.Broad, V, sunH.x, sunH.z)
       expect(k[0] * base.r).toBeCloseTo(rad[0]!, 3)
       expect(k[1] * base.g).toBeCloseTo(rad[1]!, 3)

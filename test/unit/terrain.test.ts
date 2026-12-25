@@ -385,9 +385,9 @@ describe('洛伊納', () => {
     expect(t.object.children[1]!.children.length).toBe(0)
     expect(t.object.children[2]!.children.length).toBe(3)
     expect(t.object.children[2]!.children.slice(-2).map((o) => o.name)).toEqual(['river', 'landFeatures'])
-    // 佈景保留多個區塊，但以一批繪製。
+    // 佈景保留多個區塊，但以一批繪製；第二個是腳下的暗影。
     const scenery = t.object.children[4]!
-    expect(scenery.children).toHaveLength(1)
+    expect(scenery.children).toHaveLength(2)
     expect(scenery.children[0]).toBeInstanceOf(BatchedMesh)
     expect((scenery.children[0] as BatchedMesh).instanceCount).toBeGreaterThan(1)
   })

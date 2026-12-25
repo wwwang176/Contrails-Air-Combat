@@ -73,8 +73,8 @@ export const FIELD_BUILDING_CLEAR = 300
 
 /** 冬天的荒地草色 */
 export const PAD_GRASS = 0x5a5c42
-/** 鋼板網：生鏽的灰褐色，與波爾塔瓦的水泥（`RUNWAY_CONCRETE`）分得開 */
-export const PSP_STEEL = 0x6b6556
+/** 鋼板網：磨亮的冷灰色，比四周枯黃的草亮，從空中一眼看得到；與波爾塔瓦的水泥（`RUNWAY_CONCRETE`）分得開 */
+export const PSP_STEEL = 0x888d8c
 
 /** 跑道：南北向 1,400 × 36 m */
 export const RUNWAY: FieldRect = { x0: -18, z0: -700, x1: 18, z1: 700 }

@@ -137,6 +137,14 @@ export type BeachDump = CrateField
 /** 一台停著不動的車 */
 export type BeachVehicle = ParkedVehicle
 
+/**
+ * 佈景的外緣離岸線至少多遠，m。灘頭的坡很緩（每 30 m 升 1 m），大浪湧上來有兩公尺高，
+ * 再靠近水邊的東西會泡在水裡
+ */
+const SURF_CLEAR = 75
+/** 卸貨區的中心在跳板末端往內陸多遠，m：外緣剛好在浪打不到的地方 */
+const UNLOAD_INLAND = 105
+
 /** 卸貨區旁停著的卡車（`depot`）有幾輛 */
 const DEPOT_COUNT = 9
 /** 卸貨區卡車附近這麼遠之內不放佈景的車，m —— 長得一樣、炸了卻不算的車混在旁邊會認錯 */
@@ -171,7 +179,7 @@ export const LEYTE_BEACH: {
     const winches = LEYTE_BALLOONS.flatMap((b) => ('ship' in b.anchor ? [] : [b.anchor]))
     /** 半徑 `r` 的一塊地放得下嗎：不壓公路、砲位、絞車，也不下水 */
     const beachClear = (x: number, z: number, r: number): boolean =>
-      z > coastZ(x) + 15 + r * 0.3
+      z > coastZ(x) + SURF_CLEAR + r * 0.7
       && distanceToRoad(x, z) > ROAD_WIDTH / 2 + r + 6
       && LEYTE_FLAK_SITES.every((f) => Math.hypot(f.x - x, f.z - z) > r + 20)
       && winches.every((w) => Math.hypot(w.x - x, w.z - z) > r + 15)
@@ -184,14 +192,14 @@ export const LEYTE_BEACH: {
     const fwd = (h: number): [number, number] => [-Math.sin(h), -Math.cos(h)]
     const right = (h: number): [number, number] => [Math.cos(h), -Math.sin(h)]
 
-    // 1. LST 的卸貨區：跳板末端往內陸 20～60 m，順著船的方向
+    // 1. LST 的卸貨區：跳板末端往內陸 `UNLOAD_INLAND`，順著船的方向
     for (const l of LEYTE_LSTS) {
       const [fx, fz] = fwd(l.heading)
       const [rx, rz] = right(l.heading)
       const tx = l.x + fx * LST_RAMP_REACH
       const tz = l.z + fz * LST_RAMP_REACH
-      const cx = tx + fx * 45
-      const cz = tz + fz * 45
+      const cx = tx + fx * UNLOAD_INLAND
+      const cz = tz + fz * UNLOAD_INLAND
       if (beachClear(cx, cz, 23)) {
         dumps.push({ x: cx, z: cz, heading: l.heading, width: 40, depth: 46, lane: 8, seed: dumps.length + 1 })
       }
@@ -200,7 +208,7 @@ export const LEYTE_BEACH: {
       const slots: BeachVehicle[] = []
       for (let k = 0; k < 4; k++) {
         const side = k % 2 === 0 ? -1 : 1
-        const along = 22 + 16 * Math.floor(k / 2) + 3 * jit()
+        const along = UNLOAD_INLAND - 23 + 16 * Math.floor(k / 2) + 3 * jit()
         const x = tx + fx * along + rx * side * (26 + 2 * jit())
         const z = tz + fz * along + rz * side * (26 + 2 * jit())
         if (beachClear(x, z, 4)) {
@@ -251,7 +259,7 @@ export const LEYTE_BEACH: {
       const x0 = walkCoast(BEACHHEAD.x, sign, 60 + 1640 * rand())
       const h = inland(x0) + 0.25 * jit()
       const [fx, fz] = fwd(h)
-      const d = 40 + 280 * rand()
+      const d = 90 + 230 * rand()
       const x = x0 + fx * d
       const z = coastZ(x0) + fz * d
       const width = 16 + 24 * rand()
