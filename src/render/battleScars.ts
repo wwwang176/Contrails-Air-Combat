@@ -300,6 +300,9 @@ vec4 scarTexel(int cell, vec2 q, float span, float px) {
   float lod = clamp(log2(max(px, 1.0e-3) * ${CELL_PX.toFixed(1)} / span), 0.0, 4.0);
   float inset = 0.5 * exp2(lod) / ${CELL_PX.toFixed(1)};
   vec2 uv = (vec2(float(cell % 4), float(cell / 4)) + mix(vec2(inset), vec2(1.0 - inset), clamp(q, 0.0, 1.0))) / 4.0;
-  return textureLod(uScarAtlas, vec2(uv.x, 1.0 - uv.y), lod);
+  vec4 t = textureLod(uScarAtlas, vec2(uv.x, 1.0 - uv.y), lod);
+  // 彈坑與壕溝的底提亮到凍土的深褐：全黑的底在雪地上像一個個破洞
+  if (cell < 8 || cell > 13) t.rgb = mix(t.rgb, vec3(0.085, 0.075, 0.066), 0.8 - 0.8 * smoothstep(0.02, 0.16, dot(t.rgb, vec3(0.3333))));
+  return t;
 }
 `

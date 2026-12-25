@@ -738,10 +738,11 @@ export function fieldGlslWithSite(
 /**
  * `float siteWarp(vec2 w)`：查田色之前座標要歪多少的倍率。墊面與衛星設施的矩形裡是 0 ——
  * 跑道與鋪面是人工鋪的，邊要直；往外 80 m 內平滑回到 1，田邊與林緣照樣不規則。
+ * 有戰場痕跡的地圖處處是一半：歪滿的話壕溝的折線與坑緣會碎掉。
  */
 export function siteWarpGlsl(site: SiteLayout | undefined): string {
   const pad = site?.pad
-  if (site === undefined || pad === undefined) return 'float siteWarp(vec2 w) { return 1.0; }\n'
+  if (site === undefined || pad === undefined) return `float siteWarp(vec2 w) { return ${site?.scars === undefined ? '1.0' : '0.5'}; }\n`
   const c = Math.cos(site.heading ?? 0).toFixed(8), s = Math.sin(site.heading ?? 0).toFixed(8)
   const rects = [pad, ...(site.padLobes ?? []), ...(site.outposts ?? [])]
   return `float siteWarp(vec2 w) {

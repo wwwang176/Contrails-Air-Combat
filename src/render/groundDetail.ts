@@ -275,7 +275,7 @@ vec2 detailWarp(vec2 w, vec2 gx, vec2 gy) {
 }
 
 float detailToneOf(float layer) {
-  return layer == ${layer.gravel.toFixed(1)} ? 0.4 : (layer == ${layer.soil.toFixed(1)} ? 0.36 : (layer == ${layer.crop.toFixed(1)} ? 0.42 : (layer == ${layer.snow.toFixed(1)} ? 0.2 : 0.62)));
+  return layer == ${layer.gravel.toFixed(1)} ? 0.4 : (layer == ${layer.soil.toFixed(1)} ? ${snow ? '0.16' : '0.36'} : (layer == ${layer.crop.toFixed(1)} ? 0.42 : (layer == ${layer.snow.toFixed(1)} ? 0.2 : 0.62)));
 }
 
 // fieldKind 已由 fieldColorAt 寫好
@@ -339,7 +339,7 @@ float detailBeyond(vec2 w, vec2 gx, vec2 gy, float texel) {
 vec3 detailFine(vec3 c, vec2 w0, vec2 gx, vec2 gy, float amount, float tint) {
   bool soil = detailLayer == ${layer.soil.toFixed(1)};
   bool road = detailLayer == ${layer.gravel.toFixed(1)};
-  float bump = road ? 0.3 : (soil ? 0.9 : (detailLayer == ${layer.crop.toFixed(1)} ? 0.45 : (detailLayer == ${layer.snow.toFixed(1)} ? ${snow ? '0.08' : '0.18'} : 0.51)));
+  float bump = road ? 0.3 : (soil ? ${snow ? '0.2' : '0.9'} : (detailLayer == ${layer.crop.toFixed(1)} ? 0.45 : (detailLayer == ${layer.snow.toFixed(1)} ? ${snow ? '0.08' : '0.18'} : 0.51)));
 
   const mat2 m = mat2(0.9553, -0.2955, 0.2955, 0.9553);
   // 雪堆與沙紋比草葉寬：鋪大一點，近看才不是一格一格的花紋
@@ -355,8 +355,8 @@ vec3 detailFine(vec3 c, vec2 w0, vec2 gx, vec2 gy, float amount, float tint) {
     float across = length(vec2(dot(gx, fieldRow.xy), dot(gy, fieldRow.xy))) / pitch;
     float keep = fieldRow.w * (1.0 - smoothstep(0.2, 0.5, across));
     float ph = fieldRow.z / pitch * 6.2831853 + a.z * 0.6;
-    rows = sin(ph) * keep * (soil ? ${snow ? '0.16' : '0.3'} : ${look.rows.toFixed(2)});
-    rowSlope = fieldRow.xy * cos(ph) * keep * (soil ? 0.3 : ${snow ? '0.03' : '0.2'});
+    rows = sin(ph) * keep * (soil ? ${snow ? '0.035' : '0.3'} : ${look.rows.toFixed(2)});
+    rowSlope = fieldRow.xy * cos(ph) * keep * (soil ? ${snow ? '0.05' : '0.3'} : ${snow ? '0.03' : '0.2'});
   }
   detailSlope = ((a.xy * 0.62 + detailBase) * bump + rowSlope) * uDetailBump * amount;
   detailRough = road ? (0.08 + 0.1 * a.z) * amount : 0.0;
