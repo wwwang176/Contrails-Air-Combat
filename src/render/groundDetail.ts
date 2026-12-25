@@ -9,7 +9,7 @@ import { FIELD_COLORS, type Season } from './season'
  * 田色（`fieldShaders.ts`）一塊田只有一個顏色，貼地飛時地面是一整片純色。這裡疊上一張可以
  * 重複鋪的細節貼圖，按世界座標鋪，不需要 UV。
  *
- * 【一張貼圖五層】草、土、作物、碎石、雪各一層，每一格四個通道：
+ * 【一張貼圖六層】草、土、作物、碎石、雪、葉叢（樹冠用，`floraDetail.ts`）各一層，每一格四個通道：
  *
  * ```
  *   R、G  往東、往南的坡度（−1..1 存成 0..1）
@@ -31,8 +31,8 @@ import { FIELD_COLORS, type Season } from './season'
  */
 
 const SIZE = 512
-export const DETAIL_LAYER = { grass: 0, soil: 1, crop: 2, gravel: 3, snow: 4 } as const
-const LAYERS = 5
+export const DETAIL_LAYER = { grass: 0, soil: 1, crop: 2, gravel: 3, snow: 4, leaf: 5 } as const
+const LAYERS = 6
 
 /** 細節的強度。除錯出口 `__groundDetail` 改它們，同頁對照 */
 export const GROUND_DETAIL = {
@@ -163,6 +163,20 @@ export function buildGroundDetail(): Uint8Array<ArrayBuffer> {
   addNoise(snow, 4, 1, 41); addNoise(snow, 9, 0.8, 42, 2); addNoise(snow, 27, 0.14, 43, 3)
   snowTone.set(snow); addNoise(snowTone, 7, 0.6, 44); addNoise(snowTone, 61, 0.25, 45)
   writeLayer(data, DETAIL_LAYER.snow, snow, snowTone)
+  // 葉叢：一叢叢枝葉，叢與叢之間的縫看得進樹裡，幾乎是黑的。縫只佔兩成，深淺因此偏一邊：
+  // 葉面比平均亮一點，縫比平均暗很多
+  const leaf = map(), leafTone = map()
+  const blade = map()
+  addNoise(blade, 71, 1, 59); addNoise(blade, 127, 1.1, 60); addNoise(blade, 211, 0.8, 61)
+  normalise(blade)
+  addNoise(leaf, 17, 0.8, 51); addNoise(leaf, 37, 1, 53)
+  normalise(leaf)
+  for (let i = 0; i < leaf.length; i++) {
+    const v = leaf[i]! + 0.75 * blade[i]!, k = Math.min(1, Math.max(0, (v + 1.7) / 1.7)), open = k * k * (3 - 2 * k)
+    leafTone[i] = open + 0.2 * blade[i]!
+    leaf[i] = open + 0.22 * v
+  }
+  writeLayer(data, DETAIL_LAYER.leaf, leaf, leafTone)
   return data
 }
 

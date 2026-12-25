@@ -883,7 +883,7 @@ describe('植被引擎', () => {
     v.dispose()
   })
 
-  it('dispose 之後幾何與四顆材質（實例池一顆、點池三顆）都被釋放，各只釋放一次', () => {
+  it('dispose 之後幾何與材質（一池一顆）都被釋放，各只釋放一次', () => {
     const v = createVegetation([EVERY_KIND], FLAT)
     let geos = 0
     const mats = new Map<MeshStandardMaterial, number>()
@@ -896,10 +896,10 @@ describe('植被引擎', () => {
         mat.addEventListener('dispose', () => mats.set(mat, mats.get(mat)! + 1))
       }
     }
-    expect(mats.size).toBe(4)
+    expect(mats.size).toBe(POOLS.length)
     v.dispose()
     expect(geos).toBe(POOLS.length)
-    expect([...mats.values()]).toEqual([1, 1, 1, 1])
+    expect([...mats.values()]).toEqual(POOLS.map(() => 1))
   })
 
   /**

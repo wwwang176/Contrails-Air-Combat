@@ -2,7 +2,8 @@ import {
   ClampToEdgeWrapping, Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, RGBAFormat,
   Vector2, Vector3, type BufferGeometry,
 } from 'three'
-import { createFloraGeometries, disposeFloraGeometries, pointColorOf, type PointPool } from './floraShapes'
+import { CROWN_SPAN, createFloraGeometries, disposeFloraGeometries, pointColorOf, type PointPool } from './floraShapes'
+import { crownShade, LEAF_THROUGH, LEAF_THROUGH_POWER } from './floraDetail'
 import { DAY_PALETTES, type DayPalette } from './timeOfDay'
 import { TINT_RANGE } from './vegetationPolicy'
 import type { Season } from './season'
@@ -22,10 +23,13 @@ import type { Season } from './season'
  * 面取實際的中級幾何、轉向平均，與 three 標準材質的輸出同一個單位：
  *
  * ```
- * R(V) = Σ w·[albedo·E(n) / π + 太陽·max(0, n·L)·GGX(n, V, L)] / Σ w
+ * R(V) = Σ w·[albedo·(E(n) + 透光(V)) / π + 太陽·max(0, n·L)·GGX(n, V, L)] / Σ w
  * E(n) = 太陽·max(0, n·L) + mix(地色, 天色, ½ + ½·n.y)·半球 + 環境光
+ * 透光 = 太陽·LEAF_THROUGH·max(0, −V·L)^LEAF_THROUGH_POWER
  * w    = 面積 · max(0, n·V) · 林子的遮擋
  * ```
+ *
+ * albedo 是樹冠色乘樹冠上下的明暗（`floraDetail.ts` 的 `crownShade`），與立體樹同一組常數。
  *
  * 材質色（`setPointLight` 設的時段倍率與染色）在表裡除掉，點的亮度只由燈決定。
  *
@@ -206,22 +210,37 @@ export function sunSpecular(nx: number, ny: number, nz: number, V: Vector3, L: V
  * 【分子分母各自加總再相除】遠處一個像素蓋好幾株轉向不同的樹，看到的是總輻射除以
  * 總投影面積，不是每個轉向的比值再平均。
  *
- * `blocking` 是林子的遮擋（`STAND_BLOCKING`），0 = 孤樹
+ * `blocking` 是林子的遮擋（`STAND_BLOCKING`），0 = 孤樹。`crownH` 是樹冠多高：給了就算樹冠上下的
+ * 明暗與逆光的透光，0 = 不算（不是樹的東西）
  */
 export function radianceOf(
-  faces: readonly ShadeFace[], V: Vector3, L: ShadeLights, blocking: number, out: number[],
+  faces: readonly ShadeFace[], V: Vector3, L: ShadeLights, blocking: number, out: number[], crownH = 0,
 ): void {
   const tanE = Math.max(MIN_TAN_ELEVATION, V.y / Math.max(1e-9, Math.hypot(V.x, V.z)))
   let r = 0
   let g = 0
   let b = 0
   let den = 0
+  const through = crownH > 0
+    ? LEAF_THROUGH * Math.max(0, -(V.x * L.sun.x + V.y * L.sun.y + V.z * L.sun.z)) ** LEAF_THROUGH_POWER : 0
   for (const f of faces) {
     let vis = 1
+    let shade = 1
     if (blocking > 0) {
       let s = 0
       for (const d of f.depth) s += Math.exp((-blocking * d) / tanE)
       vis = s / f.depth.length
+    }
+    if (crownH > 0) {
+      // 被前排擋住的下半部較暗，也較看不到：明暗照同一個遮擋加權
+      let s = 0
+      let ws = 0
+      for (const d of f.depth) {
+        const k = blocking > 0 ? Math.exp((-blocking * d) / tanE) : 1
+        s += k * crownShade(1 - d / crownH)
+        ws += k
+      }
+      shade = ws > 0 ? s / ws : crownShade(1)
     }
     for (let y = 0; y < YAWS; y++) {
       const t = (y / YAWS) * Math.PI * 2
@@ -234,12 +253,13 @@ export function radianceOf(
       if (pr <= 0) continue
       const w = f.area * pr * vis
       const nl = Math.max(0, nx * L.sun.x + f.ny * L.sun.y + nz * L.sun.z)
+      const lit = nl + through
       const hw = 0.5 + 0.5 * f.ny
       // 鏡面那一項沒有 1/π：先乘 π，最後與漫射一起除
       const sp = Math.PI * sunSpecular(nx, f.ny, nz, V, L.sun)
-      r += w * (f.r * (L.sunColor.r * nl + L.ground.r + (L.sky.r - L.ground.r) * hw + L.ambient.r) + sp * L.sunColor.r)
-      g += w * (f.g * (L.sunColor.g * nl + L.ground.g + (L.sky.g - L.ground.g) * hw + L.ambient.g) + sp * L.sunColor.g)
-      b += w * (f.b * (L.sunColor.b * nl + L.ground.b + (L.sky.b - L.ground.b) * hw + L.ambient.b) + sp * L.sunColor.b)
+      r += w * (f.r * shade * (L.sunColor.r * lit + L.ground.r + (L.sky.r - L.ground.r) * hw + L.ambient.r) + sp * L.sunColor.r)
+      g += w * (f.g * shade * (L.sunColor.g * lit + L.ground.g + (L.sky.g - L.ground.g) * hw + L.ambient.g) + sp * L.sunColor.g)
+      b += w * (f.b * shade * (L.sunColor.b * lit + L.ground.b + (L.sky.b - L.ground.b) * hw + L.ambient.b) + sp * L.sunColor.b)
       den += w
     }
   }
@@ -289,6 +309,7 @@ export function buildViewShadeTable(p: DayPalette, season: Season, blocking = ST
   const base = ROW_POOL.map((pool) => pointBaseOf(pool, season, p))
   // 灌木不算遮擋：見 `STAND_BLOCKING`
   const block = [blocking, blocking, 0]
+  const crowns = [CROWN_SPAN.broad.h, CROWN_SPAN.cone.h, CROWN_SPAN.bush.h]
   const out = new Float32Array(VIEW_SHADE_CLASSES * VIEW_SHADE_ROWS * VIEW_SHADE_COLS * 4)
   const V = new Vector3()
   const rad = [0, 0, 0]
@@ -296,7 +317,7 @@ export function buildViewShadeTable(p: DayPalette, season: Season, blocking = ST
     for (let i = 0; i < VIEW_SHADE_COLS; i++) {
       cellToCamera(i, j, sx, sz, V)
       for (let row = 0; row < classes.length; row++) {
-        radianceOf(classes[row]!, V, L, block[row]!, rad)
+        radianceOf(classes[row]!, V, L, block[row]!, rad, crowns[row]!)
         const o = ((row * VIEW_SHADE_ROWS + j) * VIEW_SHADE_COLS + i) * 4
         const b = base[row]!
         out[o] = rad[0]! / b.r
