@@ -35,7 +35,7 @@ import {
   GLOSS_FINISH, METAL_FINISH, REFLECTION, enableReflection, reflectionState, refreshReflection,
 } from './render/environment'
 import {
-  effectiveAntialias, effectsRequested, fieldInnerFor, readAntialias, readPostFx, readQuality, saveAntialias, savePostFx,
+  effectiveAntialias, effectsRequested, fieldInnerFor, fineRiverFor, readAntialias, readPostFx, readQuality, saveAntialias, savePostFx,
   saveQuality, type Antialias,
 } from './render/quality'
 import { readVolume, saveVolume } from './audio/volume'
@@ -259,7 +259,7 @@ let terrainSiteKey: string | null = null
  * 建地形時給的 GPU 資源。**每次建都重讀檔位** —— 內圈半徑跟著玩家目前選的
  * 畫質走，換檔位時另由 `onQuality` 直接調現有地形的
  */
-const terrainGfx = (): TerrainGfx => ({ renderer: ctx.renderer, fieldInner: fieldInnerFor(readQuality()) })
+const terrainGfx = (): TerrainGfx => ({ renderer: ctx.renderer, fieldInner: fieldInnerFor(readQuality()), fineRiver: fineRiverFor(readQuality()) })
 let terrain = createTerrain(terrainKind, terrainGfx())
 /**
  * AI 看到的地形。**平常就是 `terrain`**；有防空氣球的那一場多了幾座只有 AI
@@ -2281,6 +2281,7 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
     saveQuality(pixelRatio)
     // 【田色的內圈跟著檔位】前兩檔留一圈算式，其餘純貼圖；純海面沒有這一項
     terrain.fieldClip?.setInnerRadius(fieldInnerFor(pixelRatio))
+    terrain.setFineRiver?.(fineRiverFor(pixelRatio))
     // 【自己重畫】選單不記得目前的檔位，按鈕的選中狀態要由這裡再餵一次
     menu.renderQuality(pixelRatio)
   },
@@ -2747,6 +2748,7 @@ if (initialRecoveryFailure !== null) {
 ;(window as unknown as Record<string, unknown>)['__quality'] = (pixelRatio: number): number => {
   ctx.setQuality(pixelRatio)
   terrain.fieldClip?.setInnerRadius(fieldInnerFor(pixelRatio))
+  terrain.setFineRiver?.(fineRiverFor(pixelRatio))
   return ctx.renderer.getPixelRatio()
 }
 /**

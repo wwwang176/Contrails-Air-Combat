@@ -793,8 +793,8 @@ describe('地表網格', () => {
       expect(down, m.name).toBe(0)
       checked++
     })
-    // 河漫灘、村鎮地面、草地、鎮上的街、礦坑、A9 路面各一顆，河漫灘、村鎮地面與
+    // 河漫灘、村鎮地面、村裡的院子、草地、鎮上的街、礦坑、A9 路面各一顆，河漫灘、村鎮地面與
     // 礦坑另有遠圖外的粗網格
-    expect(checked).toBe(9)
+    expect(checked).toBe(10)
   })
 })

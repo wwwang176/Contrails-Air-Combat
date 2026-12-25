@@ -5,7 +5,7 @@ import {
   CHANNEL_HALF, CLEARANCE, EXTEND_REACH, RiverIndex, extendRivers, riverLines,
   type RiverFile, type WaterLine,
 } from '../../src/world/river'
-import { buildRiverMeshes, buildRiverWater, createRiverSet, disposeRiverMeshes } from '../../src/render/river'
+import { buildPlainRiverWater, buildRiverMeshes, buildRiverWater, createRiverSet, disposeRiverMeshes, setRiverFine } from '../../src/render/river'
 import { createLeuna, LEUNA_RIVER_ENDS } from '../../src/world/leuna'
 import { FARM_EXTENT, outsideZero } from '../../src/world/farmland'
 
@@ -185,7 +185,10 @@ describe('地圖外的延伸', () => {
 describe('水面', () => {
   /** 【草甸烘在地面裡】河的群組只有水面；另外疊一條草甸網格的話是一整條同色的硬邊帶子 */
   it('河的群組只有水面', () => {
-    const g = buildRiverMeshes(createRiverSet(ALL))
+    const set = createRiverSet(ALL)
+    const g = buildRiverMeshes(set)
+    expect(g.children.map((c) => c.name)).toEqual(['riverWater'])
+    setRiverFine(g, set, false)
     expect(g.children.map((c) => c.name)).toEqual(['riverWater'])
     disposeRiverMeshes(g)
   })
@@ -314,5 +317,91 @@ describe('查詢索引', () => {
     const e = EXT[0]!
     const p = e.points[Math.floor(e.points.length / 2)]!
     expect(index.waterAt(p[0], p[1])).toBeCloseTo(CLEARANCE, 6)
+  })
+})
+
+describe('河道的形狀', () => {
+  /** 資料的點相隔兩百多公尺，照原樣連起來每一點都是一個看得見的折角 */
+  it('水面網格相鄰兩段的轉角都很小', () => {
+    const geo = buildRiverWater(LINES).geometry
+    const pos = geo.getAttribute('position') as BufferAttribute
+    // 每一站六點，頭尾兩點是左右水邊
+    const mid = (i: number): [number, number] => [(pos.getX(i) + pos.getX(i + 5)) / 2, (pos.getZ(i) + pos.getZ(i + 5)) / 2]
+    const turns: number[] = []
+    for (let i = 0; i + 17 < pos.count; i += 6) {
+      const [a, b, c] = [mid(i), mid(i + 6), mid(i + 12)]
+      const u = [b[0] - a[0], b[1] - a[1]] as const, v = [c[0] - b[0], c[1] - b[1]] as const
+      // 換到下一條河的那一段跳過
+      if (Math.hypot(...u) > 60 || Math.hypot(...v) > 60) continue
+      turns.push(Math.abs(Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])) * 180 / Math.PI)
+    }
+    turns.sort((x, y) => x - y)
+    expect(turns.length).toBeGreaterThan(3000)
+    expect(turns[Math.floor(turns.length * 0.99)]).toBeLessThan(15)
+  })
+
+  /** 【斷掉的河】彎道的水面少一片，從空中看是兩截。沿資料的中心線每一點都要在某個三角形裡 */
+  it.each([['細緻版', buildRiverWater], ['平面版', buildPlainRiverWater]] as const)('%s：整條中心線都蓋著水，急彎也不斷', (_, build) => {
+    const geo = build(ALL).geometry
+    const pos = geo.getAttribute('position') as BufferAttribute
+    const idx = geo.getIndex()!
+    const CELL = 100
+    const grid = new Map<string, number[]>()
+    for (let t = 0; t < idx.count; t += 3) {
+      const v = [0, 1, 2].map((k) => idx.getX(t + k))
+      const xs = v.map((k) => pos.getX(k)), zs = v.map((k) => pos.getZ(k))
+      for (let i = Math.floor(Math.min(...xs) / CELL); i <= Math.floor(Math.max(...xs) / CELL); i++) {
+        for (let j = Math.floor(Math.min(...zs) / CELL); j <= Math.floor(Math.max(...zs) / CELL); j++) {
+          const k = `${i},${j}`
+          const list = grid.get(k)
+          if (list === undefined) grid.set(k, [t])
+          else list.push(t)
+        }
+      }
+    }
+    const side = (x: number, z: number, a: number, b: number): number =>
+      (pos.getX(b) - pos.getX(a)) * (z - pos.getZ(a)) - (pos.getZ(b) - pos.getZ(a)) * (x - pos.getX(a))
+    const wet = (x: number, z: number): boolean =>
+      (grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []).some((t) => {
+        const [a, b, c] = [idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)]
+        const u = side(x, z, a, b), v = side(x, z, b, c), w = side(x, z, c, a)
+        return (u <= 1e-3 && v <= 1e-3 && w <= 1e-3) || (u >= -1e-3 && v >= -1e-3 && w >= -1e-3)
+      })
+    const dry: string[] = []
+    // 頭尾相接的兩條河：接頭周圍一圈都是水，沒有楔形的縫
+    for (const l of LINES) {
+      for (const e of [l.points[0]!, l.points[l.points.length - 1]!]) {
+        if (!EXT.some((o) => Math.hypot(o.points[0]![0] - e[0], o.points[0]![1] - e[1]) < 1)) continue
+        for (let th = 0; th < 360; th += 0.25) {
+          const x = e[0] + Math.cos(th * Math.PI / 180) * 35, z = e[1] + Math.sin(th * Math.PI / 180) * 35
+          if (!wet(x, z)) dry.push(`${l.name} 的接頭 (${Math.round(x)},${Math.round(z)})`)
+        }
+      }
+    }
+    // 河端與最近的另一條河之間
+    for (const l of LINES) {
+      for (const e of [l.points[0]!, l.points[l.points.length - 1]!]) {
+        let best = 130
+        let to: readonly number[] | null = null
+        for (const o of LINES) {
+          if (o === l) continue
+          for (const q of o.points) {
+            const d = Math.hypot(q[0] - e[0], q[1] - e[1])
+            if (d < best) { best = d; to = q }
+          }
+        }
+        if (to !== null && !wet((e[0] + to[0]!) / 2, (e[1] + to[1]!) / 2)) dry.push(`${l.name} 的河端 (${Math.round(e[0])},${Math.round(e[1])})`)
+      }
+    }
+    for (const l of LINES) {
+      for (let i = 0; i + 1 < l.points.length; i++) {
+        const [a, b] = [l.points[i]!, l.points[i + 1]!]
+        for (const t of [0.25, 0.5, 0.75]) {
+          const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t
+          if (!wet(x, z)) dry.push(`${l.name} (${Math.round(x)},${Math.round(z)})`)
+        }
+      }
+    }
+    expect(dry).toEqual([])
   })
 })

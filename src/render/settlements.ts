@@ -174,6 +174,13 @@ export interface GreenPatch {
   readonly reach: number
 }
 
+/** 村裡一棟房子要鋪院子的地方：中心與房子的外接圓半徑，m（`settlementGround.ts` 的 `buildYards`） */
+export interface Yard {
+  readonly x: number
+  readonly z: number
+  readonly reach: number
+}
+
 const pick = (c: Ctx, r: readonly [number, number]): number => r[0] + c.rand() * (r[1] - r[0])
 
 /** 這一點離聚落中心的比例（0 = 中心、1 = 輪廓） */
@@ -876,16 +883,18 @@ export function settlementFlora(
 
 /**
  * 全部聚落的建築與樹（`flora`，散佈器）、鋪草色的街廓（`greens`，給
- * `buildSettlementGround`）與鎮上的街（`streets`，給 `buildStreets`）。**建築預先
+ * `buildSettlementGround`）、鎮上的街（`streets`，給 `buildStreets`）與村裡的院子（`yards`，給
+ * `buildYards`）。**建築預先
  * 算好、依 tile 分桶** —— 十幾萬筆每一格都全掃的話，補格時一幀要比對幾十萬次。
  */
 export function settlementLayout(
   places: readonly Place[], avoid: (x: number, z: number) => boolean,
   eastOfSaale: (x: number, z: number) => boolean,
-): { flora: FloraSource; greens: readonly GreenPatch[]; streets: readonly Street[] } {
+): { flora: FloraSource; greens: readonly GreenPatch[]; streets: readonly Street[]; yards: readonly Yard[] } {
   const buckets = new Map<number, Placement[]>()
   const greens: GreenPatch[] = []
   const streets: Street[] = []
+  const yards: Yard[] = []
   // 【共用一份佔位、教堂先放】相鄰的村可以只隔三四百公尺，外圍的果園伸得到
   // 隔壁的村心 —— 各自佔位的話，隔壁的果樹會長進教堂的空地
   const occ = new Occupancy()
@@ -896,6 +905,7 @@ export function settlementLayout(
     const p = places[i]!
     const roads = p.kind === 'town' ? roadAngles(p.x, p.z, hubs) : []
     for (const b of settlementPlacements(p, avoid, eastOfSaale(p.x, p.z), occ, churches[i]!, greens, streets, roads)) {
+      if (p.kind !== 'town' && b.kind >= FloraKind.House) yards.push({ x: b.x, z: b.z, reach: footprintReach(b.scale, b.wide) })
       const k = bucketKey(Math.floor(b.x / TILE_SIZE), Math.floor(b.z / TILE_SIZE))
       const list = buckets.get(k)
       if (list === undefined) buckets.set(k, [b])
@@ -916,5 +926,5 @@ export function settlementLayout(
       }
     }
   }
-  return { flora, greens, streets }
+  return { flora, greens, streets, yards }
 }

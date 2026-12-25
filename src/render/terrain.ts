@@ -9,7 +9,7 @@ import {
 import { installGroundHaze } from './fog'
 import { createStaticScenery } from './staticScenery'
 import { CULL } from './cullRuns'
-import { createFieldClipmap, type ClipLevelSpec } from './fieldClipmap'
+import { createFieldClipmap, type ClipLevelSpec, type OverlayGround } from './fieldClipmap'
 import { floraSplats } from './buildingBake'
 import { farmLaneVillages, farmSettlements } from './farmSettlements'
 import { buildBlasts, buildGardens, buildStreets } from './steppeGeometry'
@@ -46,7 +46,7 @@ import { RAVINES } from '../world/rzhevRavines'
 import { excluding } from './floraExclude'
 import { bakeKeepOut, corridorZone, excludingZones, type KeepOutZone } from './keepOutMask'
 import {
-  buildRiverMeshes, CLEAR_HALF, disposeRiverMeshes, riverBankFlora, type RiverSet,
+  buildRiverMeshes, CLEAR_HALF, disposeRiverMeshes, riverBankFlora, setRiverFine, updateRiver, type RiverSet,
 } from './river'
 import { buildLeunaRivers, leunaRiverPaths, preloadLeunaRivers } from './leunaRiver'
 import { buildLeunaDressing, leunaFeatureZones, preloadLeunaFeatures, type LandDressing } from './leunaFeatures'
@@ -477,7 +477,7 @@ function createInlandTerrain(
   const villageGeometry: BufferGeometry[] = []
   if (clipmap !== null && roofs !== null) {
     for (const m of dressing?.baked ?? []) {
-      clipmap.addOverlay(m.geometry, true)
+      clipmap.addOverlay(m.geometry, true, false, m.userData['ground'] as OverlayGround | undefined)
       clipmap.replaces(m)
     }
     // 草原的沖溝：不透明的溝帶蓋掉底下的田與路，再把凹路穿過溝的地方補回去（渡口）。先進
@@ -520,7 +520,7 @@ function createInlandTerrain(
   }
   // 【河掛在陸地底下】它是地表的一部分：`__gfx` 關陸地時一起關，群組的位置
   // 契約也不動。放在換材質那一圈之後 —— 那一圈把每一個孩子都當成田
-  const river = rivers === undefined ? null : buildRiverMeshes(rivers)
+  const river = rivers === undefined ? null : buildRiverMeshes(rivers, gfx?.fineRiver)
   if (river !== null) ground.object.add(river)
   if (dressing !== undefined) ground.object.add(dressing.object)
   // 【河道上是水面不是河底】與海面同一個約定：陸地與水面取較高者。只給河底
@@ -560,11 +560,15 @@ function createInlandTerrain(
     islands: farm.hills,
     land: { field: solid, ceiling: HILL_PEAK_MAX, landAbove: -Infinity },
     fieldClip: clipmap,
+    ...(river !== null && rivers !== undefined && {
+      setFineRiver: (fine: boolean): void => { setRiverFine(river, rivers, fine) },
+    }),
     oceanHeight: null,
     // 【遠景環與地面是固定的】植被跟著鏡頭補格，田色貼圖跟著鏡頭挪窗。
     // 【植被換級的淡化吃真實時間】遊戲時間在上帝視角與暫停時停住，淡化會停在一半 ——
     // 淡入的樹整片不見。淡化只是畫面，與模擬無關
-    update(_time, centerX, centerZ) {
+    update(time, centerX, centerZ) {
+      updateRiver(time)
       centre.x = centerX
       centre.z = centerZ
       vegetation.update(centerX, centerZ, performance.now() / 1000)

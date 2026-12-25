@@ -4,7 +4,7 @@ import {
   type BufferGeometry, type DataTexture, type WebGLProgramParametersWithUniforms, type WebGLRenderer,
 } from 'three'
 import { fieldGlslWithRows, siteWarpGlsl, fieldGlslWithSite } from './fieldShaders'
-import { groundDetailGlsl, groundDetailUniforms } from './groundDetail'
+import { DETAIL_LAYER, groundDetailGlsl, groundDetailUniforms } from './groundDetail'
 import {
   OPEN_CONIFER_SHARE, OPEN_TREE_SCALE, OPEN_WOOD_DENSITY, WOOD_GRID, type RegionCandidates,
 } from './fields'
@@ -257,6 +257,9 @@ export interface FieldClipmapOptions {
   readonly detail?: boolean
 }
 
+/** 疊圖是哪一種地：草與林地、裸土、鋪面 */
+export type OverlayGround = 'grass' | 'soil' | 'gravel'
+
 export interface FieldClipmapStats {
   recentres: number
   pieces: number
@@ -279,8 +282,11 @@ export interface FieldClipmap {
    *
    * 【貼圖版】`textured` 為真時改讀頂點的 `uv`，顏色與不透明度取自戰場痕跡的圖集
    * （`battleScars.ts` 的 `SCAR_ATLAS`），不讀 `color`。燒毀房屋底下的彈坑用它。
+   *
+   * 【`ground`】這片地是哪一種。給了就與田色一樣疊上大塊的深淺，近處也有細紋；沒給是平塗。
+   * 只在 `detail` 有作用。
    */
-  addOverlay(geometry: BufferGeometry, near: boolean, textured?: boolean): void
+  addOverlay(geometry: BufferGeometry, near: boolean, textured?: boolean, ground?: OverlayGround): void
   /**
    * 這顆網格已經整顆烘進兩張貼圖（`addOverlay(…, true)`）：平常不畫，旁路時畫
    */
@@ -476,6 +482,29 @@ void main() { gl_FragColor = vCol;${second ? ' treeBake = vec4(0.0, 0.0, 0.0, vC
     depthTest: false,
     depthWrite: false,
   })
+  // 【有紋理的版本】與田色走同一支 `detailCoarse`。半透明的地方（草甸淡進田裡）照細節拆成一塊一塊；
+  // 近圖第二張記的是種類，混出來的種類不存在，所以那一張是整格換掉或不動
+  const groundMats = new Map<OverlayGround, ShaderMaterial>()
+  const groundOverlay = (ground: OverlayGround): ShaderMaterial => {
+    const made = groundMats.get(ground)
+    if (made !== undefined) return made
+    const m = overlayMat.clone()
+    m.uniforms = { ...bakeMat.uniforms, uKind: { value: DETAIL_LAYER[ground] } }
+    m.vertexShader = `uniform vec2 uCell0; uniform vec2 uCells; uniform float uMetres;
+attribute vec4 color; varying vec4 vCol; varying vec2 vWorld;
+void main() { vCol = color; vWorld = position.xz; gl_Position = vec4((position.xz / uMetres - uCell0) / uCells * 2.0 - 1.0, 0.0, 1.0); }`
+    m.fragmentShader = `varying vec4 vCol; varying vec2 vWorld; uniform float uBakeFar; uniform float uKind; uniform float uMetres;${TREE_OUT(second)}
+${detailGlsl}
+void main() {
+  fieldKind = uKind;
+  float z = detailTap(vWorld, uMetres, uKind, 47.0, 0.4536, 0.8912).z + detailTap(vWorld, uMetres, uKind, 211.0, -0.6536, 0.7568).z;
+  float a = clamp(vCol.a + z * 2.4 * vCol.a * (1.0 - vCol.a) * uDetailOn, 0.0, 1.0);
+  gl_FragColor = vec4(uDetailOn > 0.5 ? detailCoarse(vCol.rgb, vWorld, uMetres) : vCol.rgb, a);
+  treeBake = uBakeFar < 0.5 ? vec4(0.5, 0.5, (uKind + 1.0) / 8.0, step(0.5, a)) : vec4(0.0, 0.0, 0.0, a);
+}`
+    groundMats.set(ground, m)
+    return m
+  }
   // 【貼圖版】同一組 uniform 與同一套混合，顏色改取圖集（`SCAR_ATLAS`）。圖集是直的
   // alpha，sRGB 貼圖取樣時 GPU 轉成線性，與頂點色同一個空間。取樣點的偏移由呼叫端的
   // uv 留（`steppeVillage.ts`）
@@ -876,8 +905,8 @@ reflectedLight.indirectSpecular *= 1.0 - canopyMatte;`)
   return {
     material,
     stats,
-    addOverlay(geometry, toNear, textured = false) {
-      const mesh = new Mesh(geometry, textured ? texturedOverlayMat : overlayMat)
+    addOverlay(geometry, toNear, textured = false, ground) {
+      const mesh = new Mesh(geometry, textured ? texturedOverlayMat : ground !== undefined && detail ? groundOverlay(ground) : overlayMat)
       // 包圍球是世界座標，烘圖的鏡頭是 ±1 的正交盒 —— 不關的話整顆被剔掉
       mesh.frustumCulled = false
       mesh.renderOrder = 1 + overlays.children.length
@@ -1003,6 +1032,7 @@ uniform vec2 uFarCentre; uniform float uFarSpan;`)
       backdrop?.rt.dispose()
       bakeMat.dispose()
       overlayMat.dispose()
+      for (const m of groundMats.values()) m.dispose()
       texturedOverlayMat.dispose()
       quadGeo.dispose()
       material.dispose()
