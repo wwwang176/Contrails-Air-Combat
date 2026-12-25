@@ -2,6 +2,8 @@ import { BufferAttribute, BufferGeometry, Color } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GROUND_UNITS } from '../specs/ground'
 import { groundGeometry } from './geometry/ground'
+import { footprint, FOOTPRINTS_KEY } from './contactShade'
+import { markStructures, STRUCTURE } from './structureDetail'
 import type { CrateField, ParkedVehicle } from '../world/depot'
 
 /**
@@ -76,7 +78,7 @@ const C = /* @__PURE__ */ new Color()
 
 /** 一堆補給裡的木箱，寫進 pos／col */
 function crates(
-  dump: CrateField, heightAt: (x: number, z: number) => number, pos: number[], col: number[],
+  dump: CrateField, heightAt: (x: number, z: number) => number, pos: number[], col: number[], marks: number[],
 ): void {
   const rand = lcg(dump.seed)
   const h = dump.heading
@@ -102,12 +104,14 @@ function crates(
         // 蓋帆布的大堆：兩格大、扁一點
         C.setHex(TARP_COLOR).multiplyScalar(0.92 + 0.16 * r5)
         pushBox(pos, col, C, x, y, z, CELL * 1.8, 1.5 + r5 * 0.6, CELL * 1.8, yaw)
+        footprint(marks, { x, y, z, yaw, halfX: CELL * 0.9, halfZ: CELL * 0.9, height: 1.8 }, heightAt)
         continue
       }
       const base = CRATE_COLORS[Math.floor(r5 * CRATE_COLORS.length)]!
       let w = 1.3 + 0.8 * r1
       let d = 1.1 + 0.7 * r2
       let top = y
+      footprint(marks, { x, y, z, yaw, halfX: w / 2, halfZ: d / 2, height: 1.5 }, heightAt)
       const layers = r4 < 0.35 ? 1 : r4 < 0.8 ? 2 : 3
       for (let k = 0; k < layers; k++) {
         const bh = 0.8 + 0.35 * rand()
@@ -136,11 +140,13 @@ export function buildDepot(
 ): BufferGeometry {
   const pos: number[] = []
   const col: number[] = []
-  for (const d of fields) crates(d, heightAt, pos, col)
+  const marks: number[] = []
+  for (const d of fields) crates(d, heightAt, pos, col, marks)
   const boxes = new BufferGeometry()
   boxes.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3))
   boxes.setAttribute('color', new BufferAttribute(new Float32Array(col), 3))
   boxes.computeVertexNormals()
+  markStructures(boxes, STRUCTURE.crate)
 
   const parts: BufferGeometry[] = [boxes]
   for (const v of vehicles) {
@@ -149,14 +155,26 @@ export function buildDepot(
     for (const name of Object.keys(g.attributes)) {
       if (name !== 'position' && name !== 'color' && name !== 'normal') g.deleteAttribute(name)
     }
+    g.computeBoundingBox()
+    const b = g.boundingBox!
+    markStructures(g, STRUCTURE.plain)
     g.rotateY(v.heading)
-    g.translate(v.x, heightAt(v.x, v.z), v.z)
+    const y = heightAt(v.x, v.z)
+    g.translate(v.x, y, v.z)
+    footprint(marks, {
+      x: v.x, y, z: v.z, yaw: v.heading, halfX: (b.max.x - b.min.x) / 2, halfZ: (b.max.z - b.min.z) / 2, height: b.max.y,
+    }, heightAt)
     parts.push(g)
   }
-  parts.push(...extra)
+  for (const g of extra) {
+    // 每一件自己的最低點就是地面
+    marks.push(...markStructures(g, STRUCTURE.hut))
+    parts.push(g)
+  }
   const merged = mergeGeometries(parts)
   if (merged === null) throw new Error('補給場佈景合併失敗 —— 屬性不一致')
   for (const p of parts) p.dispose()
+  merged.userData[FOOTPRINTS_KEY] = marks
   merged.computeBoundingSphere()
   return merged
 }

@@ -55,6 +55,8 @@ export interface SiteLayout {
    * 停機坪是鋼板 —— 那兩塊走 `patches`。
    */
   readonly padHex?: number
+  /** `patches` 是鋼板網（近看有一片片的板縫）。省略 = 混凝土或碎石 */
+  readonly steelPatches?: true
   /**
    * 附加的墊面矩形，與 `pad` 取**聯集**。機場的草地要貼著跑道與魚骨走，
    * 一個大矩形會多出一大片草 —— 主體是跑道那一條帶子，每一組魚骨各一塊。
@@ -64,7 +66,8 @@ export interface SiteLayout {
   /**
    * 墊面之外還要這麼寬的一圈不長樹，m。省略時樹貼著墊面長。
    *
-   * 【著色器不看它】只有散佈器用 —— 這一圈仍然是田色，只是沒有樹籬與樹林。
+   * 散佈器與草地機場的地色（`fieldShaders.ts` 的 `padWoodsGlsl`）都讀它；廠區的著色器不看，
+   * 那一圈仍然是田色，只是沒有樹籬與樹林。
    */
   readonly treeClear?: number
   /** 墊面之外不蓋村莊的那一圈，m。**省略 = 同 `treeClear`** */

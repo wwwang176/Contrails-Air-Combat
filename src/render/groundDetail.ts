@@ -33,6 +33,11 @@ import { FIELD_COLORS, type Season } from './season'
 const SIZE = 512
 export const DETAIL_LAYER = { grass: 0, soil: 1, crop: 2, gravel: 3, snow: 4, leaf: 5 } as const
 const LAYERS = 6
+/**
+ * 鋼板網的地。不是貼圖的一層：紋理借碎石那一層，另外畫一片片的板縫。值與 `leaf` 相同 ——
+ * 葉叢只用在樹冠，地面不會出現
+ */
+export const STEEL_KIND = 5
 
 /** 細節的強度。除錯出口 `__groundDetail` 改它們，同頁對照 */
 export const GROUND_DETAIL = {
@@ -255,6 +260,7 @@ const ROW = { crop: 1.4, soil: 2.33 } as const
 export function groundDetailGlsl(season: Season, ground?: { readonly open: number; readonly wood: number }): string {
   const c = FIELD_COLORS[season]
   const layer = DETAIL_LAYER
+  const steel = STEEL_KIND.toFixed(1)
   const look = LOOKS[season]
   const snow = look.cover === 'snow'
   const cover = (snow ? layer.snow : layer.grass).toFixed(1)
@@ -289,7 +295,7 @@ vec2 detailWarp(vec2 w, vec2 gx, vec2 gy) {
 }
 
 float detailToneOf(float layer) {
-  return layer == ${layer.gravel.toFixed(1)} ? 0.4 : (layer == ${layer.soil.toFixed(1)} ? ${snow ? '0.16' : '0.36'} : (layer == ${layer.crop.toFixed(1)} ? 0.42 : (layer == ${layer.snow.toFixed(1)} ? 0.2 : 0.62)));
+  return layer == ${layer.gravel.toFixed(1)} || layer == ${steel} ? 0.4 : (layer == ${layer.soil.toFixed(1)} ? ${snow ? '0.16' : '0.36'} : (layer == ${layer.crop.toFixed(1)} ? 0.42 : (layer == ${layer.snow.toFixed(1)} ? 0.2 : 0.62)));
 }
 
 // fieldKind 已由 fieldColorAt 寫好
@@ -300,8 +306,9 @@ vec3 detailCoarse(vec3 c, vec2 w, float px) {
   detailLayer = ${snow ? `bare ? fieldKind : ${cover}` : 'fieldKind'};
   detailTone = detailToneOf(detailLayer);
 
-  vec4 b = detailTap(w, px, detailLayer, 47.0, 0.4536, 0.8912);
-  vec4 d = detailTap(w, px, detailLayer, 211.0, -0.6536, 0.7568);
+  float tapLayer = detailLayer == ${steel} ? ${layer.gravel.toFixed(1)} : detailLayer;
+  vec4 b = detailTap(w, px, tapLayer, 47.0, 0.4536, 0.8912);
+  vec4 d = detailTap(w, px, tapLayer, 211.0, -0.6536, 0.7568);
   float z = b.z * 0.42 + d.z * 0.5;
   detailBase = b.xy * 0.4;
 
@@ -321,7 +328,7 @@ vec3 detailCoarse(vec3 c, vec2 w, float px) {
     float g2 = detailTap(w, px, ${layer.grass.toFixed(1)}, 109.0, -0.3420, 0.9397).z;
     float g3 = detailTap(w, px, ${layer.gravel.toFixed(1)}, 1013.0, 0.1219, 0.9925).z;
     float stain = smoothstep(0.08, 0.34, g1 * 0.7 + g2 * 0.45 + g3 * 0.35);
-    c *= (1.0 + 0.24 * g1 + 0.2 * g3) * mix(1.0, bare ? 0.58 : 0.7, stain);
+    c *= (1.0 + 0.24 * g1 + 0.2 * g3) * mix(1.0, fieldKind == ${steel} ? 0.76 : (bare ? 0.58 : 0.7), stain);
   }
   float dry = clamp(big * 1.5 + z * 0.6, -1.0, 1.0) * uDetailTone;
   vec3 tint = mix(vec3(1.0), dry > 0.0 ? ${look.dry} : ${look.wet}, abs(dry) * (bare ? 0.25 : 1.0));
@@ -352,13 +359,14 @@ float detailBeyond(vec2 w, vec2 gx, vec2 gy, float texel) {
 // 細的紋理、行、凹凸。amount 是凹凸淡出的份量、tint 是深淺淡出的份量。呼叫前 detailLayer、detailTone、detailBase、fieldRow 已寫好
 vec3 detailFine(vec3 c, vec2 w0, vec2 gx, vec2 gy, float amount, float tint) {
   bool soil = detailLayer == ${layer.soil.toFixed(1)};
-  bool road = detailLayer == ${layer.gravel.toFixed(1)};
+  bool steel = detailLayer == ${steel};
+  bool road = steel || detailLayer == ${layer.gravel.toFixed(1)};
   float bump = road ? 0.3 : (soil ? ${snow ? '0.2' : '0.9'} : (detailLayer == ${layer.crop.toFixed(1)} ? 0.45 : (detailLayer == ${layer.snow.toFixed(1)} ? ${snow ? '0.08' : '0.18'} : 0.51)));
 
   const mat2 m = mat2(0.9553, -0.2955, 0.2955, 0.9553);
   // 雪堆與沙紋比草葉寬：鋪大一點，近看才不是一格一格的花紋
   float tile = detailLayer == ${layer.snow.toFixed(1)} ? 31.0 : 11.0;
-  vec4 a = textureGrad(uDetail, vec3(m * w0 / tile, detailLayer), m * gx / tile, m * gy / tile) * 2.0 - 1.0;
+  vec4 a = textureGrad(uDetail, vec3(m * w0 / tile, steel ? ${layer.gravel.toFixed(1)} : detailLayer), m * gx / tile, m * gy / tile) * 2.0 - 1.0;
   a.xy = a.xy * m;
 
   // 【犁溝與作物行】fieldRow = (行的方向, 垂直於行的座標, 有多深)；行比像素細時淡掉
@@ -371,6 +379,17 @@ vec3 detailFine(vec3 c, vec2 w0, vec2 gx, vec2 gy, float amount, float tint) {
     float ph = fieldRow.z / pitch * 6.2831853 + a.z * 0.6;
     rows = sin(ph) * keep * (soil ? ${snow ? '0.035' : '0.3'} : ${look.rows.toFixed(2)});
     rowSlope = fieldRow.xy * cos(ph) * keep * (soil ? ${snow ? '0.05' : '0.3'} : ${snow ? '0.03' : '0.2'});
+  }
+  // 【鋼板網】每片 3 m × 0.38 m，長邊橫過跑道，一排錯開半片。縫比像素細時淡掉
+  if (steel) {
+    vec2 pp = vec2(length(vec2(gx.x, gy.x)), length(vec2(gx.y, gy.y)));
+    float row = floor(w0.y / 0.38);
+    float along = w0.x / 3.0 + 0.5 * mod(row, 2.0);
+    float seen = 1.0 - smoothstep(0.2, 0.6, pp.y / 0.38);
+    float gap = max(smoothstep(0.34, 0.46, abs(fract(w0.y / 0.38) - 0.5)) * seen,
+      smoothstep(0.47, 0.49, abs(fract(along) - 0.5)) * (1.0 - smoothstep(0.03, 0.12, pp.x / 3.0)));
+    float plate = fract(sin(dot(vec2(floor(along), row), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    c *= 1.0 + (plate * 0.3 * seen - 0.42 * gap) * tint;
   }
   detailSlope = ((a.xy * 0.62 + detailBase) * bump + rowSlope) * uDetailBump * amount;
   detailRough = road ? (0.08 + 0.1 * a.z) * amount : 0.0;

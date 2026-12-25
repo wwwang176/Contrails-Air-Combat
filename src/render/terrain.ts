@@ -9,6 +9,7 @@ import {
 import { installGroundHaze } from './fog'
 import { createStaticScenery } from './staticScenery'
 import { CULL } from './cullRuns'
+import { createContactShade } from './contactShade'
 import { createFieldClipmap, type ClipLevelSpec, type OverlayGround } from './fieldClipmap'
 import { floraSplats } from './buildingBake'
 import { farmLaneVillages, farmSettlements } from './farmSettlements'
@@ -473,7 +474,12 @@ function createInlandTerrain(
   // 模型），最後烘、蓋在鎮的地面上。最外層的窗最遠碰得到場地外半個窗寬
   const reach = farm.field.cell * (farm.field.size - 1) / 2
     + FIELD_CLIP_HORIZON.size * FIELD_CLIP_HORIZON.metersPerTexel / 2
-  const roofs = clipmap === null ? null : floraSplats(splatted, -reach, -reach, reach, reach, season)
+  /** 房子（雪地還有樹）腳下的暗影 */
+  const houseMarks: number[] = []
+  const roofs = clipmap === null ? null : floraSplats(splatted, -reach, -reach, reach, reach, season, {
+    out: houseMarks, reach: villageReach, heightAt: (x, z) => solid.sample(x, z), snow: season === 'winterSteppe',
+  })
+  const houseShade = houseMarks.length === 0 ? null : createContactShade(houseMarks)
   /** 菜園、支路與彈坑貼片的網格。烘圖的 overlay 不替呼叫端丟幾何，`dispose` 要自己丟 */
   const villageGeometry: BufferGeometry[] = []
   if (clipmap !== null && roofs !== null) {
@@ -547,6 +553,7 @@ function createInlandTerrain(
   // 【佈景切塊】一整顆的包圍球恆與視錐相交，背對也照畫 —— 見 `SCENERY_CHUNK`
   const sceneryView = scenery === undefined ? null : createStaticScenery(scenery())
   if (sceneryView !== null) group.add(sceneryView.object)
+  if (houseShade !== null) group.add(houseShade.mesh)
 
   return {
     object: group,
@@ -606,6 +613,7 @@ function createInlandTerrain(
       if (river !== null) disposeRiverMeshes(river)
       dressing?.dispose()
       sceneryView?.dispose()
+      houseShade?.dispose()
     },
   }
 }

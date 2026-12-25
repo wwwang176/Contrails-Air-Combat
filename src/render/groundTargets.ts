@@ -14,6 +14,9 @@ import { createGroundMuzzles } from './groundMuzzles'
 import { createGroundVehicleBatch, type GroundModelPart } from './groundVehicleBatch'
 import { GROUND_GUN_MOUNTS } from '../specs/groundGunMounts'
 import { createRoofGunParts, SHERMAN_ROOF_GUN } from './geometry/ground/roofGun'
+import { createContactShade, footprint, FOOTPRINT_STRIDE, type ContactShade } from './contactShade'
+import { installStructureDetail, markStructures } from './structureDetail'
+import { PLANT_BUILDERS } from './geometry/ground/plant'
 import { applyGroundDust, groundGrimeTexture } from './groundGrime'
 import {
   GUN_PITCH_MAX, GUN_PITCH_MIN, TANK_PITCH_MAX, TANK_PITCH_MIN, TANK_TRAVERSE_RATE, aimAngles, slewYaw,
@@ -29,6 +32,9 @@ const SPIN = /* @__PURE__ */ new Quaternion()
 const ANGLES = { yaw: 0, pitch: 0 }
 const TO = /* @__PURE__ */ new Vector3()
 const INV = /* @__PURE__ */ new Quaternion()
+
+/** 腳印是圓的構件 */
+const ROUND_PLANT: ReadonlySet<string> = new Set(['chimney', 'oilTank', 'gasHolder', 'coolingTower'])
 
 /** 耳軸到目標的水平距離下限，m。目標貼著車身時仰角不會翻到背後 */
 const TRUNNION_MIN_REACH = 0.5
@@ -122,6 +128,12 @@ export function createGroundModels(
     vehicle.map = grime
     applyGroundDust(vehicle)
   }
+  /** 廠房、儲槽、煙囪：與佈景的廠區同一種表面 */
+  const structure = live.clone()
+  installStructureDetail(structure, 'ground-target')
+  const marks: number[] = []
+  /** 每一台在暗影裡的序號，−1 = 沒有（人、飛機） */
+  const shadeOf: number[] = []
   const object = new Group()
   // 車輛一律合批；沒有 multi-draw 擴充時，由 Three 自動逐筆提交。
   const vehicleBatch = createGroundVehicleBatch(object)
@@ -190,7 +202,10 @@ export function createGroundModels(
     if (pair === undefined) {
       const { model, lodModel } = GROUND_MODELS[t.unit.id]
       let hi = groundGeometry(t.unit, variant)
-      if ('build' in model) owned.push(hi)
+      if ('build' in model) {
+        owned.push(hi)
+        if (t.unit.id in PLANT_BUILDERS) markStructures(hi)
+      }
       else if (livery !== undefined) {
         // 【只換 GLB 那幾台】程序化的沒有冬季資料，`liveryGeometry` 會回原物
         let painted = liveried.get(hi)
@@ -204,13 +219,25 @@ export function createGroundModels(
       if (lo !== null && lodModel !== undefined && 'build' in lodModel) owned.push(lo)
       pair = { hi, lo }
       byId.set(key, pair)
-      prepareMaterial(hi, batch === null ? live : vehicle)
+      prepareMaterial(hi, t.unit.id in PLANT_BUILDERS ? structure : batch === null ? live : vehicle)
       if (lo !== null) prepareMaterial(lo)
     }
     // 車輛皆為單一頂點色材質；停放飛機可能有多材質貼圖，保留原 Mesh。
     const m = batch === null ? new Mesh(pair.hi, liveMaterials.get(pair.hi)!) : part(pair.hi, vehicle)
     object.add(m)
     meshes.push(m)
+    if (t.unit.personnel === true || t.airframe !== null || pair.hi.userData[PARKED_OFFSET_KEY] !== undefined) shadeOf.push(-1)
+    else {
+      pair.hi.computeBoundingBox()
+      const b = pair.hi.boundingBox!
+      shadeOf.push(marks.length / FOOTPRINT_STRIDE)
+      // 拖曳砲的砲架是鏤空的，腳又往四面伸
+      const open = batch !== null && t.unit.vehicle !== true
+      footprint(marks, {
+        x: 0, y: 0, z: 0, yaw: 0, halfX: (b.max.x - b.min.x) / 2, halfZ: (b.max.z - b.min.z) / 2, height: b.max.y,
+        round: open || ROUND_PLANT.has(t.unit.id), strength: open ? 0.55 : 1,
+      })
+    }
     pairs.push(pair)
     far.push(false)
     // 拆開的槳葉掛成子網格，跟著機身的變換走。
@@ -267,6 +294,8 @@ export function createGroundModels(
     ? createGroundGunShots(gunSources, targets, onGunShot) : null
   const muzzles = muzzleSources.length > 0 ? createGroundMuzzles(muzzleSources, targets) : null
   if (muzzles !== null) object.add(muzzles.object)
+  const shade: ContactShade = createContactShade(marks, true)
+  object.add(shade.mesh)
   vehicleBatch.build()
   vehicleBatch.update()
 
@@ -386,7 +415,10 @@ export function createGroundModels(
         // 開到前線退場的車也不畫 —— 它是開走了，不是燒在路上。藏著還沒出發的
         // 縱隊也不畫：它還不在場上。死掉的人也不畫：不留焦黑的人形
         m.visible = !t.departed && !t.arrived && !t.dormant && (t.alive || t.unit.personnel !== true)
+        const s = shadeOf[k]!
+        if (s >= 0) shade.place(s, m.position, m.quaternion, m.visible)
       }
+      shade.commit()
       gunShots?.update(list, seconds)
       muzzles?.update(list, seconds)
       vehicleBatch.update()
@@ -416,6 +448,8 @@ export function createGroundModels(
     },
     dispose() {
       vehicleBatch.dispose()
+      shade.dispose()
+      structure.dispose()
       muzzles?.dispose()
       roofParts?.dispose()
       for (const g of owned) g.dispose()

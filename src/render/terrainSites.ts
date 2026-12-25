@@ -86,6 +86,7 @@ export const ASCH_SITE: SiteLayout = {
   roads: ASCH_ROADS,
   roadWidth: ASCH_ROAD_WIDTH,
   patches: ASCH_PAVED.map((r) => ({ ...r, hex: PSP_STEEL })),
+  steelPatches: true,
 }
 
 /**

@@ -1,4 +1,5 @@
-import { Group, Mesh, MeshStandardMaterial } from 'three'
+import { Group } from 'three'
+import { CULL } from './cullRuns'
 import { createOcean } from './ocean'
 import { createIslands } from './island'
 import { createVegetation } from './vegetation'
@@ -12,6 +13,7 @@ import { bakeShore, createArchipelago, PEAK_MAX } from '../world/archipelago'
 import {
   ISLAND_CAPACITY, ISLAND_MAX_PER_TILE, ISLAND_RADIUS, ISLAND_TILES_PER_FRAME, LEYTE_CAPACITY,
 } from './vegetationPolicy'
+import { createStaticScenery } from './staticScenery'
 import type { Terrain } from './terrainTypes'
 import { createViewShade } from './viewShade'
 
@@ -48,13 +50,9 @@ export function createLeyteTerrain(): Terrain {
   group.add(ocean.mesh)
   group.add(ground.object)
   group.add(flora.object)
-  // 【灘頭的佈景排第五個】前四個是索引契約（見上）。木箱堆與停著的車合併成
-  // 一顆網格，材質與洛伊納的佈景相同
-  const beach = new Mesh(
-    buildLeyteBeach((x, z) => field.sample(x, z)),
-    new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 }),
-  )
-  group.add(beach)
+  // 【灘頭的佈景排第五個】前四個是索引契約（見上）。木箱堆與停著的車，與洛伊納的佈景同一種畫法
+  const beach = createStaticScenery(buildLeyteBeach((x, z) => field.sample(x, z)))
+  group.add(beach.object)
 
   return {
     object: group,
@@ -89,6 +87,7 @@ export function createLeyteTerrain(): Terrain {
     cull(camera) {
       ocean.cull(camera)
       flora.cull(camera)
+      beach.cull(camera, CULL.enabled)
     },
     settle() { flora.settle() },
     viewShade: shade,
@@ -98,8 +97,7 @@ export function createLeyteTerrain(): Terrain {
       ground.dispose()
       flora.dispose()
       shade.dispose()
-      beach.geometry.dispose()
-      ;(beach.material as MeshStandardMaterial).dispose()
+      beach.dispose()
     },
   }
 }

@@ -3,9 +3,10 @@ import {
   createFloraBuffer, FLORA_STRIDE, FloraKind, SHAPE_ONE, type FloraSource,
 } from '../core/floraBuffer'
 import {
-  BRICK_WALL, buildingColors, BUILDING_DEPTH, BUILDING_WIDTH, CHURCH_WALL,
+  BRICK_WALL, buildingColors, BUILDING_DEPTH, BUILDING_WALL, BUILDING_WIDTH, CHURCH_WALL,
   OLD_ROOF, ROOF, SLATE, TAR_ROOF, WALL,
 } from './floraShapes'
+import { footprint } from './contactShade'
 import { BROAD_CROWN_R, BUSH_R, CONE_CROWN_R } from '../specs/flora'
 import { canopyColor, FIELD_COLORS, FLORA_COLORS, type Season } from './season'
 import { TINT_RANGE } from './vegetationPolicy'
@@ -98,6 +99,27 @@ function splatsFor(season: Season): ReadonlyMap<FloraKind, Splat> {
   ])
 }
 
+/** 房子腳下的暗影要寫到哪：`reach` 是離原點多遠以內的才要，m */
+export interface HouseShade {
+  readonly out: number[]
+  readonly reach: number
+  readonly heightAt: (x: number, z: number) => number
+  /**
+   * 雪地：地面很亮，同樣的濃度看起來淡很多，所以加深；樹腳下也要 —— 白樹冠與白地之間沒有別的東西
+   * 說得出樹站在哪
+   */
+  readonly snow: boolean
+}
+
+/** 雪地上濃度的倍率；樹腳下的倍率，與暗影佔樹冠外框的幾成 */
+const SNOW_SHADE = 1.3
+const TREE_SHADE = 0.5
+const TREE_SHADE_SIZE = 0.3
+
+/** 牆的外框（縮放 1），m。教堂是本堂 */
+const wallsOf = (kind: FloraKind): readonly [number, number] | null =>
+  kind === FloraKind.Church ? [CHURCH_ROOF_W - 1, CHURCH_ROOF_D - 1] : ROOFS.has(kind) ? [BUILDING_WIDTH, BUILDING_DEPTH] : null
+
 /** 第一次試的容量；不夠就加倍重跑 */
 const FIRST_CAPACITY = 65536
 /** 跑散佈器的塊的邊長，m */
@@ -108,9 +130,12 @@ const SPLAT_CHUNK = 2000
  * （烘圖只讀 xz），`color` 是線性值，與頂點色相同。
  *
  * **建地形時跑一次**，會配置。
+ *
+ * @param shade 給了就順便記下每一棟房子腳下的暗影（`contactShade.ts`）
  */
 export function floraSplats(
   sources: readonly FloraSource[], x0: number, z0: number, x1: number, z1: number, season: Season = 'summer',
+  shade?: HouseShade,
 ): BufferGeometry {
   const splats = splatsFor(season)
   let cap = FIRST_CAPACITY
@@ -143,6 +168,17 @@ export function floraSplats(
     const z = buf.data[o + 2]!
     const rot = buf.data[o + 3]!
     const scale = buf.data[o + 4]!
+    const walls = shade === undefined || Math.abs(x) > shade.reach || Math.abs(z) > shade.reach ? null : wallsOf(buf.kind[i]!)
+    if (shade !== undefined && walls !== null) {
+      footprint(shade.out, {
+        x, y: shade.heightAt(x, z), z, yaw: rot, height: BUILDING_WALL * scale,
+        halfX: (walls[0] * scale * (r.wide ? buf.shape[i * 2]! / SHAPE_ONE : 1)) / 2, halfZ: (walls[1] * scale) / 2,
+        strength: shade.snow ? SNOW_SHADE : 1,
+      }, shade.heightAt)
+    } else if (shade?.snow === true && !r.wide && Math.abs(x) < shade.reach && Math.abs(z) < shade.reach) {
+      const half = r.w * scale * TREE_SHADE_SIZE
+      footprint(shade.out, { x, y: shade.heightAt(x, z), z, yaw: 0, height: half * 2, halfX: half, halfZ: half, round: true, strength: TREE_SHADE }, shade.heightAt)
+    }
     const k = r.tint[0] + (r.tint[1] - r.tint[0]) * buf.data[o + 5]!
     const hw = (r.w * scale * (r.wide ? buf.shape[i * 2]! / SHAPE_ONE : 1)) / 2
     const hd = (r.d * scale) / 2

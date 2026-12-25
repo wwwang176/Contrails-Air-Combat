@@ -2,9 +2,14 @@ import {
   BatchedMesh, Frustum, Group, Matrix4, MeshStandardMaterial,
   type BufferGeometry, type Camera, type Sphere,
 } from 'three'
+import { createContactShade, FOOTPRINTS_KEY, type Footprints } from './contactShade'
+import { installStructureDetail } from './structureDetail'
 import { SCENERY_CHUNK, SCENERY_MIN_TRIS, splitByGrid } from './sceneryChunks'
 
-/** 固定佈景的分塊繪製；接管 whole 的生命週期，所有區塊維持單位矩陣。 */
+/**
+ * 固定佈景的分塊繪製；接管 whole 的生命週期，所有區塊維持單位矩陣。
+ * `whole` 要先經過 `markStructures`；`userData` 有 `FOOTPRINTS_KEY` 的多畫一層腳下的暗影。
+ */
 export function createStaticScenery(whole: BufferGeometry): {
   object: Group
   /** 在場景與相機的世界矩陣更新後呼叫（由 scene.onBeforeRender 接線）。 */
@@ -12,6 +17,7 @@ export function createStaticScenery(whole: BufferGeometry): {
   dispose(): void
 } {
   const chunks = splitByGrid(whole, SCENERY_CHUNK, SCENERY_MIN_TRIS)
+  const shade = createContactShade((whole.userData[FOOTPRINTS_KEY] as Footprints | undefined) ?? [])
   whole.dispose()
   const object = new Group()
   const material = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 })
@@ -20,10 +26,9 @@ export function createStaticScenery(whole: BufferGeometry): {
   // 頂點已經在佈景座標中，沒有逐實例的變換或顏色。只借用 BatchedMesh 的
   // 區塊管理，避免每個頂點額外讀取矩陣貼圖。不能用來放動態物件。
   // 沒有 multi-draw 擴充時，Three 會逐筆提交相同的可見區塊。
-  material.onBeforeCompile = (shader) => {
+  installStructureDetail(material, 'static-scenery', (shader) => {
     shader.vertexShader = '#undef USE_BATCHING\n' + shader.vertexShader
-  }
-  material.customProgramCacheKey = () => 'static-scenery'
+  })
   const vertices = chunks.reduce((n, g) => n + g.getAttribute('position').count, 0)
   const batch = new BatchedMesh(chunks.length, vertices, 0, material)
   batch.sortObjects = false
@@ -37,6 +42,7 @@ export function createStaticScenery(whole: BufferGeometry): {
   chunks.length = 0
   batch.computeBoundingSphere()
   object.add(batch)
+  object.add(shade.mesh)
   return {
     object,
     cull(camera, enabled) {
@@ -54,6 +60,7 @@ export function createStaticScenery(whole: BufferGeometry): {
     },
     dispose() {
       batch.dispose()
+      shade.dispose()
       material.dispose()
     },
   }

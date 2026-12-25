@@ -1,3 +1,4 @@
+import { STEEL_KIND } from './groundDetail'
 import { Color } from 'three'
 import { canopyColor, FIELD_COLORS, FLORA_COLORS, PALETTE_STEPS, type Season } from './season'
 import { BROAD_CROWN_R, CONE_CROWN_R } from '../specs/flora'
@@ -758,6 +759,15 @@ ${rects.map((b) => `  q = max(abs(p - vec2(${((b.x0 + b.x1) / 2).toFixed(1)}, ${
 }
 
 /**
+ * `float padWoods(vec2 w)`：空地的林子在這裡剩幾成。機場墊面往外 `treeClear` 之內不長樹，林地的
+ * 深色地面也要跟著收掉 —— 留著的話草地上有一塊沒有樹的暗影，還會沿著墊面切齊。
+ */
+function padWoodsGlsl(site: SiteLayout, clear: number): string {
+  return `${padAwayGlsl(site)}float padWoods(vec2 w) { return smoothstep(${(clear - 30).toFixed(1)}, ${(clear + 40).toFixed(1)}, padAway(w)); }
+`
+}
+
+/**
  * 有細節的地面上，凹路與空地的顏色。`road` 是路面，`verge` 是路緣踩過的草；
  * `straw`、`damp` 是空地上乾枯與低濕的草，`path` 是踩出來的小徑
  */
@@ -866,6 +876,50 @@ function blendedToneGlsl(): string {
 `
 }
 
+/** `float padAway(vec2 w)`：到墊面（主墊面與附加的）矩形的距離，m；裡面是 0 */
+function padAwayGlsl(site: SiteLayout): string {
+  if (site.pad === undefined) throw new Error('padAway：沒有墊面')
+  const c = Math.cos(site.heading ?? 0).toFixed(8), s = Math.sin(site.heading ?? 0).toFixed(8)
+  return `float padAway(vec2 w) {
+  vec2 r = w - vec2(${(site.pivot?.x ?? 0).toFixed(1)}, ${(site.pivot?.z ?? 0).toFixed(1)});
+  vec2 p = vec2(r.x * ${c} + r.y * ${s}, r.y * ${c} - r.x * ${s});
+  vec2 q;
+  float d = 1.0e9;
+${[site.pad, ...(site.padLobes ?? [])].map((b) => `  q = max(abs(p - vec2(${((b.x0 + b.x1) / 2).toFixed(1)}, ${((b.z0 + b.z1) / 2).toFixed(1)})) - vec2(${((b.x1 - b.x0) / 2).toFixed(1)}, ${((b.z1 - b.z0) / 2).toFixed(1)}), 0.0); d = min(d, dot(q, q));`).join('\n')}
+  return sqrt(d);
+}
+`
+}
+
+/**
+ * 混凝土墊面的邊：外面一圈車與人踩禿的泥地，寬窄照細節變化、慢慢淡進田裡；裡面靠邊的水泥
+ * 蓋著泥。接在 `padKeep` 混完之後，`padD` 負的在墊面內
+ */
+function padRimGlsl(season: Season): string {
+  const c = GROUND_LOOKS[season]
+  return `  {
+    float n = detailTap(world, px * 1.41, 0.0, 131.0, 0.6157, 0.7880).z * 0.6 + detailTap(world, px * 1.41, 0.0, 47.0, 0.9397, -0.3420).z * 0.4;
+    float outer = (1.0 - smoothstep(8.0, 62.0, padD + n * 90.0)) * padKeep;
+    float inner = smoothstep(-95.0, 0.0, padD + n * 130.0) * (1.0 - padKeep);
+    vec3 mud = mix(${rgb(c.verge)}, ${rgb(c.straw)}, clamp(0.3 + n * 1.6, 0.0, 1.0));
+    col = mix(col, mud, max(outer * 0.88, inner * 0.72));
+    if (outer > 0.5 || inner > 0.6) { fieldKind = 1.0; fieldRow.w = 0.0; }
+  }
+`
+}
+
+/**
+ * `vec3 mownGround(vec2 w, float d)`：機場墊面的草，`d` 負的在墊面內。邊上與外面的空地同一個顏色，
+ * 往裡走乾草與濕草的斑塊變淡 —— 割短的草比較均勻，跑道才看得清楚。`base` 是空地的底色
+ */
+function mownGlsl(base: string): string {
+  return `vec3 mownGround(vec2 w, float d) {
+  vec3 c = ${base};
+  return mix(meadow(c, w), c, 0.75 * smoothstep(0.0, 190.0, -d));
+}
+`
+}
+
 /** 一維的值雜訊，0..1：`t` 每 1 一個隨機值，中間平滑連過去 */
 const SITE_EDGE_GLSL = `float siteEdge(float t, int salt) {
   float i = floor(t - 0.5);
@@ -880,7 +934,7 @@ const SITE_EDGE_GLSL = `float siteEdge(float t, int salt) {
 /**
  * 同一支算式，另外寫出幾項給地面的細節（`groundDetail.ts`）。`glsl` 要是 `share` 的那一份。
  *
- * - `fieldKind`：這一點是哪一種地，值就是 `DETAIL_LAYER` 的層號（草 0、土 1、作物 2、碎石 3）。
+ * - `fieldKind`：這一點是哪一種地，值就是 `DETAIL_LAYER` 的層號（草 0、土 1、作物 2、碎石 3），鋼板網是 `STEEL_KIND`。
  *   路、鐵路、鋪面都算碎石；墊面看 `padGrass`。**不能看顏色認**：晚秋的犁田色與最深的作物色幾乎相同
  * - `fieldRow` = (垂直於行的方向 x、z, 垂直於行的座標 m, 深淺)。樹林、路、樹籬、空地沒有行，
  *   第四個分量是 0
@@ -892,10 +946,15 @@ const SITE_EDGE_GLSL = `float siteEdge(float t, int salt) {
  * - 空地（`meadowGlsl`）：乾枯的草、低濕的草、牲口踩出來的小徑
  * - 作物的色階（`blendedToneGlsl`）：由附近幾個區塊漸變過去，區塊交界不是一條線
  *
+ * - 墊面：草地的（野戰機場）就是周圍那片空地的草，林地離它 `treeClear` 就收掉（`padWoodsGlsl`）；
+ *   混凝土的往外、往內各有一圈踩禿的泥地，碴石與裸土的街廓邊緣也破碎
+ *
  * @param padGrass 廠區的墊面是草地（野戰機場）；不是的話是混凝土
+ * @param site 墊面在哪，`padWoodsGlsl` 用。省略 = 林地不收
  */
-export function fieldGlslWithRows(glsl: string, season: Season, padGrass = false): string {
+export function fieldGlslWithRows(glsl: string, season: Season, padGrass = false, site?: SiteLayout): string {
   let out = glsl
+  const grassSite = padGrass && site?.pad !== undefined && (site.treeClear ?? 0) > 0 ? site : undefined
   const after = (line: string, add: string, required = true): void => {
     const n = out.split(line).length - 1
     if (n > 1 || (required && n === 0)) throw new Error(`fieldGlslWithRows：「${line.trim()}」有 ${n} 處`)
@@ -915,11 +974,23 @@ export function fieldGlslWithRows(glsl: string, season: Season, padGrass = false
   const tone = `    int t = clamp(tone + int((fh >> 8u) % 3u) - 1, 0, ${PALETTE_STEPS - 1});\n`
   if (out.split(tone).length !== 2) throw new Error('fieldGlslWithRows：找不到作物的色階')
   out = out.replace(tone, blendedToneGlsl())
-  const open = /( {2}vec3 c = mix\(OPEN_COLOR, OPEN_ALT_COLOR, [^;]*\);\n)/
-  if (open.test(out)) {
+  const open = /( {2}vec3 c = (mix\(OPEN_COLOR, OPEN_ALT_COLOR, [^;]*\));\n)/
+  const openGround = open.exec(out)?.[2]
+  if (openGround !== undefined) {
     out = out.replace(open, '$1  c = meadow(c, w);\n')
     const at = out.indexOf('vec3 openColorAt(')
-    out = out.slice(0, at) + meadowGlsl(season) + out.slice(at)
+    out = out.slice(0, at) + meadowGlsl(season) + (grassSite === undefined ? '' : padWoodsGlsl(grassSite, grassSite.treeClear ?? 0))
+      + mownGlsl(openGround) + out.slice(at)
+    if (grassSite !== undefined) {
+      for (const [from, to] of [
+        ['openWoodCover(w));', 'openWoodCover(w) * padWoods(w));'],
+        ['fieldTree = fieldFar * openWoodCover(world) *', 'fieldTree = fieldFar * openWoodCover(world) * padWoods(world) *'],
+        ['if (fieldTrees > 0.5) col = openTreesOver', 'if (fieldTrees > 0.5 && padWoods(world) > 0.99) col = openTreesOver'],
+      ] as const) {
+        if (out.split(from).length !== 2) throw new Error(`fieldGlslWithRows：找不到「${from}」`)
+        out = out.replace(from, to)
+      }
+    }
     after('  float px = 0.5 * length(vec2(fwidth(world.x), fwidth(world.y)));\n', '  meadowPx = px;\n')
   }
   const body = out.indexOf('vec3 fieldColorAt(')
@@ -927,12 +998,21 @@ export function fieldGlslWithRows(glsl: string, season: Season, padGrass = false
   // 有廠區、機場的地圖才有這三段
   after('  fieldTree *= 1.0 - railCover;\n', paved('railCover > 0.5'), false)
   after('      siteCol = PATCHES_HUE[i] * siteGrime * padDark;\n', '      fieldPaved = true;\n', false)
-  after('  fieldTree *= padKeep;\n', `  if (padKeep < 0.5) { fieldKind = ${padGrass ? 'fieldPaved ? 3.0 : 0.0' : '3.0'}; fieldRow.w = 0.0; fieldGrime = 1.0; }\n`, false)
+  after('  fieldTree *= padKeep;\n', `  if (padKeep < 0.5) { fieldKind = ${padGrass ? `fieldPaved ? ${(site?.steelPatches === true ? STEEL_KIND : 3).toFixed(1)} : 0.0` : '3.0'}; fieldRow.w = 0.0; fieldGrime = ${padGrass ? 'fieldPaved ? 1.0 : 0.0' : '1.0'}; }\n${padGrass ? '' : padRimGlsl(season)}`, false)
   after('      col = OUTPOSTS_HUE[i] * siteGrime; fieldTree = vec2(0.0);\n', '      fieldKind = 3.0; fieldRow.w = 0.0; fieldGrime = 1.0;\n', false)
   if (out.includes('siteGrime')) {
     const n = out.length
     out = out.replace(/float siteGrime = [^;]*;/, 'float siteGrime = 1.0;')
     if (out.length === n) throw new Error('fieldGlslWithRows：找不到 siteGrime')
+    if (padGrass) {
+      const slab = /vec3 siteCol = [^;]*;/
+      if (!slab.test(out)) throw new Error('fieldGlslWithRows：找不到墊面的顏色')
+      if (openGround !== undefined) out = out.replace(slab, 'vec3 siteCol = mownGround(world, padD);')
+    } else {
+      out = out.replace(/local\.([xy]) (>=|<) PATCHES\[i\]/g, 'patchAt.$1 $2 PATCHES[i]')
+        .replace('  const vec4 PATCHES[', '  vec2 patchAt = local + 26.0 * vec2(detailTap(world, px * 1.41, 0.0, 61.0, 0.8253, 0.5646).z,'
+          + ' detailTap(world, px * 1.41, 0.0, 83.0, -0.3420, 0.9397).z);\n  const vec4 PATCHES[')
+    }
     // 【墊面的外緣】一格一個咬進去的深度，相鄰兩格之間平滑連過去：邊是蜿蜒的，不是一階一階的。
     // 深度的範圍不變，墊面不會縮進建築底下
     const step = /float\(fieldHash2\(int\(floor\(([^()]+)\)\), (-?\d+)\) & 0xffu\) \/ 255\.0/g

@@ -366,7 +366,7 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
     )
   }
   lightScars(DAY_PALETTES.noon)
-  const detailGlsl = detail ? fieldGlslWithRows(glsl, opts.season, opts.site?.padHex !== undefined) + groundDetailGlsl(opts.season) : ''
+  const detailGlsl = detail ? fieldGlslWithRows(glsl, opts.season, opts.site?.padHex !== undefined, opts.site) + groundDetailGlsl(opts.season) : ''
   /**
    * 候選表的兩個 uniform，加上戰場痕跡的圖集（有的話）；烘圖材質與地面材質各掛一份
    * 同樣的。圖集是共用的物件（`SCAR_ATLAS`）—— 進場前已經載好

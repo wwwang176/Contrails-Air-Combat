@@ -1,6 +1,8 @@
 import type { BufferGeometry } from 'three'
 import { FIELD_CENTER } from '../../../world/poltava'
 import { parseGroundGlb } from './glb'
+import { FOOTPRINTS_KEY } from '../../contactShade'
+import { markStructures } from '../../structureDetail'
 import { assetUrl } from '../../../core/asset'
 
 /**
@@ -39,6 +41,7 @@ export async function preloadAirfieldScenery(
   if (cache !== null) return
   const g = await parseGroundGlb(await fetcher(AIRFIELD_GLB_URL))
   g.translate(FIELD_CENTER.x, 0, FIELD_CENTER.z)
+  g.userData[FOOTPRINTS_KEY] = markStructures(g)
   g.computeBoundingSphere()
   cache = g
 }

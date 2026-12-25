@@ -38,8 +38,12 @@ export function crownShade(h: number): number {
   return CROWN_DARK + (CROWN_LIGHT - CROWN_DARK) * Math.min(1, Math.max(0, h))
 }
 
-/** 葉叢貼圖一張鋪幾公尺 */
+/** 葉叢貼圖一張鋪幾公尺；積雪的樹冠是一團一團的，鋪得比較大 */
 const LEAF_TILE = 15
+const SNOW_LEAF_TILE = 34
+/** 葉叢深淺與凹凸的倍率。樹冠蓋著雪時縫裡也是雪，深淺淡很多 */
+const LEAF_TONE = { leaf: 1.3, snow: 0.34 } as const
+const LEAF_BUMP = { leaf: 0.9, snow: 0.5 } as const
 
 /** 網格池的材質分三種著色器 */
 type Look = 'leaf' | 'leafFar' | 'building'
@@ -117,17 +121,17 @@ float fh = clamp((vFloraPos.y / vFloraScale.y - uFlora.x) / uFlora.y, 0.0, 1.0);
 diffuseColor.rgb *= mix(1.0, mix(${CROWN_DARK.toFixed(3)}, ${CROWN_LIGHT.toFixed(3)}, fh), uDetailOn);
 `
 
-const LEAF = `
+const LEAF = (snow: boolean): string => `
 {
   vec3 fn = abs(floraFace());
   bool ft = fn.y > fn.x && fn.y > fn.z;
   bool fx = !ft && fn.x > fn.z;
   vec2 fuv = ft ? vFloraPos.xz : fx ? vFloraPos.zy : vFloraPos.xy;
-  vec4 fd = texture(uDetail, vec3(fuv / ${LEAF_TILE.toFixed(1)} + vFloraInst.zw, ${DETAIL_LAYER.leaf.toFixed(1)}));
+  vec4 fd = texture(uDetail, vec3(fuv / ${(snow ? SNOW_LEAF_TILE : LEAF_TILE).toFixed(1)} + vFloraInst.zw, ${DETAIL_LAYER.leaf.toFixed(1)}));
   vec2 fs = (fd.rg * 2.0 - 1.0) * uDetailOn;
   floraBump = ft ? vec3(fs.x, 0.0, fs.y) : fx ? vec3(0.0, fs.y, fs.x) : vec3(fs.x, fs.y, 0.0);
-  floraBump *= 0.9;
-  diffuseColor.rgb *= max(0.05, 1.0 + (fd.b * 2.0 - 1.0) * 1.3 * uDetailOn);
+  floraBump *= ${(snow ? LEAF_BUMP.snow : LEAF_BUMP.leaf).toFixed(2)};
+  diffuseColor.rgb *= max(0.05, 1.0 + (fd.b * 2.0 - 1.0) * ${(snow ? LEAF_TONE.snow : LEAF_TONE.leaf).toFixed(2)} * uDetailOn);
 }
 `
 
@@ -243,7 +247,7 @@ function patch(frag: string, look: Look, snow: boolean): string {
   const building = look === 'building'
   const detail = look !== 'leafFar'
   let s = at(frag, '#include <common>', PARS + (detail ? DETAIL_PARS : '') + (building ? BUILDING_PARS : ''))
-  s = at(s, '#include <color_fragment>', building ? BUILDING(snow) : CROWN + (detail ? LEAF : ''))
+  s = at(s, '#include <color_fragment>', building ? BUILDING(snow) : CROWN + (detail ? LEAF(snow) : ''))
   if (detail) s = at(s, '#include <normal_fragment_maps>', BUMP)
   if (!building) s = at(s, '#include <lights_fragment_end>', LEAF_LIGHT)
   return s
