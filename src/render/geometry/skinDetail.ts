@@ -43,6 +43,11 @@ export interface SkinDetail {
    * 煙燻往後拖多長 `length`、每往後 1 m 高度變多少 `drift`
    */
   readonly exhaust?: { readonly front: number; readonly back: number; readonly y: number; readonly length: number; readonly drift: number }
+  /**
+   * 機首上方左右各一條的機槍槽（機體座標，m）：離中線 `x`、從 `front` 到 `back`，槍口在後端；
+   * 只畫在高於 `above` 的面。`back` 要在武器表的槍口後面一點
+   */
+  readonly troughs?: { readonly x: number; readonly front: number; readonly back: number; readonly above: number }
   /** 翼根上面踩得到的範圍（機體座標，m）：離中線 `inner`…`outer`，z 從 `front` 到 `back` */
   readonly walk?: { readonly inner: number; readonly outer: number; readonly front: number; readonly back: number }
 }
@@ -79,6 +84,8 @@ uniform float uSkinSoot;
 uniform vec4 uExhaust;
 uniform float uExhaustDrift;
 uniform vec4 uWalk;
+uniform vec4 uTrough;
+uniform float uTroughAbove;
 vec3 skinSlope = vec3(0.0);
 float skinAo = 1.0;
 float skinLine(float d, float halfW, float px) { return clamp((halfW - abs(d)) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * halfW / px); }
@@ -121,7 +128,8 @@ if (uSkinOn > 0.5) {
   float metal = metalnessFactor > 0.0 ? clamp(metalnessFactor / max(metalness, 0.01), 0.0, 1.0) : 0.0;
 
   // 褪色是大片柔和的深淺（讀模糊的那幾層）；流痕只從接縫後面開始，往後拖一小段就淡掉，長短不一
-  vec2 flow = vec2(plan ? vSkin.x : vSkin.y, vSkin.z);
+  // 【座標不分視圖】x 與 y 相加：上視與側視的交界在圓的機身上，分開取的話深淺會在那裡斷開
+  vec2 flow = vec2(vSkin.x + vSkin.y, vSkin.z);
   float fade = clamp((texture(uDetail, vec3(flow / vec2(5.3, 8.9) + 0.13, ${G}), 5.0).b * 2.0 - 1.0) * 2.4, -1.0, 1.0);
   vec4 blot = texture(uDetail, vec3(flow.yx / 7.1 + 0.37, ${G})) * 2.0 - 1.0;
   float drip = texture(uDetail, vec3(flow.x / 3.1, floor((flow.y - trail) * 4.0) * 0.137, ${G}), 1.0).b * 2.0 - 1.0;
@@ -174,16 +182,30 @@ if (uSkinOn > 0.5) {
     float worn = tread * (0.36 + 0.8 * patches + 0.95 * grain);
     col *= 1.0 - tread * (0.16 + 0.14 * grain + 0.12 * patches) * mix(0.7, 1.6, metal);
     bare = smoothstep(0.4, 0.52, worn) * (1.0 - metal);
-    col = mix(col, vec3(0.25, 0.255, 0.26) * (1.0 + 0.3 * grain), bare * 0.85);
-    metalnessFactor = mix(metalnessFactor, 0.6, bare);
+    col = mix(col, vec3(0.17, 0.172, 0.172) * (1.0 + 0.3 * grain), bare * 0.8);
+    metalnessFactor = mix(metalnessFactor, 0.25, bare);
     roughnessFactor += 0.22 * tread * metal;
+  }
+
+  // 機首的槍槽：往前收窄，後端是黑的槍口，周圍有火藥的燻黑
+  if (uTrough.w > 0.5 && vSkin.y > uTroughAbove && uSkinSoot > 0.0) {
+    float dx = abs(abs(vSkin.x) - uTrough.x);
+    float run = (vSkin.z - uTrough.y) / (uTrough.z - uTrough.y);
+    float ends = clamp((vSkin.z - uTrough.y) / pb.z + 0.5, 0.0, 1.0) * clamp((uTrough.z - vSkin.z) / pb.z + 0.5, 0.0, 1.0);
+    float slot = skinLine(dx, mix(0.012, 0.034, clamp(run, 0.0, 1.0)), pb.x) * ends * uSkinSoot;
+    float powder = exp(-dx * dx / 0.0045) * smoothstep(0.1, 0.9, run) * (1.0 - smoothstep(1.0, 1.2, run)) * 0.6 * uSkinSoot;
+    float dark = max(slot, powder);
+    col = mix(col, vec3(0.02, 0.019, 0.017), powder);
+    col = mix(col, mix(vec3(0.022), vec3(0.004), smoothstep(0.8, 0.84, run)), slot);
+    metalnessFactor *= 1.0 - dark;
+    soot = max(soot, dark);
   }
 
   skinAo = texture(uSkinAo, vMapUv).r;
   diffuseColor.rgb = max(col, vec3(0.0)) * mix(0.25, 1.0, skinAo);
   roughnessFactor = clamp(roughnessFactor + sheen * mix(0.24, 0.26, metal) * seen
     - fade * mix(0.14, 0.08, metal) + blot.b * mix(0.08, 0.06, metal) + 0.16 * grime + 0.15 * stain + 0.3 * seam, 0.16, 1.0);
-  roughnessFactor = mix(mix(roughnessFactor, 0.96, soot), 0.48, bare);
+  roughnessFactor = mix(mix(roughnessFactor, 0.96, soot), 0.68, bare);
 
   // 每一片的朝向差一點點，片裡面隨骨架微微起伏；加上不規則的小凹凸
   vec2 bulge = vec2(tone, sheen) * mix(0.015, 0.045, metal) * seen;
@@ -261,6 +283,9 @@ export function installSkinDetail(m: MeshStandardMaterial, d: SkinDetail, ao: Te
     const e = d.exhaust
     shader.uniforms['uSkinSoot'] = SKIN_DETAIL.soot
     shader.uniforms['uExhaust'] = { value: e === undefined ? new Vector4() : new Vector4(e.front, e.back, e.y, e.length) }
+    const g = d.troughs
+    shader.uniforms['uTrough'] = { value: g === undefined ? new Vector4() : new Vector4(g.x, g.front, g.back, 1) }
+    shader.uniforms['uTroughAbove'] = { value: g?.above ?? 0 }
     const w = d.walk
     shader.uniforms['uWalk'] = { value: w === undefined ? new Vector4() : new Vector4(w.inner, w.outer, w.front, w.back) }
     shader.uniforms['uExhaustDrift'] = { value: e?.drift ?? 0 }

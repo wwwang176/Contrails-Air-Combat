@@ -78,6 +78,7 @@ export const FW190_MODEL: GlbAircraft = {
       },
     },
     exhaust: { front: -1.65, back: -0.6, y: -0.1, length: 1.8, drift: -0.03 },
+    troughs: { x: 0.128, front: -1.42, back: -0.52, above: 0.3 },
     walk: { inner: 0.5, outer: 1.05, front: 0.35, back: 1.7 },
   },
 
