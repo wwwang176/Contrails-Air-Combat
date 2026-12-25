@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import type { GlbAircraft } from './glb'
+import { FLUSH_RIVETS } from './skinDetail'
 
 /**
  * A6M5 零式五二型的 GLB 外型 —— 真機全長 9.12 m、翼展 11.00 m、螺旋槳直徑 3.05 m。
@@ -37,6 +38,7 @@ export const A6M5_MODEL: GlbAircraft = {
   skin: {
     ao: '/textures/a6m5_ao.png', bodyHalf: 0.55,
     seams: {
+      rivets: FLUSH_RIVETS,
       // 防火牆；座艙後面是前後機身的接合處與後機身的蒙皮
       frames: [-0.02, 4.55],
       rings: { from: 2.25, step: 0.8, count: 3 },

@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import type { GlbAircraft } from './glb'
+import { FLUSH_RIVETS } from './skinDetail'
 
 /**
  * Fw 190 D-9 的 GLB 外型。
@@ -53,6 +54,7 @@ export const FW190_MODEL: GlbAircraft = {
   skin: {
     ao: '/textures/fw190_ao.png', bodyHalf: 0.55,
     seams: {
+      rivets: FLUSH_RIVETS,
       // 環形散熱器罩的後緣、整流罩與機身的接合處、後機身的加長段與尾段
       frames: [-1.68, 0.26, 2.35, 3.55, 4.79],
       plan: {

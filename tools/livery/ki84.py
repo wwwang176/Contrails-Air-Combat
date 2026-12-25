@@ -22,16 +22,28 @@ UNIT_RED = (168, 36, 32)
 
 SPINNER_END = -2.45
 
+# 防眩漆的半寬，與機身表面在 |x| = 這個半寬處的高度 (z, y)。機鼻側上方的面歸側視，
+# 側視的漆要從這條線往上塗，才接得上上視的漆；兩邊對不上時邊緣會缺角
+ANTIGLARE_HALF_X = 0.24
+ANTIGLARE_EDGE = [
+    (-2.2, 0.42), (-2.17, 0.431), (-2.14, 0.466), (-2.1, 0.498), (-2.04, 0.531), (-1.96, 0.56),
+    (-1.86, 0.586), (-1.7, 0.615), (-1.5, 0.641), (-1.3, 0.658), (-1.1, 0.669), (-0.9, 0.676),
+    (-0.5, 0.685), (-0.1, 0.69), (0.1, 0.699), (0.3, 0.708), (0.45, 0.716),
+]
+
 
 def main(faces):
     L = Livery(faces)
     edges = L.wing_edges(['KI84_Wing'], 0.7, 5.4)
     profile = L.fuselage_profile(['KI84_Fuselage'])
     L.countershade(GREEN, METAL, profile, 0.5)
-    L.panels(PLAN + SIDE, 0.5, 0.5, 3)
+    # 分片線與每一片的深淺由遊戲畫（ki84.model.ts 的 skin.seams），不進貼圖
 
     L.edge_strip(PLAN, edges, 0.7, 2.6, 0.2, YELLOW)
-    L.poly('top', [(-0.24, -2.2), (0.24, -2.2), (0.24, 0.45), (0.0, 0.62), (-0.24, 0.45)], ANTIGLARE)
+    w = ANTIGLARE_HALF_X
+    L.poly('top', [(-w, -2.2), (w, -2.2), (w, 0.45), (0.0, 0.62), (-w, 0.45)], ANTIGLARE)
+    for v in SIDE:
+        L.poly(v, ANTIGLARE_EDGE + [(0.45, 1.2), (-2.2, 1.2)], ANTIGLARE)
     for v in PLAN:
         L.rect(v, -0.5, -3.2, 0.5, SPINNER_END, SPINNER)
     for v in SIDE:

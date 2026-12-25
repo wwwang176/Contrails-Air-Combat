@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import type { GlbAircraft } from './glb'
+import { FLUSH_RIVETS } from './skinDetail'
 
 /**
  * Bf 109（E-4 外型 + K-4 性能）的 GLB 外型。
@@ -48,6 +49,7 @@ export const BF109K4_MODEL: GlbAircraft = {
   skin: {
     ao: '/textures/bf109k4_ao.png', bodyHalf: 0.46,
     seams: {
+      rivets: FLUSH_RIVETS,
       // 整流罩、防火牆、座艙後緣；後機身是一段段環形的蒙皮接起來的，側面沒有縱向的接縫
       frames: [-1.45, -0.55, 1.6, 2.1, 2.6, 3.1, 3.6, 4.1, 4.6],
       plan: {

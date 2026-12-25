@@ -29,6 +29,8 @@ export interface SkinSeams {
   readonly side: { readonly panels: readonly Seam[]; readonly lines: readonly Seam[] }
   /** 翼面補土磨平：線比較淡，沒有鉚釘 */
   readonly smoothWing?: boolean
+  /** 鉚釘多明顯：不填是 1（凸頭），埋頭鉚釘與蒙皮齊平，用 `FLUSH_RIVETS` */
+  readonly rivets?: number
 }
 
 export interface SkinDetail {
@@ -56,14 +58,19 @@ export interface SkinDetail {
   readonly walk?: { readonly inner: number; readonly outer: number; readonly front: number; readonly back: number }
 }
 
+/** 埋頭鉚釘的明顯程度 */
+export const FLUSH_RIVETS = 0.5
+
 /** 除錯與同頁對照：0 = 不畫 */
 export const SKIN_DETAIL = { on: { value: 1 }, soot: { value: 1 } }
 
 /** 著色器裡接縫陣列的長度：平面與側面合計 */
 const MAX_SEAMS = 48
-/** 接縫半寬；鉚釘離接縫、間距、半徑，m */
+/** 接縫半寬；鉚釘離接縫、間距、半徑，m。比真的大一點，十公尺左右還看得出是一點一點 */
 const SEAM = 0.0045
-const RIVET = { off: 0.024, pitch: 0.032, r: 0.0042 } as const
+const RIVET = { off: 0.026, pitch: 0.045, r: 0.006 } as const
+/** 蒙皮中間的鉚釘排隔多遠，m：翼肋（離中線）、機身隔框（z）、機身的縱向骨架與垂尾的翼肋 */
+const RIVET_ROW = { rib: 0.38, frame: 0.42, stringer: 0.21 } as const
 
 const VERTEX = `
 vSkin = position;`
@@ -85,6 +92,7 @@ uniform vec2 uSeamLen[${MAX_SEAMS}];
 uniform vec4 uSeamEnd;
 uniform vec3 uRings;
 uniform float uSmoothWing;
+uniform float uRivets;
 uniform float uSkinSoot;
 uniform vec4 uExhaust;
 uniform float uExhaustDrift;
@@ -94,6 +102,12 @@ uniform float uTroughAbove;
 vec3 skinSlope = vec3(0.0);
 float skinAo = 1.0;
 float skinLine(float d, float halfW, float px) { return clamp((halfW - abs(d)) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * halfW / px); }
+// 一排鉚釘：離這一排多遠、沿著它走到哪裡。間隔比像素密的時候看不出一點一點，改成同樣深淺的一條線
+float rivetRow(float d, float along, float pxAcross, float pxAlong) {
+  float dots = skinLine((fract(along / ${n(RIVET.pitch)}) - 0.5) * ${n(RIVET.pitch)}, ${n(RIVET.r)}, pxAlong);
+  return skinLine(d, ${n(RIVET.r)}, pxAcross) * mix(dots, ${n(2 * RIVET.r / RIVET.pitch)}, smoothstep(${n(RIVET.pitch * 0.3)}, ${n(RIVET.pitch * 0.6)}, pxAlong));
+}
+float rowGap(float v, float step) { return (fract(v / step) - 0.5) * step; }
 `
 
 /** 接在金屬遮罩之後：遮罩照原本的塗裝色判定，深淺不影響哪裡算金屬 */
@@ -162,12 +176,15 @@ if (uSkinOn > 0.5) {
   col = mix(col, vec3(grey) * 1.12, (1.0 - metal) * clamp(0.1 + fade * 0.14, 0.0, 0.3));
   col *= (1.0 - 0.14 * grime) * (1.0 - 0.5 * seam) * (1.0 - 0.3 * stain);
 
-  // 鉚釘：沿接縫兩側各一排
-  float near = (1.0 - smoothstep(${n(RIVET.r * 0.8)}, ${n(RIVET.r * 2.2)}, max(px.x, px.y))) * (1.0 - smoothed);
-  if (near > 0.0) {
-    float d = length(vec2(gap - ${n(RIVET.off)}, (fract(along / ${n(RIVET.pitch)}) - 0.5) * ${n(RIVET.pitch)}));
-    float w = max(px.x, px.y);
-    col *= 1.0 - 0.3 * near * (1.0 - smoothstep(${n(RIVET.r)} - w, ${n(RIVET.r)} + w, d));
+  // 鉚釘：沿接縫兩側各一排；蒙皮中間照骨架的位置再一排一排，靠近接縫的讓給接縫那兩排
+  float rivets = 0.0;
+  if (smoothed < 1.0) {
+    float fine = max(px.x, px.y);
+    float inner = wing ? rivetRow(rowGap(at.x, ${n(RIVET_ROW.rib)}), at.y, px.x, px.y)
+      : max(rivetRow(rowGap(vSkin.z, ${n(RIVET_ROW.frame)}), plan ? at.x : at.y, pb.z, plan ? px.x : px.y),
+          rivetRow(rowGap(plan ? at.x : at.y, ${n(RIVET_ROW.stringer)}), vSkin.z, plan ? px.x : px.y, pb.z));
+    rivets = max(rivetRow(gap - ${n(RIVET.off)}, along, across, fine), 0.75 * inner * smoothstep(0.03, 0.06, gap)) * (1.0 - smoothed) * uRivets;
+    col *= 1.0 - 0.5 * rivets;
   }
 
   // 排氣的煙燻：貼著最後幾根排氣管一小團黑，不到一公尺就淡掉，後面只剩一層薄薄的灰褐色
@@ -223,7 +240,7 @@ if (uSkinOn > 0.5) {
   // 光面漆的反光很集中，粗糙度差一點就碎成雲塊：越光滑起伏越小
   float matte = mix(smoothstep(0.2, 0.55, roughnessFactor), 1.0, metal);
   roughnessFactor = clamp(roughnessFactor + sheen * mix(0.24, 0.26, metal) * seen * mix(0.4, 1.0, matte)
-    - fade * mix(0.14, 0.08, metal) * matte + blot.b * mix(0.08, 0.06, metal) * matte + 0.16 * grime + 0.15 * stain + 0.3 * seam, 0.16, 1.0);
+    - fade * mix(0.14, 0.08, metal) * matte + blot.b * mix(0.08, 0.06, metal) * matte + 0.16 * grime + 0.15 * stain + 0.3 * seam + 0.2 * rivets, 0.16, 1.0);
   roughnessFactor = mix(mix(roughnessFactor, 0.96, soot), 0.68, bare);
 
   // 每一片的朝向差一點點，片裡面隨骨架微微起伏；加上不規則的小凹凸
@@ -299,6 +316,7 @@ export function installSkinDetail(m: MeshStandardMaterial, d: SkinDetail, ao: Te
     shader.uniforms['uSeamLen'] = { value: lengths }
     shader.uniforms['uSeamEnd'] = { value: end }
     shader.uniforms['uSmoothWing'] = { value: d.seams.smoothWing === true ? 1 : 0 }
+    shader.uniforms['uRivets'] = { value: d.seams.rivets ?? 1 }
     const e = d.exhaust
     shader.uniforms['uSkinSoot'] = SKIN_DETAIL.soot
     shader.uniforms['uExhaust'] = { value: e === undefined ? new Vector4() : new Vector4(e.front, e.back, e.y, e.length) }

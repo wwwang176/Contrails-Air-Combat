@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import type { GlbAircraft } from './glb'
+import { FLUSH_RIVETS } from './skinDetail'
 
 /**
  * Ki-84 疾風（甲型）的 GLB 外型 —— 真機全長 9.92 m、翼展 11.24 m、翼面積 21.0 m²、
@@ -36,6 +37,34 @@ export const KI84_MODEL: GlbAircraft = {
   accentColor: 0x262829,
   // 貼圖由 tools/livery/ki84.py 畫
   livery: { url: '/textures/ki84.png', scale: 90, planZ: 2.15, sideY: 0.30 },
+  skin: {
+    ao: '/textures/ki84_ao.png', bodyHalf: 0.6,
+    seams: {
+      rivets: FLUSH_RIVETS,
+      // 整流罩的環、散熱片後緣、防火牆、座艙後段、尾段
+      frames: [-1.3, -1.02, -0.43, 2.3, 3.2, 4.85],
+      plan: {
+        panels: [
+          // 主樑、襟翼與副翼的鉸鏈線、兩者之間的接縫
+          [0.6, 0.0, 5.45, 0.0], [0.6, 1.44, 2.95, 1.0], [2.95, 1.0, 5.2, 0.56],
+          [2.95, -0.62, 2.95, 1.3], [5.2, 0.56, 5.2, 0.8],
+          // 平尾：升降舵
+          [0.1, 5.68, 2.27, 5.62],
+        ],
+        // 機砲艙蓋
+        lines: [[2.05, 0.0, 2.05, 0.58], [2.55, 0.0, 2.55, 0.58], [2.05, 0.58, 2.55, 0.58]],
+      },
+      side: {
+        // 方向舵
+        panels: [[6.5, 0.2, 6.5, 1.6]],
+        // 整流罩側面、防火牆前後的縱向接縫
+        lines: [[-1.3, 0.3, -1.02, 0.3], [-1.02, 0.12, -0.43, 0.12], [-0.43, 0.42, 0.6, 0.42]],
+      },
+    },
+    exhaust: { front: -1.25, back: -0.98, y: 0.24, length: 1.5, drift: -0.12 },
+    troughs: { x: 0.18, front: -2.08, back: -1.74, above: 0.3 },
+    walk: { inner: 0.62, outer: 1.25, front: 0.1, back: 1.75 },
+  },
 
   /** GLB 材質名 → 遊戲材質 */
   materials: {

@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import type { GlbAircraft } from './glb'
+import { FLUSH_RIVETS } from './skinDetail'
 
 /**
  * P-51D Mustang 的 GLB 外型 —— 真機全長 9.83 m、翼展 11.286 m、螺旋槳直徑 3.40 m。
@@ -39,6 +40,7 @@ export const P51D_MODEL: GlbAircraft = {
   skin: {
     ao: '/textures/p51d_ao.png', bodyHalf: 0.5,
     seams: {
+      rivets: FLUSH_RIVETS,
       smoothWing: true,
       // 防火牆、座艙後緣、後機身接合處
       frames: [-0.35, 2.5, 3.85],
