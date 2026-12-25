@@ -213,6 +213,29 @@ export const CROSSFADE_SECONDS = 0.5
 export const FADE_HOLD = 500
 
 /**
+ * 一次 `update` 移動超過這麼多就是跳躍（切視角、重生），m。飛行與上帝視角一幀走不到。
+ *
+ * 跳躍時畫面整個換掉，沒有舊的樣子可以淡：當場補好近處、寫完換上，其餘趕著補。
+ * 照平常的節奏走的話，第一次只收得到幾格，之後要等淡完、再等 `REBUILD_IDLE`，三秒都沒有樹
+ */
+export const JUMP_MOVE = 500
+
+/** 跳躍的那一幀當場生幾格，由近到遠。120 格約 1.5 km、25 ms */
+export const JUMP_TILES = 120
+
+/** 跳躍之後趕著補的期間，每新生這麼多格就重建一次（補完的那一次不必湊滿） */
+export const CATCH_UP_TILES = 480
+
+/**
+ * 級數照接下來多久會走到的地方算，秒。重建每 `REBUILD_MOVE` 一次、分幀寫、淡化期間不開始，
+ * 加起來晚一秒上下；不提早的話前方的格要到腳下才換成高模，淡化就發生在眼前
+ */
+export const LEAD_SECONDS = 1
+
+/** 最多往前看多遠，m。再遠的話高模那一池多出來的株數比換到的多 */
+export const LEAD_MAX = 200
+
+/**
  * 一池最多分幾段畫（幾次 draw call）。
  *
  * 【取四】6 km 圈、97° 視野、希爾伯特順序下，看得到的格佔 28.7%；上限四段時實際畫
@@ -317,11 +340,12 @@ export function outerFor(i: number, j: number, radius: number = FLORA_RADIUS): n
  * 測試裡不另外寫死一份數字。
  */
 export const CAPACITY: Record<PoolName, number> = {
-  // 高模那兩池照洛伊納的實測（村鎮的果樹最密，747、586）留 1.35 倍以上：池小，
+  // 高模那兩池照洛伊納的實測（村鎮的果樹最密，747、586）留兩倍：高模的圈往飛行方向拉長
+  // `LEAD_MAX`，面積多四成。池小，
   // 多配的不到 200 KB，沒有逐圖掃過的地圖共用這一份
-  broadHigh: 1100,     // 掃描最大 379
+  broadHigh: 1600,     // 掃描最大 379
   broadNear: 3100,     // 2,266
-  coneHigh: 800,       // 200
+  coneHigh: 1200,      // 200
   coneNear: 1300,      // 914
   broadMid: 26700,     // 19,725
   coneMid: 11800,      // 8,705
@@ -376,7 +400,7 @@ export const ISLAND_CAPACITY: Record<PoolName, number> = {
  */
 export const LEYTE_CAPACITY: Record<PoolName, number> = {
   ...CAPACITY,
-  broadHigh: 1100,
+  broadHigh: 1600,
   broadNear: 6800,
   broadMid: 75100,
   broadPoint: 153200,

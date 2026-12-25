@@ -34,6 +34,8 @@ interface VegetationRebuild {
   start(poolDirty: Record<PoolName, boolean>, fade?: boolean): void
   /** 在工作預算內處理整格的 tile；緩衝換上去的那一次回 true */
   step(budget: number): boolean
+  /** 丟掉寫到一半的內容，沒寫完的池標回髒。畫面上掛著的那一份不動 */
+  abort(poolDirty: Record<PoolName, boolean>): void
   /** 上一次換上的池裡有沒有淡入、淡出組（逐池，以池在 `POOL_NAMES` 的索引） */
   readonly fadePools: Uint8Array
 }
@@ -384,6 +386,12 @@ export function createVegetationRebuild(
     stats.rebuilds++
   }
 
-  const state = { active: false, start: startRebuild, step: stepRebuild, fadePools }
+  function abort(poolDirty: Record<PoolName, boolean>): void {
+    if (!state.active) return
+    for (let p = 0; p < poolCount; p++) if (jobDirty[p] === 1) poolDirty[POOL_NAMES[p]!] = true
+    state.active = false
+  }
+
+  const state = { active: false, start: startRebuild, step: stepRebuild, abort, fadePools }
   return state
 }

@@ -8,7 +8,7 @@ import {
   TILE_SIZE, FLORA_RADIUS, TILES_PER_FRAME, REBUILD_BUDGET, MAX_PER_TILE, CAPACITY,
   SLOT_SPAN, POOL_NAMES, BUILDING_POOLS, outerFor, lodFor, bushLevelFor,
   REBUILD_EVERY, REBUILD_MOVE, REBUILD_IDLE, LOD_NONE, BROAD_BY_LOD, CONE_BY_LOD, BUSH_BY_LEVEL,
-  CROSSFADE_SECONDS, FADE_HOLD,
+  CROSSFADE_SECONDS, FADE_HOLD, JUMP_MOVE, JUMP_TILES, CATCH_UP_TILES, LEAD_SECONDS, LEAD_MAX,
 } from './vegetationPolicy'
 import type { Season } from './season'
 import { createViewShade, type ViewShade } from './viewShade'
@@ -251,6 +251,13 @@ export function createVegetation(
   let sinceRebuild = 0
   let lastBuildX = Infinity
   let lastBuildZ = Infinity
+  /** 級數往前看的那一段，m：鏡頭到接下來 `LEAD_SECONDS` 會走到的地方 */
+  let leadX = 0
+  let leadZ = 0
+  /** 跳躍之後還在趕著補 */
+  let catchUp = false
+  /** 上一次重建開始時 `stats.generated` 是多少 */
+  let generatedAtBuild = 0
 
   /**
    * 哪些池的內容真的變了。
@@ -485,9 +492,15 @@ export function createVegetation(
     return made
   }
 
-  /** 重新決定每一格的級數。有任何一格改變就標髒 */
+  /**
+   * 重新決定每一格的級數。有任何一格改變就標髒。
+   *
+   * 【距離取到前方那一段路的最近距離】鏡頭到 `(leadX, leadZ)` 的線段。前方的格提早換細，
+   * 後方與兩側的格與沒有往前看時相同
+   */
   function relevel(): void {
     let live = 0
+    const lead2 = leadX * leadX + leadZ * leadZ
     for (let s = 0; s < tileCache; s++) {
       if (slotUsed[s] === 0) continue
       live++
@@ -495,8 +508,14 @@ export function createVegetation(
       const cz = slotJ[s]! * TILE_SIZE + TILE_SIZE / 2
       // 【手寫開根號，不用 Math.hypot】V8 的 hypot 每次呼叫都會配置，而這裡
       // 每幀每格一次
-      const dx = cx - centerX
-      const dz = cz - centerZ
+      let dx = cx - centerX
+      let dz = cz - centerZ
+      const along = dx * leadX + dz * leadZ
+      if (along > 0) {
+        const k = along < lead2 ? along / lead2 : 1
+        dx -= leadX * k
+        dz -= leadZ * k
+      }
       const d = Math.sqrt(dx * dx + dz * dz)
       const lod = lodFor(d, slotLod[s]!, slotOuter[s]!)
       const bush = bushLevelFor(d, slotBush[s]!)
@@ -591,17 +610,46 @@ export function createVegetation(
       }
     }
     dirty = false
+    generatedAtBuild = stats.generated
     lastBuildX = centerX
     lastBuildZ = centerZ
   }
 
+  /** 跳躍：丟掉進行中的重建與淡化，當場補好近處換上，其餘交給 `catchUp` */
+  function jump(): void {
+    endFade()
+    rebuild.abort(poolDirty)
+    evict(false)
+    fill(JUMP_TILES)
+    relevel()
+    startRebuild(false)
+    stepRebuild(Infinity)
+    sinceRebuild = 0
+    catchUp = true
+  }
+
   function update(cx: number, cz: number, time?: number): void {
-    // 【傳送】移動超過半徑的話舊的一圈完全用不上了。`evict` 本來就會放掉
-    // 它們，這裡只是把它寫明：範圍一換，`fill` 挑的就是新的格
+    const mvx = cx - centerX
+    const mvz = cz - centerZ
+    const move = Math.sqrt(mvx * mvx + mvz * mvz)
+    const dt = (time ?? Number.NaN) - now
+    // 沒給時間（測試、工具頁）時 dt 是 NaN：不往前看、也不當成跳躍
+    const jumped = started && move > JUMP_MOVE && dt >= 0
+    leadX = 0
+    leadZ = 0
+    if (started && !jumped && dt > 0 && move > 0) {
+      const lead = Math.min(LEAD_MAX, (move / dt) * LEAD_SECONDS) / move
+      leadX = mvx * lead
+      leadZ = mvz * lead
+    }
     centerX = cx
     centerZ = cz
     started = true
     now = time ?? Number.NaN
+    if (jumped) {
+      jump()
+      return
+    }
     if (!Number.isNaN(fadeStart)) {
       // 【時間倒退（短片跳段）從頭淡】
       if (now < fadeStart) fadeStart = now
@@ -622,8 +670,8 @@ export function createVegetation(
     fill(tilesPerFrame)
     relevel()
     sinceRebuild++
-    // 【三道閘】還在補格的期間不重建；兩次重建至少隔 REBUILD_EVERY 幀；
-    // 而且鏡頭要移動 REBUILD_MOVE 公尺（或停著超過 REBUILD_IDLE 幀）。
+    // 【三道閘】淡化期間不開始；兩次重建至少隔 REBUILD_EVERY 幀；而且鏡頭要移動
+    // REBUILD_MOVE 公尺（停著超過 REBUILD_IDLE 幀、跳躍之後補到一批也算）。
     // 第三道才是關鍵 —— 見那兩個常數的說明
     const mx = centerX - lastBuildX
     const mz = centerZ - lastBuildZ
@@ -632,8 +680,10 @@ export function createVegetation(
     // 格，冷啟動與傳送之後那是好幾秒的空白。上傳本身不是同步點，真正的
     // 同步點是別處每幀的空傳，見 `render/debris.ts`
     // 【淡化期間不開始】換上時淡化組會被截斷：淡入的格一下子變成一般、淡出的格一下子不見
+    const caught = catchUp && (fillDone || stats.generated - generatedAtBuild >= CATCH_UP_TILES)
     if (dirty && Number.isNaN(fadeStart) && sinceRebuild >= REBUILD_EVERY
-      && (moved >= REBUILD_MOVE || sinceRebuild >= REBUILD_IDLE)) {
+      && (moved >= REBUILD_MOVE || sinceRebuild >= REBUILD_IDLE || caught)) {
+      if (fillDone) catchUp = false
       startRebuild(!Number.isNaN(now))
       if (stepRebuild(rebuildBudget)) sinceRebuild = 0
     }
