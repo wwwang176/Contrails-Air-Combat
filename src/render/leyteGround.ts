@@ -7,6 +7,7 @@ import type { HeightFieldData } from '../world/heightfield'
 import { FIELD_HALF, LEYTE_ROADS, ROAD_WIDTH, SAND_TOP, farHeight } from '../world/leyte'
 import { buildGroundRect, DRAW_FLOOR } from './groundGeometry'
 import { createTerrainBatch } from './terrainBatch'
+import { landDetail } from './landDetail'
 import { matteGround } from './matteGround'
 
 /**
@@ -243,6 +244,7 @@ function roadGlsl(map: RoadSegmentMap): string {
     float mud = 0.88 + 0.12 * sin(0.047 * vRoadXZ.x + 0.029 * vRoadXZ.y) * sin(0.13 * vRoadXZ.y - 0.07 * vRoadXZ.x);
     float rut = mix(${ROAD_CENTER_SHADE.toFixed(3)}, 1.0, smoothstep(0.0, max(halfW, 1.0e-3), roadD));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)}) * mud * rut, cover);
+    roadPaint = cover;
   }`
 }
 
@@ -330,7 +332,7 @@ function createGroundMaterial(
       .replace(
         '#include <common>',
         '#include <common>\nvarying vec2 vRoadXZ;\nvarying float vRoadY;\nuniform sampler2D uRoadIds;\n'
-          + 'uniform highp sampler2D uRoadSegs;\nuniform sampler2D uCanopy;',
+          + 'uniform highp sampler2D uRoadSegs;\nuniform sampler2D uCanopy;\nfloat roadPaint = 0.0;',
       )
       // 【樹冠先、路後】路的清空帶本來就沒有樹，路面蓋在最上面
       .replace('#include <color_fragment>', `#include <color_fragment>${canopyGlsl(canopy)}${roadGlsl(map)}`)
@@ -338,6 +340,7 @@ function createGroundMaterial(
   // 【快取鍵】注入的程式要有自己的鍵，否則 three 會拿別的 MeshStandardMaterial
   // 編好的程式來用 —— 症狀是路不見了，或別的東西上面畫出一條路
   m.customProgramCacheKey = () => 'leyte-ground-road-canopy'
+  landDetail(m, { open: GRASS, wood: CANOPY_MAP, sandTop: SAND_TOP, road: 'roadPaint' })
   matteGround(m)
   return m
 }

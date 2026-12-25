@@ -736,15 +736,78 @@ export function fieldGlslWithSite(
 }
 
 /**
- * 同一支算式，另外寫出這一點的作物行：`fieldRow` = (垂直於行的方向 x、z, 垂直於行的座標 m, 深淺)。
- * 樹林、路、樹籬、空地沒有行，第四個分量是 0。給地面的細節（`groundDetail.ts`）用，
- * 顏色與不寫它時相同
+ * `float siteWarp(vec2 w)`：查田色之前座標要歪多少的倍率。墊面與衛星設施的矩形裡是 0 ——
+ * 跑道與鋪面是人工鋪的，邊要直；往外 80 m 內平滑回到 1，田邊與林緣照樣不規則。
  */
-export function fieldGlslWithRows(glsl: string): string {
-  const stripe = '  col *= stripe(q, STRIPE_PERIOD, amp);\n'
-  if (glsl.split(stripe).length !== 2) throw new Error('fieldGlslWithRows：找不到條紋那一行')
-  return 'vec4 fieldRow = vec4(0.0);\n' + glsl.replace(stripe, stripe
-    + '  fieldRow = vec4(cs, -sn, q.x, amp > 0.0 ? 1.0 : 0.0);\n')
-    .replace('  if (isOpenParcel(parcel, fh)) {\n', '  if (isOpenParcel(parcel, fh)) {\n    fieldRow.w = 0.0;\n')
-    .replace(', fieldFar), hedgeCover);\n', ', fieldFar), hedgeCover);\n  fieldRow.w *= 1.0 - hedgeCover;\n')
+export function siteWarpGlsl(site: SiteLayout | undefined): string {
+  const pad = site?.pad
+  if (site === undefined || pad === undefined) return 'float siteWarp(vec2 w) { return 1.0; }\n'
+  const c = Math.cos(site.heading ?? 0).toFixed(8), s = Math.sin(site.heading ?? 0).toFixed(8)
+  const rects = [pad, ...(site.padLobes ?? []), ...(site.outposts ?? [])]
+  return `float siteWarp(vec2 w) {
+  vec2 r = w - vec2(${(site.pivot?.x ?? 0).toFixed(1)}, ${(site.pivot?.z ?? 0).toFixed(1)});
+  vec2 p = vec2(r.x * ${c} + r.y * ${s}, r.y * ${c} - r.x * ${s});
+  vec2 q;
+  float d = 1.0e9;
+${rects.map((b) => `  q = max(abs(p - vec2(${((b.x0 + b.x1) / 2).toFixed(1)}, ${((b.z0 + b.z1) / 2).toFixed(1)})) - vec2(${((b.x1 - b.x0) / 2).toFixed(1)}, ${((b.z1 - b.z0) / 2).toFixed(1)}), 0.0); d = min(d, dot(q, q));`).join('\n')}
+  return smoothstep(0.0, 80.0, sqrt(d));
+}
+`
+}
+
+/** 一維的值雜訊，0..1：`t` 每 1 一個隨機值，中間平滑連過去 */
+const SITE_EDGE_GLSL = `float siteEdge(float t, int salt) {
+  float i = floor(t - 0.5);
+  float f = t - 0.5 - i;
+  float a = float(fieldHash2(int(i), salt) & 0xffu) / 255.0;
+  float b = float(fieldHash2(int(i) + 1, salt) & 0xffu) / 255.0;
+  return mix(a, b, f * f * (3.0 - 2.0 * f));
+}
+
+`
+
+/**
+ * 同一支算式，另外寫出幾項給地面的細節（`groundDetail.ts`）。`glsl` 要是 `share` 的那一份。
+ *
+ * - `fieldKind`：這一點是哪一種地，值就是 `DETAIL_LAYER` 的層號（草 0、土 1、作物 2、碎石 3）。
+ *   路、鐵路、鋪面都算碎石；墊面看 `padGrass`。**不能看顏色認**：晚秋的犁田色與最深的作物色幾乎相同
+ * - `fieldRow` = (垂直於行的方向 x、z, 垂直於行的座標 m, 深淺)。樹林、路、樹籬、空地沒有行，
+ *   第四個分量是 0
+ * - `fieldGrime`：1 = 廠區、機場的墊面與鋪面。那裡一格一格的髒污（`siteGrime`）換成 1，深淺由
+ *   `detailCoarse` 用雜訊貼圖畫成不規則的污漬
+ *
+ * @param padGrass 廠區的墊面是草地（野戰機場）；不是的話是混凝土
+ */
+export function fieldGlslWithRows(glsl: string, padGrass = false): string {
+  let out = glsl
+  const after = (line: string, add: string, required = true): void => {
+    const n = out.split(line).length - 1
+    if (n > 1 || (required && n === 0)) throw new Error(`fieldGlslWithRows：「${line.trim()}」有 ${n} 處`)
+    out = out.replace(line, line + add)
+  }
+  after('  col *= stripe(q, STRIPE_PERIOD, amp);\n', '  fieldRow = vec4(cs, -sn, q.x, amp > 0.0 ? 1.0 : 0.0);\n'
+    + '  fieldPaved = false;\n  fieldGrime = 0.0;\n  fieldKind = wood ? 0.0 : (ploughed ? 1.0 : 2.0);\n')
+  after('  if (isOpenParcel(parcel, fh)) {\n', '    fieldRow.w = 0.0;\n    fieldKind = 0.0;\n', false)
+  after(', fieldFar), hedgeCover);\n', '  fieldRow.w *= 1.0 - hedgeCover;\n  if (hedgeCover > 0.5) fieldKind = 0.0;\n')
+  const paved = (cover: string): string => `  if (${cover}) { fieldKind = 3.0; fieldRow.w = 0.0; fieldGrime = 0.0; }\n`
+  after('  col = mix(col, TRACK_COLOR, trackCover);\n', paved('trackCover > 0.5'))
+  // 有廠區、機場的地圖才有這三段
+  after('  fieldTree *= 1.0 - railCover;\n', paved('railCover > 0.5'), false)
+  after('      siteCol = PATCHES_HUE[i] * siteGrime * padDark;\n', '      fieldPaved = true;\n', false)
+  after('  fieldTree *= padKeep;\n', `  if (padKeep < 0.5) { fieldKind = ${padGrass ? 'fieldPaved ? 3.0 : 0.0' : '3.0'}; fieldRow.w = 0.0; fieldGrime = 1.0; }\n`, false)
+  after('      col = OUTPOSTS_HUE[i] * siteGrime; fieldTree = vec2(0.0);\n', '      fieldKind = 3.0; fieldRow.w = 0.0; fieldGrime = 1.0;\n', false)
+  if (out.includes('siteGrime')) {
+    const n = out.length
+    out = out.replace(/float siteGrime = [^;]*;/, 'float siteGrime = 1.0;')
+    if (out.length === n) throw new Error('fieldGlslWithRows：找不到 siteGrime')
+    // 【墊面的外緣】一格一個咬進去的深度，相鄰兩格之間平滑連過去：邊是蜿蜒的，不是一階一階的。
+    // 深度的範圍不變，墊面不會縮進建築底下
+    const step = /float\(fieldHash2\(int\(floor\(([^()]+)\)\), (-?\d+)\) & 0xffu\) \/ 255\.0/g
+    if (!step.test(out)) throw new Error('fieldGlslWithRows：找不到墊面的外緣')
+    out = out.replace(step, 'siteEdge($1, $2)')
+    const at = out.indexOf('vec3 fieldColorAt(')
+    out = out.slice(0, at) + SITE_EDGE_GLSL + out.slice(at)
+  }
+  after('  fieldTree *= 1.0 - roadCover;\n', paved('roadCover > 0.5'), false)
+  return 'vec4 fieldRow = vec4(0.0);\nfloat fieldKind = 0.0;\nbool fieldPaved = false;\nfloat fieldGrime = 0.0;\n' + out
 }

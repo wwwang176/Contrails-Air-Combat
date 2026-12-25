@@ -384,7 +384,7 @@ function createInlandTerrain(
   const clipmap = gfx === undefined ? null : createFieldClipmap(gfx.renderer, {
     season, candidates: ground.candidates, ...(site === undefined ? {} : { site }), open,
     near: FIELD_CLIP_NEAR, far: FIELD_CLIP_FAR, horizon: FIELD_CLIP_HORIZON, backdrop: FIELD_CLIP_BACKDROP,
-    innerRadius: gfx.fieldInner, detail: season === 'summer',
+    innerRadius: gfx.fieldInner, detail: true,
     ...(drawnTiles === undefined ? {} : { mid: FIELD_CLIP_MID, drawnTiles }),
     // 草原的遠處沒有樹冠色（林帶是另一個顏色），不多烘那一張
     ...(steppe ? {} : { viewShade }),

@@ -3,7 +3,7 @@ import {
   PlaneGeometry, RGFormat, Scene, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget,
   type BufferGeometry, type DataTexture, type WebGLProgramParametersWithUniforms, type WebGLRenderer,
 } from 'three'
-import { fieldGlslWithRows, fieldGlslWithSite } from './fieldShaders'
+import { fieldGlslWithRows, siteWarpGlsl, fieldGlslWithSite } from './fieldShaders'
 import { groundDetailGlsl, groundDetailUniforms } from './groundDetail'
 import {
   OPEN_CONIFER_SHARE, OPEN_TREE_SCALE, OPEN_WOOD_DENSITY, WOOD_GRID, type RegionCandidates,
@@ -252,7 +252,7 @@ export interface FieldClipmapOptions {
   readonly viewShade?: ViewShade
   /** 近圖邊緣漸變到遠圖的寬度，佔近窗半寬的比例 */
   readonly edgeBlend?: number
-  /** 地面疊上凹凸與深淺的細節（`groundDetail.ts`）。要一起給 `viewShade` */
+  /** 地面疊上凹凸與深淺的細節（`groundDetail.ts`） */
   readonly detail?: boolean
 }
 
@@ -338,8 +338,10 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
   /** 遠處的樣子要不要多烘一張樹冠份量 —— 見 `viewShade` 選項 */
   const tree = shade !== undefined
   const detail = opts.detail === true
-  const glsl = fieldGlslWithSite(opts.season, opts.site, cand !== undefined, opts.open ?? false, tree)
-  const detailGlsl = detail ? fieldGlslWithRows(glsl) + groundDetailGlsl(opts.season) : ''
+  /** 烘圖有沒有第二個輸出：樹冠份量、近圖的細紋資料都寫在那裡 */
+  const second = tree || detail
+  const glsl = fieldGlslWithSite(opts.season, opts.site, cand !== undefined, opts.open ?? false, second)
+  const detailGlsl = detail ? fieldGlslWithRows(glsl, opts.site?.padHex !== undefined) + groundDetailGlsl(opts.season) : ''
   /**
    * 候選表的兩個 uniform，加上戰場痕跡的圖集（有的話）；烘圖材質與地面材質各掛一份
    * 同樣的。圖集是共用的物件（`SCAR_ATLAS`）—— 進場前已經載好
@@ -378,8 +380,6 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
       rt, centre: new Vector2(), ox: 0, oz: 0, primed: false,
     }
   }
-  // 【細紋要第二個輸出】那個輸出的宣告跟著樹冠份量走
-  if (detail && !tree) throw new Error('createFieldClipmap：detail 要一起給 viewShade')
   const near = level(opts.near, false, detail)
   const drawn = opts.drawnTiles
   const mid = opts.mid === undefined || drawn === undefined ? null : level(opts.mid)
@@ -416,12 +416,12 @@ void main() { vWorld = (uCell0 + uv * uCells) * uMetres; gl_Position = vec4(posi
     //
     // 【第二個輸出】three 把這支編成 GLSL 300 es，gl_FragColor 是它宣告的 location 0；
     // 樹冠份量寫 location 1
-    fragmentShader: `varying vec2 vWorld; uniform float uBakeFar; uniform float uBakeTrees;${TREE_OUT(tree)}
+    fragmentShader: `varying vec2 vWorld; uniform float uBakeFar; uniform float uBakeTrees;${TREE_OUT(second)}
 ${detail ? `uniform float uMetres;\n${detailGlsl}` : glsl}
 void main() { fieldFar = uBakeFar; fieldTrees = uBakeFar * uBakeTrees; gl_FragColor = vec4(fieldColorAt(vWorld), 0.0);${
   detail ? `
-  if (uDetailOn > 0.5) gl_FragColor.rgb = detailCoarseUnder(gl_FragColor.rgb, vWorld, uMetres, ${tree ? 'fieldTree' : 'vec2(0.0)'});` : ''}${
-  tree ? ` treeBake = vec4(fieldTree * ${TREE_BAKE_SCALE.toFixed(3)}, 0.0, 0.0);` : ''}${
+  if (uDetailOn > 0.5) gl_FragColor.rgb = detailCoarseUnder(gl_FragColor.rgb, vWorld, uMetres, fieldTree);` : ''}${
+  second ? ` treeBake = vec4(fieldTree * ${TREE_BAKE_SCALE.toFixed(3)}, 0.0, 0.0);` : ''}${
   // 疊圖蓋過的地方被 overlayMat 衰減成 0：沒有細紋
   detail ? `
   if (uBakeFar < 0.5) treeBake = vec4(fieldRow.w > 0.5 ? fieldRow.xy * 0.5 + 0.5 : vec2(0.5), (detailLayer + 1.0) / 8.0, 0.0);` : ''} }`,
@@ -441,8 +441,8 @@ void main() { fieldFar = uBakeFar; fieldTrees = uBakeFar * uBakeTrees; gl_FragCo
 attribute vec4 color; varying vec4 vCol;
 void main() { vCol = color; gl_Position = vec4((position.xz / uMetres - uCell0) / uCells * 2.0 - 1.0, 0.0, 1.0); }`,
     // 疊圖不是樹冠：份量寫 0，透明度與顏色相同，混合時照覆蓋率把底下的份量衰減掉
-    fragmentShader: `varying vec4 vCol;${TREE_OUT(tree)}
-void main() { gl_FragColor = vCol;${tree ? ' treeBake = vec4(0.0, 0.0, 0.0, vCol.a);' : ''} }`,
+    fragmentShader: `varying vec4 vCol;${TREE_OUT(second)}
+void main() { gl_FragColor = vCol;${second ? ' treeBake = vec4(0.0, 0.0, 0.0, vCol.a);' : ''} }`,
     // 世界 z 映到裁切 y，繞序跟著翻
     side: DoubleSide,
     // 【顏色照不透明度混、透明度累加】三個分量的頂點色第四個分量讀成 1，整片蓋掉；
@@ -468,9 +468,9 @@ void main() { gl_FragColor = vCol;${tree ? ' treeBake = vec4(0.0, 0.0, 0.0, vCol
     vertexShader: `uniform vec2 uCell0; uniform vec2 uCells; uniform float uMetres;
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4((position.xz / uMetres - uCell0) / uCells * 2.0 - 1.0, 0.0, 1.0); }`,
-    fragmentShader: `varying vec2 vUv; uniform sampler2D uScarAtlas;${TREE_OUT(tree)}
+    fragmentShader: `varying vec2 vUv; uniform sampler2D uScarAtlas;${TREE_OUT(second)}
 void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
-  tree ? ' treeBake = vec4(0.0, 0.0, 0.0, gl_FragColor.a);' : ''} }`,
+  second ? ' treeBake = vec4(0.0, 0.0, 0.0, gl_FragColor.a);' : ''} }`,
     side: DoubleSide,
     transparent: true,
     blending: CustomBlending,
@@ -783,14 +783,14 @@ uniform vec2 uCam; uniform float uInner; uniform float uInnerBand; uniform float
 uniform float uBypass;
 ${detail ? 'uniform sampler2D uNearInfo; uniform float uFine;\n' : ''}${midDecl}
 ${horizonDecl}${treeDecl()}
-${detail ? detailGlsl : glsl}
+${detail ? detailGlsl + siteWarpGlsl(opts.site) : glsl}
 ${horizonColour}`)
       .replace('#include <color_fragment>', `
 {
   vec2 w = vFarmWorld.xz;${detail ? `
-  // 【先歪再查】田界與路的邊跟著細節不規則；窗的判斷也用歪過的座標，差不到兩公尺
+  // 【先歪再查】田界與路的邊跟著細節不規則，廠區與機場裡不歪；窗的判斷也用歪過的座標，差不到兩公尺
   vec2 w0 = w; vec2 gx0 = dFdx(w); vec2 gy0 = dFdy(w);
-  if (uDetailOn > 0.5) w = detailWarp(w, gx0, gy0);` : ''}
+  if (uDetailOn > 0.5) w = mix(w, detailWarp(w, gx0, gy0), siteWarp(w));` : ''}
   // 【導數在分支外算】fract 在 0↔1 交界會讓導數爆掉、mip 掉到最小那一級而畫出
   // 一條線，所以用 textureGrad 配 world/span 的導數；導數指令不能放進分支
   vec2 qN = w / uNearSpan;

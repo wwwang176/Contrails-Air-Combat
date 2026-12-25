@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { fieldGlsl, fieldGlslWithRows } from '../../src/render/fieldShaders'
-import { buildGroundDetail } from '../../src/render/groundDetail'
+import { fieldGlsl, fieldGlslWithRows, fieldGlslWithSite, siteWarpGlsl } from '../../src/render/fieldShaders'
+import { buildGroundDetail, DETAIL_LAYER } from '../../src/render/groundDetail'
+import { ASCH_SITE, LEUNA_SITE, POLTAVA_SITE } from '../../src/render/terrainSites'
 
 const SIZE = 512
 
@@ -11,7 +12,7 @@ describe('地面細節的貼圖', () => {
     data[(layer * SIZE * SIZE + y * SIZE + x) * 4 + ch]!
 
   it('每一層的坡度與深淺平均是 0：遠處淡成平均色時明暗與色調不變', () => {
-    for (let layer = 0; layer < 4; layer++) {
+    for (const layer of Object.values(DETAIL_LAYER)) {
       for (let ch = 0; ch < 3; ch++) {
         let sum = 0
         for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) sum += at(layer, x, y, ch)
@@ -21,7 +22,7 @@ describe('地面細節的貼圖', () => {
   })
 
   it('左右、上下接得起來：跨過邊界的落差與裡面相鄰兩格的差不多', () => {
-    for (let layer = 0; layer < 4; layer++) {
+    for (const layer of Object.values(DETAIL_LAYER)) {
       let seam = 0, inside = 0
       for (let i = 0; i < SIZE; i++) {
         seam += Math.abs(at(layer, 0, i, 3) - at(layer, SIZE - 1, i, 3)) + Math.abs(at(layer, i, 0, 3) - at(layer, i, SIZE - 1, 3))
@@ -36,12 +37,31 @@ describe('田色的算式另外寫出作物行', () => {
   const plain = fieldGlsl('summer', false, true, true)
   const rows = fieldGlslWithRows(plain)
 
-  it('只多寫 fieldRow：拿掉那幾行，剩下的與原來逐字相同', () => {
-    expect(rows.split('\n').filter((l) => !l.includes('fieldRow')).join('\n')).toBe(plain)
+  it('只多寫 fieldRow 與 fieldKind：拿掉那幾行，剩下的與原來逐字相同', () => {
+    expect(rows.split('\n').filter((l) => !l.includes('fieldRow') && !l.includes('fieldKind') && !l.includes('fieldPaved') && !l.includes('fieldGrime')).join('\n')).toBe(plain)
   })
 
   it('空地與樹籬底下沒有行', () => {
     expect(rows).toContain('if (isOpenParcel(parcel, fh)) {\n    fieldRow.w = 0.0;')
     expect(rows).toContain('fieldRow.w *= 1.0 - hedgeCover;')
+  })
+
+  it('廠區與機場裡查田色的座標不歪；沒有廠區的地圖處處照歪', () => {
+    expect(siteWarpGlsl(undefined)).toContain('return 1.0;')
+    for (const site of [LEUNA_SITE, POLTAVA_SITE, ASCH_SITE]) {
+      const rects = 1 + (site.padLobes?.length ?? 0) + (site.outposts?.length ?? 0)
+      expect(siteWarpGlsl(site).match(/d = min\(d, dot\(q, q\)\)/g)).toHaveLength(rects)
+    }
+  })
+
+  it('廠區與機場：沒有一格一格的髒污與鋸齒邊，鋪面算碎石、野戰機場的墊面算草', () => {
+    for (const site of [LEUNA_SITE, POLTAVA_SITE, ASCH_SITE]) {
+      const grass = site.padHex !== undefined
+      const glsl = fieldGlslWithRows(fieldGlslWithSite('summer', site, false, true, true), grass)
+      expect(glsl).toContain('float siteGrime = 1.0;')
+      expect(glsl).not.toMatch(/fieldHash2\(int\(floor\([^()]+\)\), -?\d+\) & 0xffu/)
+      expect(glsl).toContain('fieldPaved = true;')
+      expect(glsl).toContain(`if (padKeep < 0.5) { fieldKind = ${grass ? 'fieldPaved ? 3.0 : 0.0' : '3.0'};`)
+    }
   })
 })

@@ -9,7 +9,7 @@ import { FIELD_COLORS, type Season } from './season'
  * 田色（`fieldShaders.ts`）一塊田只有一個顏色，貼地飛時地面是一整片純色。這裡疊上一張可以
  * 重複鋪的細節貼圖，按世界座標鋪，不需要 UV。
  *
- * 【一張貼圖四層】草、土、作物、碎石各一層，每一格四個通道：
+ * 【一張貼圖五層】草、土、作物、碎石、雪各一層，每一格四個通道：
  *
  * ```
  *   R、G  往東、往南的坡度（−1..1 存成 0..1）
@@ -17,8 +17,8 @@ import { FIELD_COLORS, type Season } from './season'
  *   A     高度（0..1）；低的地方暗一點，兩種地交界時高的那種先露出來
  * ```
  *
- * 【哪一層看顏色】貼圖烘的田色只有顏色，沒有記是哪一種地；用離犁田色、路色多近來認，
- * 算式與烘圖兩邊的答案相同，交界不會有接縫。
+ * 【哪一層由田色的算式說】`fieldKind`（`fieldShaders.ts` 的 `fieldGlslWithRows`）。雪地的草與作物
+ * 都蓋著雪，換成雪那一層。
  *
  * 【三個尺度疊在一起】同一張貼圖用三種大小、三個方向各鋪一次，重複的週期對不上，看不出
  * 格子。遠處每一種尺度各自被 mipmap 平均掉，不必另外照距離淡出。
@@ -31,8 +31,8 @@ import { FIELD_COLORS, type Season } from './season'
  */
 
 const SIZE = 512
-export const DETAIL_LAYER = { grass: 0, soil: 1, crop: 2, gravel: 3 } as const
-const LAYERS = 4
+export const DETAIL_LAYER = { grass: 0, soil: 1, crop: 2, gravel: 3, snow: 4 } as const
+const LAYERS = 5
 
 /** 細節的強度。除錯出口 `__groundDetail` 改它們，同頁對照 */
 export const GROUND_DETAIL = {
@@ -123,7 +123,7 @@ function writeLayer(data: Uint8Array, layer: number, height: Float32Array, tone:
       sq += sx[i]! ** 2 + sy[i]! ** 2
     }
   }
-  // 【坡度的均方根固定】三分之一個通道的範圍：四層的強弱由著色器的係數決定，不看雜訊怎麼疊
+  // 【坡度的均方根固定】三分之一個通道的範圍：各層的強弱由著色器的係數決定，不看雜訊怎麼疊
   const k = 1 / (3 * Math.sqrt(sq / (2 * SIZE * SIZE)))
   const at = layer * SIZE * SIZE * 4
   for (let i = 0; i < SIZE * SIZE; i++) {
@@ -134,7 +134,7 @@ function writeLayer(data: Uint8Array, layer: number, height: Float32Array, tone:
   }
 }
 
-/** 四層的內容。純資料，左右、上下都接得起來 */
+/** 每一層的內容。純資料，左右、上下都接得起來 */
 export function buildGroundDetail(): Uint8Array<ArrayBuffer> {
   const data = new Uint8Array(SIZE * SIZE * 4 * LAYERS)
   const map = (): Float32Array => new Float32Array(SIZE * SIZE)
@@ -158,6 +158,11 @@ export function buildGroundDetail(): Uint8Array<ArrayBuffer> {
   addClods(gravel, 89, 0.4, 31); addNoise(gravel, 13, 0.4, 33); addNoise(gravel, 37, 0.3, 34)
   addNoise(gravelTone, 7, 0.9, 35); addNoise(gravelTone, 19, 0.7, 36); addNoise(gravelTone, 71, 0.6, 37)
   writeLayer(data, DETAIL_LAYER.gravel, gravel, gravelTone)
+  // 雪：風吹出來的長條波紋，中間夾著平緩的雪堆
+  const snow = map(), snowTone = map()
+  addNoise(snow, 4, 1, 41); addNoise(snow, 9, 0.8, 42, 2); addNoise(snow, 27, 0.14, 43, 3)
+  snowTone.set(snow); addNoise(snowTone, 7, 0.6, 44); addNoise(snowTone, 61, 0.25, 45)
+  writeLayer(data, DETAIL_LAYER.snow, snow, snowTone)
   return data
 }
 
@@ -186,38 +191,64 @@ export function groundDetailUniforms(anisotropy: number): Record<string, { value
   }
 }
 
-/** 顏色的自然對數，給著色器比「離這種地多近」 */
-function logColour(hex: number): string {
-  const c = new Color(hex)
-  return `vec3(${Math.log(c.r).toFixed(4)}, ${Math.log(c.g).toFixed(4)}, ${Math.log(c.b).toFixed(4)})`
-}
-
 /** 兩個色的平均，三個分量對數的平均 */
 function logMean(a: number, b: number): string {
   const c = new Color(a).lerp(new Color(b), 0.5)
   return ((Math.log(c.r) + Math.log(c.g) + Math.log(c.b)) / 3).toFixed(4)
 }
 
+/**
+ * 一個季節的地面長什麼樣。`dry`、`wet` 是大塊深淺兩頭的色調倍率，`cover` 是草與作物用哪一層，
+ * `tone` 是那一層深淺的倍率，`hollow` 是低處變暗的倍率，`rows` 是作物行的深淺
+ */
+interface DetailLook {
+  readonly dry: string
+  readonly wet: string
+  readonly cover: 'own' | 'snow'
+  readonly tone: number
+  readonly hollow: number
+  readonly rows: number
+}
+
+const GREEN_LOOK: DetailLook = {
+  dry: 'vec3(1.2, 1.08, 0.98)', wet: 'vec3(0.76, 0.9, 0.84)', cover: 'own', tone: 1, hollow: 1, rows: 0.24,
+}
+const LOOKS: Readonly<Record<Season, DetailLook>> = {
+  summer: GREEN_LOOK,
+  // 枯草與麥茬：濕的地方偏深褐，不偏綠
+  lateAutumn: { ...GREEN_LOOK, dry: 'vec3(1.18, 1.08, 0.94)', wet: 'vec3(0.8, 0.84, 0.82)' },
+  // 【雪的深淺要很小】雪地的田靠幾個百分點的明暗分塊，細節蓋過它就看不出田
+  winterSteppe: {
+    dry: 'vec3(1.03, 1.02, 1.0)', wet: 'vec3(0.93, 0.955, 0.98)', cover: 'snow', tone: 0.3, hollow: 0.35, rows: 0.025,
+  },
+}
+
 /** 作物的行距，m。同一塊田裡 `fieldRow` 給方向 */
 const ROW = { crop: 1.4, soil: 2.33 } as const
 
 /**
- * 著色器的宣告與函式。呼叫端先宣告 `vec4 fieldRow`（`fieldShaders.ts` 的 `fieldGlslWithRows`）。
+ * 著色器的宣告與函式。呼叫端先宣告 `vec4 fieldRow`、`float fieldKind`、`float fieldGrime`（`fieldShaders.ts` 的 `fieldGlslWithRows`）。
  *
  * - `detailCoarse`：幾公尺以上的深淺與色調。烘田色貼圖時算一次，遠處每一幀不必再算
  * - `detailBeyond`：看得比貼圖的一格還細的地方補上的深淺
  * - `detailWarp`：查田色之前把座標歪一點
  * - `detailRead`＋`detailFine`：鏡頭附近逐像素補的細紋、行、凹凸，並寫 `detailSlope`（世界座標的坡度）
  *   與 `detailRough`。地的種類與行的方向由近圖的第二張讀回來
+ *
+ * @param ground 不是田的地面（`landDetail.ts`）的空地色與林地色。給了就沒有 `detailCoarseUnder` ——
+ *   它要田色算式的樹冠色
  */
-export function groundDetailGlsl(season: Season): string {
+export function groundDetailGlsl(season: Season, ground?: { readonly open: number; readonly wood: number }): string {
   const c = FIELD_COLORS[season]
   const layer = DETAIL_LAYER
+  const look = LOOKS[season]
+  const snow = look.cover === 'snow'
+  const cover = (snow ? layer.snow : layer.grass).toFixed(1)
   return `
 uniform highp sampler2DArray uDetail;
 uniform float uDetailOn; uniform float uDetailBump; uniform float uDetailTone; uniform float uDetailWarp;
-const float OPEN_LOG = ${logMean(c.open, c.openAlt)};
-const float WOOD_LOG = ${logMean(c.wood, c.wood)};
+const float OPEN_LOG = ${ground === undefined ? logMean(c.open, c.openAlt) : logMean(ground.open, ground.open)};
+const float WOOD_LOG = ${ground === undefined ? logMean(c.wood, c.wood) : logMean(ground.wood, ground.wood)};
 vec2 detailSlope = vec2(0.0);
 float detailRough = 0.0;
 // detailFine 要的：這一點是哪一種地、它的深淺倍率、中尺度的坡度
@@ -243,44 +274,54 @@ vec2 detailWarp(vec2 w, vec2 gx, vec2 gy) {
   return w + (a * 5.0 + b * 1.6 + e * 0.7) * uDetailWarp;
 }
 
+float detailToneOf(float layer) {
+  return layer == ${layer.gravel.toFixed(1)} ? 0.4 : (layer == ${layer.soil.toFixed(1)} ? 0.36 : (layer == ${layer.crop.toFixed(1)} ? 0.42 : (layer == ${layer.snow.toFixed(1)} ? 0.2 : 0.62)));
+}
+
+// fieldKind 已由 fieldColorAt 寫好
 vec3 detailCoarse(vec3 c, vec2 w, float px) {
   vec3 lc = log(max(c, vec3(1.0e-3)));
-  float soil = 1.0 - smoothstep(0.32, 0.55, distance(lc, ${logColour(c.ploughed)}));
-  float road = 1.0 - smoothstep(0.1, 0.24, distance(lc, ${logColour(c.track)}));
-  float wood = 1.0 - smoothstep(0.25, 0.7, distance(lc, ${logColour(c.wood)}));
-  // 牧草地的藍比作物少，兩邊的亮度範圍重疊
-  float crop = smoothstep(0.45, 0.49, c.b / max(c.g, 1.0e-3)) * (1.0 - wood);
-  float bare = max(soil, road);
-  detailLayer = bare > 0.5 ? (road > soil ? ${layer.gravel.toFixed(1)} : ${layer.soil.toFixed(1)}) : (crop > 0.5 ? ${layer.crop.toFixed(1)} : ${layer.grass.toFixed(1)});
-  detailTone = bare > 0.5 ? (road > soil ? 0.4 : 0.36) : (crop > 0.5 ? 0.42 : 0.62);
+  // 雪那一層在綠地上是沙灘
+  bool bare = fieldKind == ${layer.soil.toFixed(1)} || fieldKind >= ${layer.gravel.toFixed(1)};
+  detailLayer = ${snow ? `bare ? fieldKind : ${cover}` : 'fieldKind'};
+  detailTone = detailToneOf(detailLayer);
 
   vec4 b = detailTap(w, px, detailLayer, 47.0, 0.4536, 0.8912);
   vec4 d = detailTap(w, px, detailLayer, 211.0, -0.6536, 0.7568);
   float z = b.z * 0.42 + d.z * 0.5;
+  detailBase = b.xy * 0.4;
 
   // 【大塊的深淺】幾十到幾百公尺一片的乾與濕：草往枯黃、往深綠各偏一點
   float big = (detailTap(w, px, 0.0, 870.0, 0.2675, 0.9636).z + detailTap(w, px, 0.0, 3700.0, -0.8011, 0.5985).z) * 0.8;
 
   // 【林子的邊】田色在空地與林地之間漸變，寬幾十公尺，近看是一圈糊掉的暗影。照細節把漸變
   // 拆成一塊一塊的落葉與草；兩頭（全是草、全是林地）不動
-  if (crop < 0.5 && bare < 0.01) {
+  if (${snow ? 'false' : `fieldKind == ${layer.grass.toFixed(1)} && fieldGrime < 0.5`}) {
     float f = clamp((OPEN_LOG - dot(lc, vec3(0.3333))) / (OPEN_LOG - WOOD_LOG), 0.0, 1.0);
     float f2 = clamp(f + (z * 0.9 + big * 0.35) * 4.0 * f * (1.0 - f) * uDetailTone, 0.0, 1.0);
     c *= exp((f - f2) * (OPEN_LOG - WOOD_LOG));
   }
+  // 【墊面與鋪面的髒污】兩個尺度的雜訊疊起來，高過門檻的地方是一灘污漬；草地是一塊塊踩禿、潮濕的草
+  if (fieldGrime > 0.5) {
+    float g1 = detailTap(w, px, ${layer.gravel.toFixed(1)}, 293.0, 0.8253, 0.5646).z;
+    float g2 = detailTap(w, px, ${layer.grass.toFixed(1)}, 109.0, -0.3420, 0.9397).z;
+    float g3 = detailTap(w, px, ${layer.gravel.toFixed(1)}, 1013.0, 0.1219, 0.9925).z;
+    float stain = smoothstep(0.08, 0.34, g1 * 0.7 + g2 * 0.45 + g3 * 0.35);
+    c *= (1.0 + 0.24 * g1 + 0.2 * g3) * mix(1.0, bare ? 0.58 : 0.7, stain);
+  }
   float dry = clamp(big * 1.5 + z * 0.6, -1.0, 1.0) * uDetailTone;
-  vec3 tint = mix(vec3(1.0), dry > 0.0 ? vec3(1.2, 1.08, 0.98) : vec3(0.76, 0.9, 0.84), abs(dry) * (1.0 - 0.75 * bare));
-  return c * tint * max(1.0 + (z * detailTone + min(b.w, 0.0) * 0.14) * uDetailTone, 0.25);
+  vec3 tint = mix(vec3(1.0), dry > 0.0 ? ${look.dry} : ${look.wet}, abs(dry) * (bare ? 0.25 : 1.0));
+  return c * tint * max(1.0 + (z * detailTone + min(b.w, 0.0) * ${(0.14 * look.hollow).toFixed(3)}) * uDetailTone, 0.25);
 }
 
-// tree 是 c 裡樹冠色的那一份（闊葉、針葉的份量）：地面著色器會把它減掉換成點的亮度，只能動其餘的地面
+${ground !== undefined ? '' : `// tree 是 c 裡樹冠色的那一份（闊葉、針葉的份量）：地面著色器會把它減掉換成點的亮度，只能動其餘的地面
 vec3 detailCoarseUnder(vec3 c, vec2 w, float px, vec2 tree) {
   vec3 top = tree.x * BROAD_FAR_COLOR + tree.y * CONE_FAR_COLOR;
   float keep = 1.0 - min(tree.x + tree.y, 1.0);
   if (keep < 0.05) return c;
   return top + detailCoarse(max(c - top, vec3(0.0)) / keep, w, px) * keep;
 }
-
+`}
 // 像素比貼圖的一格（texel 公尺）還小的地方：補上烘的那一份存不下的細處，只有深淺
 float detailBeyond(vec2 w, vec2 gx, vec2 gy, float texel) {
   float la = length(gx), lb = length(gy);
@@ -288,20 +329,22 @@ float detailBeyond(vec2 w, vec2 gx, vec2 gy, float texel) {
   float keep = 1.0 - smoothstep(0.4 * texel, 0.9 * texel, px);
   if (keep <= 0.0) return 1.0;
   // 【減的是兩格大的平均】貼圖內插把接近一格大的起伏也抹淡了，連那一段一起補
-  vec4 b = detailTap(w, px, 0.0, 47.0, 0.4536, 0.8912);
-  float z = b.z - detailTap(w, texel * 2.0, 0.0, 47.0, 0.4536, 0.8912).z;
+  vec4 b = detailTap(w, px, ${cover}, 47.0, 0.4536, 0.8912);
+  float z = b.z - detailTap(w, texel * 2.0, ${cover}, 47.0, 0.4536, 0.8912).z;
   detailBase = b.xy * 0.4;
-  return 1.0 + z * 0.42 * keep * uDetailTone;
+  return 1.0 + z * ${(0.42 * look.tone).toFixed(3)} * keep * uDetailTone;
 }
 
 // 細的紋理、行、凹凸。amount 是凹凸淡出的份量、tint 是深淺淡出的份量。呼叫前 detailLayer、detailTone、detailBase、fieldRow 已寫好
 vec3 detailFine(vec3 c, vec2 w0, vec2 gx, vec2 gy, float amount, float tint) {
   bool soil = detailLayer == ${layer.soil.toFixed(1)};
   bool road = detailLayer == ${layer.gravel.toFixed(1)};
-  float bump = road ? 0.3 : (soil ? 0.9 : (detailLayer == ${layer.crop.toFixed(1)} ? 0.45 : 0.51));
+  float bump = road ? 0.3 : (soil ? 0.9 : (detailLayer == ${layer.crop.toFixed(1)} ? 0.45 : (detailLayer == ${layer.snow.toFixed(1)} ? ${snow ? '0.08' : '0.18'} : 0.51)));
 
   const mat2 m = mat2(0.9553, -0.2955, 0.2955, 0.9553);
-  vec4 a = textureGrad(uDetail, vec3(m * w0 / 11.0, detailLayer), m * gx / 11.0, m * gy / 11.0) * 2.0 - 1.0;
+  // 雪堆與沙紋比草葉寬：鋪大一點，近看才不是一格一格的花紋
+  float tile = detailLayer == ${layer.snow.toFixed(1)} ? 31.0 : 11.0;
+  vec4 a = textureGrad(uDetail, vec3(m * w0 / tile, detailLayer), m * gx / tile, m * gy / tile) * 2.0 - 1.0;
   a.xy = a.xy * m;
 
   // 【犁溝與作物行】fieldRow = (行的方向, 垂直於行的座標, 有多深)；行比像素細時淡掉
@@ -312,19 +355,19 @@ vec3 detailFine(vec3 c, vec2 w0, vec2 gx, vec2 gy, float amount, float tint) {
     float across = length(vec2(dot(gx, fieldRow.xy), dot(gy, fieldRow.xy))) / pitch;
     float keep = fieldRow.w * (1.0 - smoothstep(0.2, 0.5, across));
     float ph = fieldRow.z / pitch * 6.2831853 + a.z * 0.6;
-    rows = sin(ph) * keep * (soil ? 0.3 : 0.24);
-    rowSlope = fieldRow.xy * cos(ph) * keep * (soil ? 0.3 : 0.2);
+    rows = sin(ph) * keep * (soil ? ${snow ? '0.16' : '0.3'} : ${look.rows.toFixed(2)});
+    rowSlope = fieldRow.xy * cos(ph) * keep * (soil ? 0.3 : ${snow ? '0.03' : '0.2'});
   }
   detailSlope = ((a.xy * 0.62 + detailBase) * bump + rowSlope) * uDetailBump * amount;
   detailRough = road ? (0.08 + 0.1 * a.z) * amount : 0.0;
-  return c * max(1.0 + (a.z * 0.42 * detailTone + rows + min(a.w, 0.0) * 0.21) * uDetailTone * tint, 0.25);
+  return c * max(1.0 + (a.z * 0.42 * detailTone + rows + min(a.w, 0.0) * ${(0.21 * look.hollow).toFixed(3)}) * uDetailTone * tint, 0.25);
 }
 
 // 近圖烘的那一份（nearInfo）解回 detailFine 要的：地的種類、行的方向
 bool detailRead(vec4 info, vec2 w0) {
   if (info.z < 0.06) return false;
   detailLayer = floor(info.z * 8.0 + 0.5) - 1.0;
-  detailTone = detailLayer == ${layer.gravel.toFixed(1)} ? 0.4 : (detailLayer == ${layer.soil.toFixed(1)} ? 0.36 : (detailLayer == ${layer.crop.toFixed(1)} ? 0.42 : 0.62));
+  detailTone = detailToneOf(detailLayer);
   // 方向在一塊田裡處處相同，拿它乘世界座標當行的座標：每塊田的起點不同，行照樣是直的
   vec2 dir = info.xy * 2.0 - 1.0;
   float len = length(dir);
