@@ -1,0 +1,250 @@
+import { Vector4, type MeshStandardMaterial, type Texture } from 'three'
+import { DETAIL_LAYER, groundDetailUniforms } from '../groundDetail'
+
+/**
+ * # 蒙皮的細節：一片片鋁皮的接縫、鉚釘、鼓凹、反光與漆面的深淺
+ *
+ * 全部在片段著色器照機體座標算，不加三角形。接縫的位置每個機種各給一份（`SkinSeams`），照真機的分片；
+ * 左右對稱，上下共用。
+ *
+ * 【跟著像素淡掉】比像素細的線照覆蓋率變淡，看不清間隔的紋理回到平均值。遠處的敵機因此不閃爍，
+ * 輪廓與顏色和沒有細節時相同。
+ *
+ * 【機翼與平尾靠位置認】上下視裡離中線超過 `bodyHalf` 的就是翼面。
+ */
+
+/** 一段直的接縫：起點與終點（m）。平面是（離中線, z），側面是（z, y） */
+type Seam = readonly [number, number, number, number]
+
+/**
+ * 接縫的位置。`panels` 的線兩側是不同的蒙皮，深淺與反光不同；`lines` 只畫線（艙蓋、翼肋）。
+ * `panels` 的線兩端要停在另一條線或外緣上，否則深淺會在沒有線的地方斷開
+ */
+export interface SkinSeams {
+  /** 機身的環形接縫在哪些 z */
+  readonly frames: readonly number[]
+  readonly plan: { readonly panels: readonly Seam[]; readonly lines: readonly Seam[] }
+  readonly side: { readonly panels: readonly Seam[]; readonly lines: readonly Seam[] }
+  /** 翼面補土磨平：線比較淡，沒有鉚釘 */
+  readonly smoothWing?: boolean
+}
+
+export interface SkinDetail {
+  readonly seams: SkinSeams
+  /**
+   * 接合處的暗部（`public/` 底下，灰階，1 = 沒有遮蔽），版面與塗裝相同。
+   * 由 `test/tools/skin-ao.ts` 從 GLB 烘出來；**GLB 換了或塗裝版面改了要重烘**，否則暗部會錯位
+   */
+  readonly ao: string
+  /** 機身半寬，m */
+  readonly bodyHalf: number
+  /**
+   * 機身兩側的排氣管（機體座標，m）：第一根的前緣 `front`、最後一根的後緣 `back`、高度 `y`，
+   * 煙燻往後拖多長 `length`、每往後 1 m 高度變多少 `drift`
+   */
+  readonly exhaust?: { readonly front: number; readonly back: number; readonly y: number; readonly length: number; readonly drift: number }
+  /** 翼根上面踩得到的範圍（機體座標，m）：離中線 `inner`…`outer`，z 從 `front` 到 `back` */
+  readonly walk?: { readonly inner: number; readonly outer: number; readonly front: number; readonly back: number }
+}
+
+/** 除錯與同頁對照：0 = 不畫 */
+export const SKIN_DETAIL = { on: { value: 1 }, soot: { value: 1 } }
+
+/** 著色器裡接縫陣列的長度：平面與側面合計 */
+const MAX_SEAMS = 48
+/** 接縫半寬；鉚釘離接縫、間距、半徑，m */
+const SEAM = 0.0045
+const RIVET = { off: 0.024, pitch: 0.032, r: 0.0042 } as const
+
+const VERTEX = `
+vSkin = position;`
+
+const n = (v: number): string => v.toFixed(4)
+const G = DETAIL_LAYER.gravel.toFixed(1)
+
+const PARS = `
+varying vec3 vSkin;
+uniform mat3 normalMatrix;
+uniform highp sampler2DArray uDetail;
+uniform sampler2D uSkinAo;
+uniform float uSkinOn;
+uniform float uSkinHalf;
+uniform vec4 uSeam[${MAX_SEAMS}];
+// 平面：接縫到 x 為止分片、到 y 為止只畫線；側面同樣用 z、w
+uniform vec4 uSeamEnd;
+uniform float uSmoothWing;
+uniform float uSkinSoot;
+uniform vec4 uExhaust;
+uniform float uExhaustDrift;
+uniform vec4 uWalk;
+vec3 skinSlope = vec3(0.0);
+float skinAo = 1.0;
+float skinHash(vec2 c) { return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
+float skinLine(float d, float halfW, float px) { return clamp((halfW - abs(d)) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * halfW / px); }
+`
+
+/** 接在金屬遮罩之後：遮罩照原本的塗裝色判定，深淺不影響哪裡算金屬 */
+const SURFACE = `
+if (uSkinOn > 0.5) {
+  vec3 pb = max(fwidth(vSkin), vec3(1.0e-4));
+  bool plan = vMapUv.y < 0.666667;
+  bool wing = plan && abs(vSkin.x) > uSkinHalf;
+  vec2 at = plan ? vec2(abs(vSkin.x), vSkin.z) : vec2(vSkin.z, vSkin.y);
+  vec2 px = plan ? pb.xz : pb.zy;
+  int from = plan ? 0 : int(uSeamEnd.y);
+  int split = int(plan ? uSeamEnd.x : uSeamEnd.z);
+  int to = int(plan ? uSeamEnd.y : uSeamEnd.w);
+  // 最近的接縫多遠、沿著它走到哪裡、一個像素橫跨它多寬；在哪一片
+  float gap = 1.0e3;
+  float along = 0.0;
+  float across = 1.0;
+  float id = 0.0;
+  for (int i = from; i < to; i++) {
+    vec4 s = uSeam[i];
+    vec2 d = s.zw - s.xy;
+    float len = length(d);
+    d /= len;
+    vec2 rel = at - s.xy;
+    float t = dot(rel, d);
+    float c = rel.x * d.y - rel.y * d.x;
+    float q = length(vec2(c, max(max(-t, t - len), 0.0)));
+    if (q < gap) { gap = q; along = t; across = abs(d.y) * px.x + abs(d.x) * px.y; }
+    // 機身的環在平面與側面用同一個鍵，兩個視圖的深淺接得起來
+    if (i < split && c > 0.0 && t >= 0.0 && t <= len) id += skinHash(plan ? s.yw : s.xz);
+  }
+  float smoothed = wing ? uSmoothWing : 0.0;
+  float seen = 1.0 - smoothstep(0.06, 0.25, max(px.x, px.y));
+  float metal = metalnessFactor > 0.0 ? clamp(metalnessFactor / max(metalness, 0.01), 0.0, 1.0) : 0.0;
+
+  // 順著氣流拉長的髒污與褪色，加上不分方向的斑駁
+  vec2 flow = vec2(plan ? vSkin.x : vSkin.y, vSkin.z);
+  float streak = texture(uDetail, vec3(flow.x / 2.3, flow.y / 19.0, ${G})).b * 2.0 - 1.0;
+  vec4 blot = texture(uDetail, vec3(flow.yx / 7.1 + 0.37, ${G})) * 2.0 - 1.0;
+  float tone = fract(id * 3.17 + 0.5) - 0.5;
+  float sheen = fract(id * 7.31 + 0.5) - 0.5;
+  float seam = skinLine(gap, ${n(SEAM)}, across) * (1.0 - 0.2 * smoothed);
+  float grime = exp(-gap / 0.035) * seen * (1.0 - 0.5 * smoothed);
+  float lift = tone * mix(0.12, 0.2, metal) * seen + streak * mix(0.2, 0.07, metal) + blot.b * mix(0.16, 0.05, metal);
+  vec3 col = diffuseColor.rgb * (1.0 + lift);
+  // 褪色的漆往灰白靠
+  float grey = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(col, vec3(grey) * 1.12, (1.0 - metal) * clamp(0.1 + streak * 0.3 + blot.b * 0.2, 0.0, 0.3));
+  col *= (1.0 - 0.14 * grime) * (1.0 - 0.5 * seam);
+
+  // 鉚釘：沿接縫兩側各一排
+  float near = (1.0 - smoothstep(${n(RIVET.r * 0.8)}, ${n(RIVET.r * 2.2)}, max(px.x, px.y))) * (1.0 - smoothed);
+  if (near > 0.0) {
+    float d = length(vec2(gap - ${n(RIVET.off)}, (fract(along / ${n(RIVET.pitch)}) - 0.5) * ${n(RIVET.pitch)}));
+    float w = max(px.x, px.y);
+    col *= 1.0 - 0.3 * near * (1.0 - smoothstep(${n(RIVET.r)} - w, ${n(RIVET.r)} + w, d));
+  }
+
+  // 排氣的煙燻：貼著最後幾根排氣管一小團黑，不到一公尺就淡掉，後面只剩一層薄薄的灰褐色
+  float soot = 0.0;
+  float bare = 0.0;
+  if (uExhaust.w > 0.0 && uSkinSoot > 0.0) {
+    float back = max(0.0, vSkin.z - uExhaust.y);
+    float dy = vSkin.y - uExhaust.z - uExhaustDrift * back;
+    float wide = (0.085 + 0.07 * back) * (dy < 0.0 ? 1.4 : 1.0);
+    float wisp = texture(uDetail, vec3(vSkin.y / 0.9, vSkin.z / 13.0, ${G})).b * 2.0 - 1.0;
+    float body = smoothstep(uExhaust.x, uExhaust.y, vSkin.z) * exp(-dy * dy / (wide * wide))
+      * (1.0 - smoothstep(uSkinHalf + 0.05, uSkinHalf + 0.5, abs(vSkin.x))) * (1.0 + 0.45 * wisp);
+    float black = body * 1.05 * exp(-back / 0.5);
+    float haze = body * 0.68 * exp(-pow(back / uExhaust.w, 1.6));
+    col = mix(col, vec3(0.06, 0.051, 0.042), clamp(haze, 0.0, 0.74) * uSkinSoot);
+    col = mix(col, vec3(0.014, 0.013, 0.012), clamp(black, 0.0, 0.88) * uSkinSoot);
+    soot = clamp(haze + black, 0.0, 0.9) * uSkinSoot;
+    metalnessFactor *= 1.0 - soot;
+  }
+
+  // 翼根的踩踏：漆面磨出一點一點的鋁色，沒有漆的鋁皮是一片磨霧的髒。飛行員從左邊上下，左邊比較重
+  if (uWalk.y > uWalk.x && uSkinSoot > 0.0 && plan && vMapUv.x < 0.5) {
+    float x = abs(vSkin.x);
+    float tread = smoothstep(uWalk.x - 0.05, uWalk.x + 0.05, x) * (1.0 - smoothstep(mix(uWalk.x, uWalk.y, 0.45), uWalk.y, x))
+      * smoothstep(uWalk.z, mix(uWalk.z, uWalk.w, 0.35), vSkin.z) * (1.0 - smoothstep(mix(uWalk.z, uWalk.w, 0.75), uWalk.w, vSkin.z))
+      * (vSkin.x < 0.0 ? 1.0 : 0.8) * uSkinSoot;
+    float grain = texture(uDetail, vec3(vSkin.xz / 1.3, ${G})).b * 2.0 - 1.0;
+    float patches = texture(uDetail, vec3(vSkin.zx / 4.7 + 0.21, ${G})).b * 2.0 - 1.0;
+    float worn = tread * (0.36 + 0.8 * patches + 0.95 * grain);
+    col *= 1.0 - tread * (0.16 + 0.14 * grain + 0.12 * patches) * mix(0.7, 1.6, metal);
+    bare = smoothstep(0.4, 0.52, worn) * (1.0 - metal);
+    col = mix(col, vec3(0.25, 0.255, 0.26) * (1.0 + 0.3 * grain), bare * 0.85);
+    metalnessFactor = mix(metalnessFactor, 0.6, bare);
+    roughnessFactor += 0.22 * tread * metal;
+  }
+
+  skinAo = texture(uSkinAo, vMapUv).r;
+  diffuseColor.rgb = max(col, vec3(0.0)) * mix(0.25, 1.0, skinAo);
+  roughnessFactor = clamp(roughnessFactor + sheen * mix(0.24, 0.26, metal) * seen
+    - streak * mix(0.24, 0.1, metal) + blot.b * mix(0.18, 0.08, metal) + 0.16 * grime + 0.3 * seam, 0.16, 1.0);
+  roughnessFactor = mix(mix(roughnessFactor, 0.96, soot), 0.48, bare);
+
+  // 每一片的朝向差一點點，片裡面隨骨架微微起伏；加上不規則的小凹凸
+  vec2 bulge = vec2(tone, sheen) * mix(0.015, 0.045, metal) * seen;
+  bulge.y += sin(vSkin.z * 12.566) * mix(0.006, 0.014, metal) * seen * (1.0 - smoothed);
+  bulge += blot.rg * mix(0.02, 0.014, metal);
+  float s = vSkin.x < 0.0 ? -1.0 : 1.0;
+  skinSlope = plan ? vec3(bulge.x * s, 0.0, bulge.y) : vec3(0.0, bulge.x, bulge.y);
+}
+`
+
+const NORMAL = `
+if (uSkinOn > 0.5) {
+  vec3 tilt = normalMatrix * skinSlope;
+  normal = normalize(normal + tilt - normal * dot(tilt, normal));
+}`
+
+/** 遮蔽的地方也少映一些天空 */
+const LIGHT = `
+reflectedLight.indirectSpecular *= skinAo;`
+
+/** 粗糙度、金屬遮罩都算完，法線還沒開始 */
+const BEFORE_NORMAL = '#include <normal_fragment_begin>'
+
+/** 接縫攤成著色器的陣列，順序：平面分片、平面線、側面分片、側面線 */
+export function packSeams(s: SkinSeams, bodyHalf: number): { seams: Vector4[]; end: Vector4 } {
+  // 兩個方向相反：平面與側面都是 z 比較小的那一側算「過了線」
+  const planFrames = s.frames.map((z): Seam => [0, z, bodyHalf, z])
+  const sideFrames = s.frames.map((z): Seam => [z, 1, z, -1.5])
+  const all = [[...planFrames, ...s.plan.panels], s.plan.lines, [...sideFrames, ...s.side.panels], s.side.lines]
+  const seams = all.flat().map((v) => new Vector4(...v))
+  if (seams.length > MAX_SEAMS) throw new Error(`接縫 ${seams.length} 條，著色器只放得下 ${MAX_SEAMS}`)
+  const end = [0, 0, 0, 0]
+  all.reduce((n, list, i) => (end[i] = n + list.length), 0)
+  while (seams.length < MAX_SEAMS) seams.push(new Vector4())
+  return { seams, end: new Vector4(...end) }
+}
+
+/**
+ * 掛在 `registerReflective` 之後：接在它改寫的著色器後面。材質要有塗裝貼圖 —— 版面的 UV 用來分上下視與側視
+ */
+export function installSkinDetail(m: MeshStandardMaterial, d: SkinDetail, ao: Texture): void {
+  const compile = m.onBeforeCompile
+  const key = m.customProgramCacheKey.bind(m)
+  const { seams, end } = packSeams(d.seams, d.bodyHalf)
+  m.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer)
+    shader.uniforms['uDetail'] = groundDetailUniforms(4)['uDetail']!
+    shader.uniforms['uSkinAo'] = { value: ao }
+    shader.uniforms['uSkinOn'] = SKIN_DETAIL.on
+    shader.uniforms['uSkinHalf'] = { value: d.bodyHalf }
+    shader.uniforms['uSeam'] = { value: seams }
+    shader.uniforms['uSeamEnd'] = { value: end }
+    shader.uniforms['uSmoothWing'] = { value: d.seams.smoothWing === true ? 1 : 0 }
+    const e = d.exhaust
+    shader.uniforms['uSkinSoot'] = SKIN_DETAIL.soot
+    shader.uniforms['uExhaust'] = { value: e === undefined ? new Vector4() : new Vector4(e.front, e.back, e.y, e.length) }
+    const w = d.walk
+    shader.uniforms['uWalk'] = { value: w === undefined ? new Vector4() : new Vector4(w.inner, w.outer, w.front, w.back) }
+    shader.uniforms['uExhaustDrift'] = { value: e?.drift ?? 0 }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSkin;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX}`)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>${PARS}`)
+      .replace(BEFORE_NORMAL, `${SURFACE}${BEFORE_NORMAL}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${NORMAL}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${LIGHT}`)
+  }
+  m.customProgramCacheKey = () => `${key()}:skin`
+}

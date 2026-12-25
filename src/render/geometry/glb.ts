@@ -11,6 +11,7 @@ import { assetUrl } from '../../core/asset'
 import { countBlades, createPropBlurMaterial } from '../propBlur'
 import { applyLiveryUv, liveryMoveFor, type LiveryLayout } from './livery'
 import { registerReflective } from '../environment'
+import { installSkinDetail, type SkinDetail } from './skinDetail'
 import { smoothNormals } from './smoothNormals'
 
 /**
@@ -69,6 +70,8 @@ export interface GlbAircraft {
    * 任務卡用 `MissionBattle.liveries` 以機種 id 指名變體；沒指名的任務、遭遇戰與機庫用 `livery.url`。
    */
   liveryVariants?: Readonly<Record<string, string>>
+  /** 機身色的面畫蒙皮的接縫、鉚釘與深淺。要有 `livery`（用它的版面） */
+  skin?: SkinDetail
   /**
    * 金屬原色（沒上漆的鋁皮）。畫面效果開著時機身與窗框反射天空像金屬；塗裝裡漆上去的
    * 那幾塊（防眩、紅帶、標誌、辨識帶）照顏色判定維持霧面，見 `environment.ts` 的 `bareMetalMask`
@@ -149,11 +152,12 @@ async function fetchBuffer(url: string): Promise<ArrayBuffer> {
 export async function loadGlbTemplate(id: string, def: GlbAircraft, variant?: string): Promise<GlbTemplate> {
   const url = variant === undefined ? def.livery?.url : def.liveryVariants?.[variant]
   if (variant !== undefined && url === undefined) throw new Error(`機種 ${id} 沒有塗裝變體「${variant}」`)
-  const [buf, livery] = await Promise.all([
+  const [buf, livery, ao] = await Promise.all([
     fetchBuffer(def.url),
     url === undefined ? null : loadLivery(url),
+    def.skin === undefined ? null : loadLivery(def.skin.ao, false),
   ])
-  const t = await parseGlbTemplate(buf, def, livery)
+  const t = await parseGlbTemplate(buf, def, livery, ao)
   templates.set(templateKey(id, variant), t)
   return t
 }
@@ -174,12 +178,13 @@ export function registerGlbTemplate(id: string, t: GlbTemplate, variant?: string
  */
 const liveries = new Map<string, Promise<Texture>>()
 
-function loadLivery(url: string): Promise<Texture> {
+/** `color`：圖是顏色。接合處的暗部不是，照原值讀 */
+function loadLivery(url: string, color = true): Promise<Texture> {
   let t = liveries.get(url)
   if (t === undefined) {
     t = new TextureLoader().loadAsync(assetUrl(url)).then((tex) => {
       tex.flipY = false
-      tex.colorSpace = SRGBColorSpace
+      if (color) tex.colorSpace = SRGBColorSpace
       // 機翼常是斜著看的，沒有異向過濾的話標誌遠一點就糊成一團。three 會壓到顯卡的上限
       tex.anisotropy = 8
       return tex
@@ -196,10 +201,10 @@ export function liveryTexture(url: string): Promise<Texture> {
 
 /**
  * `livery` 是已經載好的塗裝貼圖。node 測試沒有圖可載，傳 null：UV 照留、
- * 材質維持單色。
+ * 材質維持單色。`ao` 是接合處的暗部（`def.skin`），兩張都有才畫蒙皮的細節。
  */
 export async function parseGlbTemplate(
-  buf: ArrayBuffer, def: GlbAircraft, livery: Texture | null = null,
+  buf: ArrayBuffer, def: GlbAircraft, livery: Texture | null = null, ao: Texture | null = null,
 ): Promise<GlbTemplate> {
   // 【`parse` 是非同步的】它的 onLoad 走 Promise，不是同步回呼。照
   // 「GLB 沒有外部資源就會同步完成」寫，拿到的是 null。
@@ -228,6 +233,7 @@ export async function parseGlbTemplate(
   // 外面看得到的漆面與玻璃反射天空；座艙內裝不反射
   const skin = def.bareMetal === true ? 'metal' : def.glossPaint === true ? 'gloss' : 'paint'
   registerReflective(body, skin)
+  if (def.skin !== undefined && livery !== null && ao !== null) installSkinDetail(body, def.skin, ao)
   registerReflective(accent, 'paint')
   registerReflective(frame, skin)
   registerReflective(glass, 'glass')

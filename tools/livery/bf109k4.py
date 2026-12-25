@@ -43,11 +43,10 @@ def main(faces, winter=False):
     L.mottle(SIDE, [RLM81, RLM82], 900, 0.07, seed=3, clip=L.side_above(profile, 0.2))
     L.splinter('left', (RLM81, RLM82), 6, seed=8, clip=L.side_above(profile, 0.78))
     L.splinter('right', (RLM81, RLM82), 6, seed=9, clip=L.side_above(profile, 0.78))
-    L.panels(PLAN + SIDE, 0.5, 0.5, 2)
+    # 分片線與每一片的深淺由遊戲畫（bf109k4.model.ts 的 skin.seams），不進貼圖
     if winter:
         L.whitewash(('top',), seed=65, dirt=0.3, flake=0.05, cell_m=0.8, edges=edges, edge_x=(0.5, 4.8))
         L.whitewash(SIDE, seed=66, dirt=0.3, flake=0.06, cell_m=0.6, clip=L.side_above(profile, 0.2))
-        L.panels(('top',) + SIDE, 0.5, 0.5, 1, seed=73)
 
     # 本土防空色帶
     band = [(BAND[0], BAND[0] + 0.13, RVD_BLUE), (BAND[0] + 0.13, BAND[1] - 0.13, WHITE),

@@ -15,7 +15,6 @@ import sys
 from paint import Livery, PLAN, SIDE, WHITE, BLACK
 
 METAL = (176, 181, 186)
-PANEL_LINE = (120, 124, 130)
 OLIVE = (82, 80, 58)
 RED = (170, 32, 30)
 CODE = (28, 28, 30)
@@ -25,7 +24,6 @@ NOSE_BAND = -2.25
 ANTIGLARE_END = 0.05
 ANTIGLARE_SIDE_Y = 0.30
 ANTIGLARE_HALF_X = 0.30
-FUSELAGE_LINES = (-1.95, -1.20, -0.45, 1.20, 2.40, 3.60, 4.80, 5.70)
 
 FUSELAGE_STAR = (3.15, 0.05, 0.30)   # z, y, 圓半徑
 WING_STAR_X = 4.00
@@ -40,12 +38,6 @@ FUSELAGE_STRIPES_HALF_X = 0.22
 # 上下視裡主翼那一塊的後界（z）。主翼後緣最後到 2.06，平尾搬過來後從 2.56 開始
 WING_REGION_END_Z = 2.3
 
-WING_LINES_X = (1.55, 3.30)
-AILERON = (3.30, 5.25)
-AILERON_CHORD = 0.26
-FLAP = (1.60, 3.25)
-FLAP_CHORD = 0.24
-
 
 def main(faces):
     L = Livery(faces)
@@ -53,32 +45,7 @@ def main(faces):
 
     for v in PLAN + SIDE:
         L.fill(v, METAL)
-    L.panels(PLAN, 0.5, 0.6, 5)
-    L.panels(SIDE, 0.6, 0.45, 5, seed=52)
-
-    # ── 分片線 ───────────────────────────────────────────────
-    for z in FUSELAGE_LINES:
-        for v in PLAN:
-            L.line(v, -0.45, z, 0.45, z, PANEL_LINE)
-        for v in SIDE:
-            L.line(v, z, -1.2, z, 1.0, PANEL_LINE)
-    for v in PLAN:
-        for side in (-1, 1):
-            for x in WING_LINES_X:
-                le, te = edges(x)
-                L.line(v, side * x, le, side * x, te, PANEL_LINE)
-            xs = [1.6 + k * 0.2 for k in range(20)]
-            for a, b in zip(xs, xs[1:]):
-                za = edges(a)[0] + 0.3 * (edges(a)[1] - edges(a)[0])
-                zb = edges(b)[0] + 0.3 * (edges(b)[1] - edges(b)[0])
-                L.line(v, side * a, za, side * b, zb, PANEL_LINE)
-            for (x0, x1), chord in ((AILERON, AILERON_CHORD), (FLAP, FLAP_CHORD)):
-                xs = [x0 + (x1 - x0) * k / 10 for k in range(11)]
-                pts = [(side * x, edges(x)[1] - chord * (edges(x)[1] - edges(x)[0])) for x in xs]
-                for (a0, b0), (a1, b1) in zip(pts, pts[1:]):
-                    L.line(v, a0, b0, a1, b1, PANEL_LINE)
-                for x, (a, b) in ((x0, pts[0]), (x1, pts[-1])):
-                    L.line(v, a, b, side * x, edges(x)[1], PANEL_LINE)
+    # 分片線與每一片的深淺由遊戲畫（p51d.model.ts 的 skin.seams），不進貼圖
 
     # ── 辨識帶（只在下半部） ─────────────────────────────────────
     for k in range(5):
