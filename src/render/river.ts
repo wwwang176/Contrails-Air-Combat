@@ -6,6 +6,7 @@ import { CHANNEL_HALF, type WaterLine } from '../world/riverTypes'
 import { RiverIndex } from '../world/riverIndex'
 import { valueNoise } from './fields'
 import { DETAIL_LAYER, groundDetailTexture } from './groundDetail'
+import type { KeepOutZone } from './keepOutMask'
 
 /**
  * # 河的算繪：水面、河廊排除、河岸林
@@ -322,33 +323,80 @@ function waterGeometry(pos: readonly number[], idx: readonly number[]): BufferGe
   return geo
 }
 
+/** 畫出來的一條河：修順、接好河端的中心線，與每一點左右兩岸的半寬（不含淡出的那一圈），m */
+interface DrawnRiver {
+  readonly line: WaterLine
+  readonly left: readonly number[]
+  readonly right: readonly number[]
+}
+
+/** 同一組河只算一次：排除樹與鋪水面都要，算一次約 0.1 秒 */
+const drawnCache = new WeakMap<readonly WaterLine[], DrawnRiver[]>()
+
+function drawnRivers(lines: readonly WaterLine[]): DrawnRiver[] {
+  const cached = drawnCache.get(lines)
+  if (cached !== undefined) return cached
+  const drawn = lines.map((source) => {
+    const joined = joinEnds(source, lines)
+    const lead = joined.points[0] === source.points[0] ? 0 : 1
+    const line = lapEnds(subdivide(easeBends(joined)))
+    const [widenL, widenR] = gapWiden(line, source, lead + 1 / SUBDIVIDE, lines)
+    const half = (widen: readonly number[], seed: number): number[] => line.points.map((p, i) =>
+      widen[i]! + CHANNEL_HALF + BANK_SWAY * (2 * valueNoise(p[0], p[1], BANK_CELL, seed) - 1))
+    return { line, left: half(widenL, 0x3b1d), right: half(widenR, 0x6e57) }
+  })
+  drawnCache.set(lines, drawn)
+  return drawn
+}
+
+/** 樹離水邊至少多遠，m */
+const TREE_BANK = 3
+
+/**
+ * 畫出來的水面加上 `TREE_BANK`：這裡不長樹。樹照資料的中心線撒，而畫的河修順過、兩岸有進出、
+ * 緊鄰的兩段河之間會補滿，急彎與匯流口離資料的中心線可以差幾十公尺。低檔位的水面照資料的
+ * 中心線畫，也一起擋。
+ */
+export function riverWaterZone(lines: readonly WaterLine[]): KeepOutZone {
+  // 【水面高度的欄位放半寬】`levelNear` 沿最近的那一段內插，查到的就是那裡的半寬
+  const wide = [
+    ...drawnRivers(lines).map(({ line, left, right }) => ({
+      ...line, level: left.map((l, i) => Math.max(l, right[i]!) + TREE_BANK),
+    })),
+    ...lines.map((source) => {
+      const l = lapEnds(joinEnds(source, lines))
+      return { ...l, level: l.points.map(() => CHANNEL_HALF + TREE_BANK) }
+    }),
+  ]
+  // 【一條河一份索引】匯流口兩條河的半寬不同，混在一起查到的是最近那一條的半寬，不是最寬的
+  const parts = wide.map((l) => new RiverIndex([l], Math.max(...l.level)))
+  return {
+    test: (x, z) => parts.some((p) => p.distance(x, z) < p.levelNear(x, z)),
+    near: (x0, z0, x1, z1) => parts.some((p) => p.mayReach(x0, z0, x1, z1)),
+  }
+}
+
 /** 沿中心線鋪一條帶狀的水面 */
 export function buildRiverWater(lines: readonly WaterLine[]): Mesh<BufferGeometry, MeshStandardMaterial[]> {
   const pos: number[] = []
   const bank: number[] = []
   const body: number[] = []
   const edge: number[] = []
-  const drawn = lines.map((source) => {
-    const joined = joinEnds(source, lines)
-    return {
-      source, lead: joined.points[0] === source.points[0] ? 0 : 1, line: lapEnds(subdivide(easeBends(joined))),
-    }
-  })
+  const drawn = drawnRivers(lines)
   // 【離岸距離要看整條河】急彎內側與匯流口，這一站的水邊落在另一段河的水裡；只看自己這一站的話，
   // 河中間會冒出淺色的碎塊。扣掉 `BANK_SWAY`，平直的地方不會蓋掉岸線的進出
   const index = new RiverIndex(drawn.map((d) => d.line), CHANNEL_HALF + BANK_MARGIN)
   const depthIn = (x: number, z: number, own: number): number =>
     Math.min(BANK_STRIP, Math.max(own, CHANNEL_HALF - BANK_SWAY - index.distance(x, z)))
-  for (const { source, lead, line } of drawn) {
-    const [widenL, widenR] = gapWiden(line, source, lead + 1 / SUBDIVIDE, lines)
+  for (const { line, left: halfL, right: halfR } of drawn) {
     const base = pos.length / 3
     const n = line.points.length
     for (let i = 0; i < n; i++) {
       const [nx, nz] = normalAt(line, i)
       const p = line.points[i]!
       const y = line.level[i]!
-      const left = widenL[i]! + CHANNEL_HALF + BANK_SWAY * (2 * valueNoise(p[0], p[1], BANK_CELL, 0x3b1d) - 1)
-      const right = widenR[i]! + CHANNEL_HALF + BANK_SWAY * (2 * valueNoise(p[0], p[1], BANK_CELL, 0x6e57) - 1)
+      const left = halfL[i]!
+      const right = halfR[i]!
       // 由左到右：左水邊外、淡出內緣、岸帶內緣，右邊對稱
       for (const [half, side, own] of [
         [left, 1, -BANK_MARGIN], [left, 1, EDGE_STRIP], [left, 1, BANK_STRIP],

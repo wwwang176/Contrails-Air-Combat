@@ -328,7 +328,7 @@ function createGroundMaterial(
   road: { ids: DataTexture; segments: DataTexture }, map: RoadSegmentMap,
   canopyUniform: { value: DataTexture }, canopy: CanopyMap,
 ): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: ROUGHNESS })
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness: ROUGHNESS })
   m.onBeforeCompile = (shader) => {
     shader.uniforms['uRoadIds'] = { value: road.ids }
     shader.uniforms['uRoadSegs'] = { value: road.segments }
@@ -431,13 +431,27 @@ function buildFarTile(
   const n = FAR_TILE_CELLS + 1
   const positions = new Float32Array(n * n * 3)
   const colors = new Float32Array(n * n * 3)
+  const normals = new Float32Array(n * n * 3)
   const c = new Color()
+  // 高度往外多算一圈，塊與塊的交界兩邊法線才相同
+  const m = n + 2
+  const heights = new Float32Array(m * m)
+  for (let j = 0; j < m; j++) {
+    for (let i = 0; i < m; i++) heights[j * m + i] = farHeight(x0 + (i - 1) * FAR_CELL, z0 + (j - 1) * FAR_CELL)
+  }
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
       const x = x0 + i * FAR_CELL
       const z = z0 + j * FAR_CELL
-      const h = farHeight(x, z)
+      const k = (j + 1) * m + i + 1
+      const h = heights[k]!
       const v = (j * n + i) * 3
+      const nx = (heights[k - 1]! - heights[k + 1]!) / (2 * FAR_CELL)
+      const nz = (heights[k - m]! - heights[k + m]!) / (2 * FAR_CELL)
+      const len = Math.hypot(nx, 1, nz)
+      normals[v] = nx / len
+      normals[v + 1] = 1 / len
+      normals[v + 2] = nz / len
       positions[v] = x
       positions[v + 1] = h
       positions[v + 2] = z
@@ -472,7 +486,7 @@ function buildFarTile(
   geo.setAttribute('position', new BufferAttribute(positions, 3))
   geo.setAttribute('color', new BufferAttribute(colors, 3))
   geo.setIndex(indices)
-  geo.computeVertexNormals()
+  geo.setAttribute('normal', new BufferAttribute(normals, 3))
   geo.computeBoundingSphere()
   return geo
 }

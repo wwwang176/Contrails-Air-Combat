@@ -12,6 +12,7 @@ import type { Season } from './season'
 import type { HeightFieldData } from '../world/heightfield'
 import { SCAR_ATLAS } from './battleScars'
 import { createTerrainBatch } from './terrainBatch'
+import { writeFieldNormal } from './groundGeometry'
 import { matteGround } from './matteGround'
 
 /**
@@ -46,10 +47,7 @@ function buildChunk(
   const nv = n + 1
 
   const positions = new Float32Array(nv * nv * 3)
-  // 【法線讀整張高度場，不用 computeVertexNormals】後者只看得到這一塊的三角形，
-  // 塊與塊的交界兩邊法線不同，地上會有一條 6 km 長的明暗接縫
   const normals = new Float32Array(nv * nv * 3)
-  const last = size - 1
   for (let j = 0; j < nv; j++) {
     const row = r0 + j
     const z = (row - half) * cell
@@ -59,14 +57,7 @@ function buildChunk(
       positions[v] = (col - half) * cell
       positions[v + 1] = data[row * size + col]!
       positions[v + 2] = z
-      const x0 = Math.max(0, col - 1), x1 = Math.min(last, col + 1)
-      const z0 = Math.max(0, row - 1), z1 = Math.min(last, row + 1)
-      const nx = (data[row * size + x0]! - data[row * size + x1]!) / ((x1 - x0) * cell)
-      const nz = (data[z0 * size + col]! - data[z1 * size + col]!) / ((z1 - z0) * cell)
-      const len = Math.hypot(nx, 1, nz)
-      normals[v] = nx / len
-      normals[v + 1] = 1 / len
-      normals[v + 2] = nz / len
+      writeFieldNormal(field, col, row, normals, v)
     }
   }
 

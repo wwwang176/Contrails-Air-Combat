@@ -11,7 +11,7 @@ import { matteGround } from './matteGround'
 export { buildGroundRect, DRAW_FLOOR } from './groundGeometry'
 
 /**
- * 把高度場切成 low-poly 的島。
+ * 把高度場切成 low-poly 的島。明暗在面與面之間平滑過渡，輪廓仍是多邊形。
  *
  * 【頂點高度直接讀 `field.data`，不重算】這是 `render/terrain.ts` 那條鐵律
  * 在渲染這一側的落實：畫出來的頂點與撞地判定查到的值必須是同一個數字。
@@ -28,7 +28,7 @@ export { buildGroundRect, DRAW_FLOOR } from './groundGeometry'
 /** 材質共用一份 —— 48 座島的差異全在頂點色裡 */
 const ROUGHNESS = 0.95
 
-/** 高度分層的顏色。硬分界，不漸層 —— low-poly 的面就是要看得出來 */
+/** 高度分層的顏色：沙與草 */
 const SAND = new Color(0xc2b280)
 const GRASS = new Color(0x4a5f42)
 /**
@@ -107,9 +107,7 @@ export function createIslands(
   coverAt: (x: number, z: number) => number = () => 0,
 ): { object: Object3D; dispose(): void } {
   const group = new Group()
-  const material = new MeshStandardMaterial({
-    vertexColors: true, flatShading: true, roughness: ROUGHNESS,
-  })
+  const material = new MeshStandardMaterial({ vertexColors: true, roughness: ROUGHNESS })
   landDetail(material, { open: GRASS, wood: CANOPY, sandTop: GRASS_MIN_HEIGHT })
   matteGround(material)
   const geometries: BufferGeometry[] = []

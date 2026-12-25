@@ -7,9 +7,8 @@ import { createFloraGeometries, disposeFloraGeometries } from '../../src/render/
 /**
  * 夏季色盤的凍結基準。
  *
- * 【為什麼要凍結】田區的地色與樹冠色之後會加季節參數。農地與群島恆為
- * 夏季，而「夏季不變」這件事沒有錯誤訊息 —— 色值漂一點點畫面還是綠的。
- * 三個雜湊是加參數之前跑出來的，加完必須相同。
+ * 【為什麼要凍結】田區的地色與樹冠色吃季節參數，改別的季節時可能連夏季一起動到，而那沒有錯誤
+ * 訊息 —— 色值漂一點點畫面還是綠的。三個雜湊是認可的夏季畫面，不是要改夏季的話必須相同。
  */
 function hash(s: string): string {
   let h = 2166136261
@@ -22,7 +21,7 @@ function hash(s: string): string {
 
 describe('夏季色盤的凍結基準', () => {
   it('FIELD_GLSL 逐字相同', () => {
-    expect(hash(FIELD_GLSL)).toBe('f1009bcc')
+    expect(hash(FIELD_GLSL)).toBe('522f23a5')
   })
 
   it('fieldSurfaceColor 的取樣表相同', () => {

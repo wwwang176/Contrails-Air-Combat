@@ -48,7 +48,7 @@ import { RAVINES } from '../world/rzhevRavines'
 import { excluding } from './floraExclude'
 import { bakeKeepOut, corridorZone, excludingZones, type KeepOutZone } from './keepOutMask'
 import {
-  buildRiverMeshes, CLEAR_HALF, disposeRiverMeshes, riverBankFlora, setRiverFine, updateRiver, type RiverSet,
+  buildRiverMeshes, CLEAR_HALF, disposeRiverMeshes, riverBankFlora, riverWaterZone, setRiverFine, updateRiver, type RiverSet,
 } from './river'
 import { buildLeunaRivers, leunaRiverPaths, preloadLeunaRivers } from './leunaRiver'
 import { buildLeunaDressing, leunaFeatureZones, preloadLeunaFeatures, type LandDressing } from './leunaFeatures'
@@ -443,6 +443,10 @@ function createInlandTerrain(
     // 【河廊不長樹籬】犁過的方格與樹籬壓到水邊，河會像畫在田上的一條線
     const corridor = corridorZone(rivers.lines, CLEAR_HALF)
     fieldZones.push(corridor)
+    // 沿岸與鎮上的樹照資料的中心線撒，畫出來的水面在急彎與匯流口會漫到它們腳下
+    const water = riverWaterZone(rivers.lines)
+    wildZones.push(water)
+    buildings = excludingZones(buildings, bakeKeepOut([water], maskExtent))
     // 真實地物的建築已經避開河道；程序村沒有，要包河廊
     if (dressing === undefined) buildings = excludingZones(buildings, bakeKeepOut([corridor], maskExtent))
     bank = riverBankFlora(rivers.lines, farm.field.cell * (farm.field.size - 1) / 2 + RIVER_FLORA_BEYOND)

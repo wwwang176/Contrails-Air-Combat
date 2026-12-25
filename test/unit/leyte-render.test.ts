@@ -9,7 +9,7 @@ import {
   distanceToRoad, farUpland, roadTreeClear,
 } from '../../src/world/leyte'
 import {
-  FAR_LAND_NAME, ROAD_COLOR, bakeRoadSegments, createLeyteGround, isLeyteGrass, leyteShade,
+  FAR_LAND_NAME, ROAD_COLOR, bakeRoadSegments, createLeyteGround, isLeyteGrass, LEYTE_TILE_CELLS, leyteShade,
   roadCoverageAt, roadHalfWidthAt, type CanopyMap,
 } from '../../src/render/leyteGround'
 import {
@@ -19,6 +19,7 @@ import {
 import {
   createFloraBuffer, FLORA_STRIDE, FloraKind, type FloraBuffer,
 } from '../../src/core/floraBuffer'
+import { buildGroundRect } from '../../src/render/groundGeometry'
 import { createTerrain } from '../../src/render/terrain'
 import { createOcean } from '../../src/render/ocean'
 
@@ -404,5 +405,23 @@ describe('createTerrain("leyte")', () => {
     expect(t.waterAt(0, 2000)).toBe(-Infinity)
     expect(t.islands.length).toBeGreaterThan(0)
     t.dispose()
+  })
+})
+
+describe('地面的明暗', () => {
+  it('相鄰兩塊網格在交界上的法線相同 —— 地上不會有一條明暗接縫', () => {
+    const cut = LEYTE_TILE_CELLS * 3
+    const at = (c0: number, c1: number): BufferGeometry =>
+      buildGroundRect(field, c0, c1, 0, field.size - 1, () => 0, leyteShade)!
+    const a = at(cut - LEYTE_TILE_CELLS, cut).getAttribute('normal')
+    const b = at(cut, cut + LEYTE_TILE_CELLS).getAttribute('normal')
+    const w = LEYTE_TILE_CELLS + 1
+    let sloped = 0
+    for (let j = 0; j < field.size; j++) {
+      const i = j * w + w - 1, k = j * w
+      expect([a.getX(i), a.getY(i), a.getZ(i)]).toEqual([b.getX(k), b.getY(k), b.getZ(k)])
+      if (a.getY(i) < 0.999) sloped++
+    }
+    expect(sloped).toBeGreaterThan(0)
   })
 })

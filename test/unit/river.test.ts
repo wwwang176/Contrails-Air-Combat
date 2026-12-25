@@ -5,7 +5,9 @@ import {
   CHANNEL_HALF, CLEARANCE, EXTEND_REACH, RiverIndex, extendRivers, riverLines,
   type RiverFile, type WaterLine,
 } from '../../src/world/river'
-import { buildPlainRiverWater, buildRiverMeshes, buildRiverWater, createRiverSet, disposeRiverMeshes, setRiverFine } from '../../src/render/river'
+import { buildPlainRiverWater, buildRiverMeshes, buildRiverWater, createRiverSet, disposeRiverMeshes, riverBankFlora, riverWaterZone, setRiverFine } from '../../src/render/river'
+import { bakeKeepOut, excludingZones } from '../../src/render/keepOutMask'
+import { createFloraBuffer } from '../../src/core/floraBuffer'
 import { createLeuna, LEUNA_RIVER_ENDS } from '../../src/world/leuna'
 import { FARM_EXTENT, outsideZero } from '../../src/world/farmland'
 
@@ -338,6 +340,31 @@ describe('河道的形狀', () => {
     turns.sort((x, y) => x - y)
     expect(turns.length).toBeGreaterThan(3000)
     expect(turns[Math.floor(turns.length * 0.99)]).toBeLessThan(15)
+  })
+
+  it('水裡不長樹：兩種水面的每個頂點都在排除範圍裡，擋掉的只有水邊那幾棵', () => {
+    const zone = riverWaterZone(ALL)
+    const fine = buildRiverWater(ALL).geometry
+    const pos = fine.getAttribute('position') as BufferAttribute
+    const dry: number[] = []
+    // 每一站六點，頭尾兩點在淡出的那一圈外面
+    for (let i = 0; i < pos.count; i++) {
+      if (i % 6 !== 0 && i % 6 !== 5 && !zone.test(pos.getX(i), pos.getZ(i))) dry.push(i)
+    }
+    const plain = buildPlainRiverWater(LINES).geometry.getAttribute('position') as BufferAttribute
+    for (let i = 0; i < plain.count; i++) if (!zone.test(plain.getX(i), plain.getZ(i))) dry.push(-i)
+    expect(dry).toEqual([])
+
+    const trees = riverBankFlora(LINES, HALF)
+    const count = (s: typeof trees): number => {
+      const out = createFloraBuffer(200_000)
+      s(-HALF, -HALF, HALF, HALF, () => 0, out)
+      return out.count
+    }
+    const before = count(trees)
+    const after = count(excludingZones(trees, bakeKeepOut([zone], HALF)))
+    expect(after).toBeLessThan(before)
+    expect(after).toBeGreaterThan(before * 0.9)
   })
 
   /** 【斷掉的河】彎道的水面少一片，從空中看是兩截。沿資料的中心線每一點都要在某個三角形裡 */
