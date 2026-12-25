@@ -10,7 +10,7 @@ F4F-4：1942 年美國海軍，藍灰上面、淺灰下面。
     機身白色機號
 """
 import sys
-from paint import Livery, PLAN, SIDE, WHITE
+from paint import Livery, SIDE, WHITE
 
 BLUE_GRAY = (84, 98, 107)
 LIGHT_GRAY = (176, 178, 176)
@@ -21,8 +21,7 @@ def main(faces):
     edges = L.wing_edges(['F4F_Wing'], 0.9, 5.6)
     profile = L.fuselage_profile(['F4F_Fuselage'])
     L.countershade(BLUE_GRAY, LIGHT_GRAY, profile, 0.55, wave=0.03)
-    L.panels(PLAN, 0.6, 0.6, 3)
-    L.panels(SIDE, 0.6, 0.5, 3, seed=52)
+    # 分片線與每一片的深淺由遊戲畫（f4f4.model.ts 的 skin.seams），不進貼圖
 
     for v in SIDE:
         L.us_star(v, 3.0, 0.2, 0.36, bars=False)

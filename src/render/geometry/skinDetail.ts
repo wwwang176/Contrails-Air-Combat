@@ -142,8 +142,9 @@ if (uSkinOn > 0.5) {
   float metal = metalnessFactor > 0.0 ? clamp(metalnessFactor / max(metalness, 0.01), 0.0, 1.0) : 0.0;
 
   // 褪色是大片柔和的深淺（讀模糊的那幾層）；流痕只從接縫後面開始，往後拖一小段就淡掉，長短不一
-  // 【座標不分視圖】x 與 y 相加：上視與側視的交界在圓的機身上，分開取的話深淺會在那裡斷開
-  vec2 flow = vec2(vSkin.x + vSkin.y, vSkin.z);
+  // 【橫向的座標沿著表面走】機身繞著圓周、機翼順著翼展、垂尾往上，都要一直變；停住不變的地方花紋會被拉成條紋，
+  // 上視與側視分開取則會在交界斷開。最後一項讓左右兩邊不一樣
+  vec2 flow = vec2(0.7 * atan(abs(vSkin.x), vSkin.y) + abs(vSkin.x) - vSkin.y + 0.3 * vSkin.x, vSkin.z);
   float fade = clamp((texture(uDetail, vec3(flow / vec2(5.3, 8.9) + 0.13, ${G}), 5.0).b * 2.0 - 1.0) * 2.4, -1.0, 1.0);
   vec4 blot = texture(uDetail, vec3(flow.yx / 7.1 + 0.37, ${G})) * 2.0 - 1.0;
   float drip = texture(uDetail, vec3(flow.x / 3.1, floor((flow.y - trail) * 4.0) * 0.137, ${G}), 1.0).b * 2.0 - 1.0;
