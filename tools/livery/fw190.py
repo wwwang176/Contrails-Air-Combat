@@ -46,7 +46,7 @@ def main(faces):
         fin = ImageChops.lighter(fin, L.mask(v, ['FW190_Fin']).resize(L.im.size, Image.NEAREST))
         L.rect_on(v, ['FW190_Fin'], 4.8, -1.0, 7.4, 2.0, RLM76)
     L.mottle(SIDE, [RLM81, RLM82], 1000, 0.07, seed=6, clip=fin)
-    L.panels(PLAN + SIDE, 0.5, 0.5, 2)
+    # 分片線與每一片的深淺由遊戲畫（fw190.model.ts 的 skin.seams），不進貼圖
 
     # 本土防空色帶
     third = (BAND[1] - BAND[0]) / 3

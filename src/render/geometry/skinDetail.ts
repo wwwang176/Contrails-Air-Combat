@@ -1,4 +1,4 @@
-import { Vector4, type MeshStandardMaterial, type Texture } from 'three'
+import { Vector2, Vector4, type MeshStandardMaterial, type Texture } from 'three'
 import { DETAIL_LAYER, groundDetailUniforms } from '../groundDetail'
 
 /**
@@ -69,7 +69,9 @@ uniform highp sampler2DArray uDetail;
 uniform sampler2D uSkinAo;
 uniform float uSkinOn;
 uniform float uSkinHalf;
+// 起點、單位方向；長度與分片的鍵
 uniform vec4 uSeam[${MAX_SEAMS}];
+uniform vec2 uSeamLen[${MAX_SEAMS}];
 // 平面：接縫到 x 為止分片、到 y 為止只畫線；側面同樣用 z、w
 uniform vec4 uSeamEnd;
 uniform float uSmoothWing;
@@ -79,7 +81,6 @@ uniform float uExhaustDrift;
 uniform vec4 uWalk;
 vec3 skinSlope = vec3(0.0);
 float skinAo = 1.0;
-float skinHash(vec2 c) { return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
 float skinLine(float d, float halfW, float px) { return clamp((halfW - abs(d)) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * halfW / px); }
 `
 
@@ -95,41 +96,46 @@ if (uSkinOn > 0.5) {
   int split = int(plan ? uSeamEnd.x : uSeamEnd.z);
   int to = int(plan ? uSeamEnd.y : uSeamEnd.w);
   // 最近的接縫多遠、沿著它走到哪裡、一個像素橫跨它多寬；在哪一片
-  float gap = 1.0e3;
+  float gap = 1.0e6;
   float along = 0.0;
   float across = 1.0;
   float id = 0.0;
+  // 前面最近一條橫過氣流的接縫在多前面
+  float trail = 1.0e3;
   for (int i = from; i < to; i++) {
     vec4 s = uSeam[i];
-    vec2 d = s.zw - s.xy;
-    float len = length(d);
-    d /= len;
     vec2 rel = at - s.xy;
-    float t = dot(rel, d);
-    float c = rel.x * d.y - rel.y * d.x;
-    float q = length(vec2(c, max(max(-t, t - len), 0.0)));
-    if (q < gap) { gap = q; along = t; across = abs(d.y) * px.x + abs(d.x) * px.y; }
+    float t = dot(rel, s.zw);
+    float c = rel.x * s.w - rel.y * s.z;
+    float over = t - clamp(t, 0.0, uSeamLen[i].x);
+    float q = c * c + over * over;
+    if (q < gap) { gap = q; along = t; across = abs(s.w) * px.x + abs(s.z) * px.y; }
     // 機身的環在平面與側面用同一個鍵，兩個視圖的深淺接得起來
-    if (i < split && c > 0.0 && t >= 0.0 && t <= len) id += skinHash(plan ? s.yw : s.xz);
+    if (i < split && c > 0.0 && over == 0.0) id += uSeamLen[i].y;
+    float aft = plan ? -c * sign(s.z) : c * sign(s.w);
+    if (over == 0.0 && aft > 0.0 && abs(plan ? s.z : s.w) > 0.7) trail = min(trail, aft);
   }
+  gap = sqrt(gap);
   float smoothed = wing ? uSmoothWing : 0.0;
   float seen = 1.0 - smoothstep(0.06, 0.25, max(px.x, px.y));
   float metal = metalnessFactor > 0.0 ? clamp(metalnessFactor / max(metalness, 0.01), 0.0, 1.0) : 0.0;
 
-  // 順著氣流拉長的髒污與褪色，加上不分方向的斑駁
+  // 褪色是大片柔和的深淺（讀模糊的那幾層）；流痕只從接縫後面開始，往後拖一小段就淡掉，長短不一
   vec2 flow = vec2(plan ? vSkin.x : vSkin.y, vSkin.z);
-  float streak = texture(uDetail, vec3(flow.x / 2.3, flow.y / 19.0, ${G})).b * 2.0 - 1.0;
+  float fade = clamp((texture(uDetail, vec3(flow / vec2(5.3, 8.9) + 0.13, ${G}), 5.0).b * 2.0 - 1.0) * 2.4, -1.0, 1.0);
   vec4 blot = texture(uDetail, vec3(flow.yx / 7.1 + 0.37, ${G})) * 2.0 - 1.0;
+  float drip = texture(uDetail, vec3(flow.x / 3.1, floor((flow.y - trail) * 4.0) * 0.137, ${G}), 1.0).b * 2.0 - 1.0;
+  float stain = smoothstep(0.05, 0.6, drip) * exp(-trail / (0.1 + 0.45 * max(drip, 0.0))) * seen * (1.0 - 0.5 * smoothed);
   float tone = fract(id * 3.17 + 0.5) - 0.5;
   float sheen = fract(id * 7.31 + 0.5) - 0.5;
   float seam = skinLine(gap, ${n(SEAM)}, across) * (1.0 - 0.2 * smoothed);
   float grime = exp(-gap / 0.035) * seen * (1.0 - 0.5 * smoothed);
-  float lift = tone * mix(0.12, 0.2, metal) * seen + streak * mix(0.2, 0.07, metal) + blot.b * mix(0.16, 0.05, metal);
+  float lift = tone * mix(0.12, 0.2, metal) * seen + fade * mix(0.13, 0.05, metal) + blot.b * mix(0.05, 0.03, metal);
   vec3 col = diffuseColor.rgb * (1.0 + lift);
   // 褪色的漆往灰白靠
   float grey = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = mix(col, vec3(grey) * 1.12, (1.0 - metal) * clamp(0.1 + streak * 0.3 + blot.b * 0.2, 0.0, 0.3));
-  col *= (1.0 - 0.14 * grime) * (1.0 - 0.5 * seam);
+  col = mix(col, vec3(grey) * 1.12, (1.0 - metal) * clamp(0.1 + fade * 0.14, 0.0, 0.3));
+  col *= (1.0 - 0.14 * grime) * (1.0 - 0.5 * seam) * (1.0 - 0.3 * stain);
 
   // 鉚釘：沿接縫兩側各一排
   float near = (1.0 - smoothstep(${n(RIVET.r * 0.8)}, ${n(RIVET.r * 2.2)}, max(px.x, px.y))) * (1.0 - smoothed);
@@ -176,13 +182,13 @@ if (uSkinOn > 0.5) {
   skinAo = texture(uSkinAo, vMapUv).r;
   diffuseColor.rgb = max(col, vec3(0.0)) * mix(0.25, 1.0, skinAo);
   roughnessFactor = clamp(roughnessFactor + sheen * mix(0.24, 0.26, metal) * seen
-    - streak * mix(0.24, 0.1, metal) + blot.b * mix(0.18, 0.08, metal) + 0.16 * grime + 0.3 * seam, 0.16, 1.0);
+    - fade * mix(0.14, 0.08, metal) + blot.b * mix(0.08, 0.06, metal) + 0.16 * grime + 0.15 * stain + 0.3 * seam, 0.16, 1.0);
   roughnessFactor = mix(mix(roughnessFactor, 0.96, soot), 0.48, bare);
 
   // 每一片的朝向差一點點，片裡面隨骨架微微起伏；加上不規則的小凹凸
   vec2 bulge = vec2(tone, sheen) * mix(0.015, 0.045, metal) * seen;
   bulge.y += sin(vSkin.z * 12.566) * mix(0.006, 0.014, metal) * seen * (1.0 - smoothed);
-  bulge += blot.rg * mix(0.02, 0.014, metal);
+  bulge += blot.rg * mix(0.01, 0.012, metal);
   float s = vSkin.x < 0.0 ? -1.0 : 1.0;
   skinSlope = plan ? vec3(bulge.x * s, 0.0, bulge.y) : vec3(0.0, bulge.x, bulge.y);
 }
@@ -201,18 +207,38 @@ reflectedLight.indirectSpecular *= skinAo;`
 /** 粗糙度、金屬遮罩都算完，法線還沒開始 */
 const BEFORE_NORMAL = '#include <normal_fragment_begin>'
 
-/** 接縫攤成著色器的陣列，順序：平面分片、平面線、側面分片、側面線 */
-export function packSeams(s: SkinSeams, bodyHalf: number): { seams: Vector4[]; end: Vector4 } {
+/** 0…1 的雜湊：同一個 z 的環在平面與側面得到同一個值 */
+function seamKey(a: number, b: number): number {
+  const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453
+  return v - Math.floor(v)
+}
+
+/**
+ * 接縫攤成著色器的陣列，順序：平面分片、平面線、側面分片、側面線。
+ * `seams` 是起點與單位方向，`lengths` 是長度與分片的鍵，`end` 是各段的終點
+ */
+export function packSeams(s: SkinSeams, bodyHalf: number): { seams: Vector4[]; lengths: Vector2[]; end: Vector4 } {
   // 兩個方向相反：平面與側面都是 z 比較小的那一側算「過了線」
   const planFrames = s.frames.map((z): Seam => [0, z, bodyHalf, z])
   const sideFrames = s.frames.map((z): Seam => [z, 1, z, -1.5])
   const all = [[...planFrames, ...s.plan.panels], s.plan.lines, [...sideFrames, ...s.side.panels], s.side.lines]
-  const seams = all.flat().map((v) => new Vector4(...v))
+  const seams: Vector4[] = []
+  const lengths: Vector2[] = []
+  all.forEach((list, k) => {
+    for (const [a, b, c, d] of list) {
+      const len = Math.hypot(c - a, d - b)
+      seams.push(new Vector4(a, b, (c - a) / len, (d - b) / len))
+      lengths.push(new Vector2(len, k < 2 ? seamKey(b, d) : seamKey(a, c)))
+    }
+  })
   if (seams.length > MAX_SEAMS) throw new Error(`接縫 ${seams.length} 條，著色器只放得下 ${MAX_SEAMS}`)
   const end = [0, 0, 0, 0]
   all.reduce((n, list, i) => (end[i] = n + list.length), 0)
-  while (seams.length < MAX_SEAMS) seams.push(new Vector4())
-  return { seams, end: new Vector4(...end) }
+  while (seams.length < MAX_SEAMS) {
+    seams.push(new Vector4())
+    lengths.push(new Vector2())
+  }
+  return { seams, lengths, end: new Vector4(...end) }
 }
 
 /**
@@ -221,7 +247,7 @@ export function packSeams(s: SkinSeams, bodyHalf: number): { seams: Vector4[]; e
 export function installSkinDetail(m: MeshStandardMaterial, d: SkinDetail, ao: Texture): void {
   const compile = m.onBeforeCompile
   const key = m.customProgramCacheKey.bind(m)
-  const { seams, end } = packSeams(d.seams, d.bodyHalf)
+  const { seams, lengths, end } = packSeams(d.seams, d.bodyHalf)
   m.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer)
     shader.uniforms['uDetail'] = groundDetailUniforms(4)['uDetail']!
@@ -229,6 +255,7 @@ export function installSkinDetail(m: MeshStandardMaterial, d: SkinDetail, ao: Te
     shader.uniforms['uSkinOn'] = SKIN_DETAIL.on
     shader.uniforms['uSkinHalf'] = { value: d.bodyHalf }
     shader.uniforms['uSeam'] = { value: seams }
+    shader.uniforms['uSeamLen'] = { value: lengths }
     shader.uniforms['uSeamEnd'] = { value: end }
     shader.uniforms['uSmoothWing'] = { value: d.seams.smoothWing === true ? 1 : 0 }
     const e = d.exhaust
