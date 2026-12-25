@@ -1,7 +1,7 @@
 import { villageSite } from './flora'
 import { type FloraSource } from '../core/floraBuffer'
 import { regionAt, regionSeed, trackGap, trackWidthAt, REGION_SPACING, type RegionSample } from './fields'
-import { settlementLayout } from './settlements'
+import { settlementLayout, type Yard } from './settlements'
 import { steppeLayout, type Blast, type GardenStrip, type LaneVillage, type StreetRibbon } from './steppeVillage'
 import { FIELD_COLORS, type Season } from './season'
 import type { Place } from '../world/landFeatures'
@@ -100,6 +100,8 @@ export function farmSettlementFlora(half: number): FloraSource {
 export interface Settlements {
   /** 建築與樹 */
   readonly flora: FloraSource
+  /** 每棟房子周圍的院子（草原街村沒有）。**機場與河道旁被清掉的房子也在裡面**，用 `standingYards` 濾 */
+  readonly yards: readonly Yard[]
   /** 屋後的菜園（只有草原街村有） */
   readonly gardens: readonly GardenStrip[]
   /** 支路與岔路的土路帶（只有草原街村有） */
@@ -128,11 +130,10 @@ export function farmSettlements(
     return trackGap(x, z, REG) < trackWidthAt(x, z) + LANE_CLEAR
   }
   if (FIELD_COLORS[season].layout === 'steppe') {
-    return steppeLayout(farmLaneVillages(half), onLane, war?.keepOut, war?.burnRate, war?.large)
+    return { ...steppeLayout(farmLaneVillages(half), onLane, war?.keepOut, war?.burnRate, war?.large), yards: [] }
   }
   // 團狀村與綠地村各半：由站址座標的雜湊挑（`eastOfSaale` 在這裡只是村形的開關）
   const angerdorf = (x: number, z: number): boolean => (mix(Math.imul(Math.round(x), 73856093) ^ Math.round(z)) & 1) === 0
-  return {
-    flora: settlementLayout(farmPlaces(half), onLane, angerdorf).flora, gardens: [], streets: [], blasts: [],
-  }
+  const { flora, yards } = settlementLayout(farmPlaces(half), onLane, angerdorf)
+  return { flora, yards, gardens: [], streets: [], blasts: [] }
 }

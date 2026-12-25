@@ -1,8 +1,10 @@
 import { BufferAttribute, BufferGeometry, Color, Mesh, MeshStandardMaterial } from 'three'
 import { insideSettlement, settlementRadius, type Place } from '../world/landFeatures'
+import { createFloraBuffer, type FloraSource } from '../core/floraBuffer'
 import type { HeightSampler } from '../world/river'
 import { buildDecals, DECAL_LIFT, type DecalGrid, type DecalRegion } from './groundDecal'
 import { MEADOW } from './river'
+import type { Season } from './season'
 import type { GreenPatch, Yard } from './settlements'
 import type { Street } from './townPlan'
 
@@ -91,23 +93,36 @@ export function buildGreens(sample: HeightSampler, greens: readonly GreenPatch[]
   return mesh
 }
 
-/** 院子：踩實的泥與草 */
-const YARD_GROUND = 0x5f5a49
+/** 院子：踩實的泥與草。草原的村有自己的菜園與路（`steppeGeometry.ts`），不鋪 */
+const YARD_GROUND: Readonly<Record<Exclude<Season, 'winterSteppe'>, number>> = { summer: 0x67654a, lateAutumn: 0x5f5a49 }
 /** 院子比房子的外接圓多出去多少，m；中間不透明的那一塊佔半徑的比例 */
 const YARD_MARGIN = 20
 const YARD_CORE = 0.55
 const YARD_SIDES = 8
 
 /**
+ * 房子還在的院子。`buildings` 是清過機場與河道之後、真的要畫的那一個散佈器 —— 不濾的話，
+ * 沒有房子的跑道旁會留一塊院子的印子
+ */
+export function standingYards(yards: readonly Yard[], buildings: FloraSource): Yard[] {
+  const buf = createFloraBuffer(8)
+  return yards.filter((y) => {
+    buf.count = 0
+    buildings(y.x - 0.01, y.z - 0.01, y.x + 0.01, y.z + 0.01, () => 0, buf)
+    return buf.count > 0
+  })
+}
+
+/**
  * 村裡每棟房子周圍的院子，邊緣淡進田裡。沒有它的話犁溝從屋腳底下直直穿過去。相鄰的院子疊起來
  * 連成一片，院子之間空著的地仍是田。
  */
-export function buildYards(sample: HeightSampler, yards: readonly Yard[]): Mesh {
+export function buildYards(sample: HeightSampler, yards: readonly Yard[], season: keyof typeof YARD_GROUND): Mesh {
   const stride = 1 + YARD_SIDES * 2
   const pos = new Float32Array(yards.length * stride * 3)
   const col = new Float32Array(yards.length * stride * 4)
   const idx = new Uint32Array(yards.length * YARD_SIDES * 9)
-  const c = new Color(YARD_GROUND)
+  const c = new Color(YARD_GROUND[season])
   let v = 0
   let t = 0
   const vertex = (x: number, z: number, a: number): void => {

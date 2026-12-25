@@ -905,7 +905,9 @@ export function settlementLayout(
     const p = places[i]!
     const roads = p.kind === 'town' ? roadAngles(p.x, p.z, hubs) : []
     for (const b of settlementPlacements(p, avoid, eastOfSaale(p.x, p.z), occ, churches[i]!, greens, streets, roads)) {
-      if (p.kind !== 'town' && b.kind >= FloraKind.House) yards.push({ x: b.x, z: b.z, reach: footprintReach(b.scale, b.wide) })
+      if (p.kind !== 'town' && b.kind >= FloraKind.House) {
+        yards.push({ x: b.x, z: b.z, reach: footprintReach(b.scale, b.wide) })
+      }
       const k = bucketKey(Math.floor(b.x / TILE_SIZE), Math.floor(b.z / TILE_SIZE))
       const list = buckets.get(k)
       if (list === undefined) buckets.set(k, [b])

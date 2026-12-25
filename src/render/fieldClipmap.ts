@@ -257,8 +257,8 @@ export interface FieldClipmapOptions {
   readonly detail?: boolean
 }
 
-/** 疊圖是哪一種地：草與林地、裸土、鋪面 */
-export type OverlayGround = 'grass' | 'soil' | 'gravel'
+/** 疊圖是哪一種地：草與林地、裸土、鋪面；`yard` 是院子，草的紋理，田色裡的路與鋪面不蓋 */
+export type OverlayGround = 'grass' | 'soil' | 'gravel' | 'yard'
 
 export interface FieldClipmapStats {
   recentres: number
@@ -489,14 +489,16 @@ void main() { gl_FragColor = vCol;${second ? ' treeBake = vec4(0.0, 0.0, 0.0, vC
     const made = groundMats.get(ground)
     if (made !== undefined) return made
     const m = overlayMat.clone()
-    m.uniforms = { ...bakeMat.uniforms, uKind: { value: DETAIL_LAYER[ground] } }
+    m.uniforms = { ...bakeMat.uniforms, uKind: { value: DETAIL_LAYER[ground === 'yard' ? 'grass' : ground] } }
     m.vertexShader = `uniform vec2 uCell0; uniform vec2 uCells; uniform float uMetres;
 attribute vec4 color; varying vec4 vCol; varying vec2 vWorld;
 void main() { vCol = color; vWorld = position.xz; gl_Position = vec4((position.xz / uMetres - uCell0) / uCells * 2.0 - 1.0, 0.0, 1.0); }`
     m.fragmentShader = `varying vec4 vCol; varying vec2 vWorld; uniform float uBakeFar; uniform float uKind; uniform float uMetres;${TREE_OUT(second)}
 ${detailGlsl}
 void main() {
-  fieldKind = uKind;
+${ground === 'yard' ? `  fieldColorAt(vWorld);
+  if (fieldPaved) discard;
+` : ''}  fieldKind = uKind;
   float z = detailTap(vWorld, uMetres, uKind, 47.0, 0.4536, 0.8912).z + detailTap(vWorld, uMetres, uKind, 211.0, -0.6536, 0.7568).z;
   float a = clamp(vCol.a + z * 2.4 * vCol.a * (1.0 - vCol.a) * uDetailOn, 0.0, 1.0);
   gl_FragColor = vec4(uDetailOn > 0.5 ? detailCoarse(vCol.rgb, vWorld, uMetres) : vCol.rgb, a);

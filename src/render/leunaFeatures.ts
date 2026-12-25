@@ -178,7 +178,7 @@ export function buildLeunaDressing(
   const baked = [
     kind(floodplain.buildGround(sample, FLOODPLAIN_EXTENT, FLOODPLAIN_GRID), 'grass'),
     kind(buildSettlementGround(sample, f.places), 'soil'),
-    kind(buildYards(sample, layout.yards), 'grass'),
+    kind(buildYards(sample, layout.yards, 'lateAutumn'), 'yard'),
     kind(buildGreens(sample, layout.greens), 'grass'),
     kind(buildMines(sample, f.mines), 'soil'),
     kind(buildStreets(sample, layout.streets), 'gravel'),

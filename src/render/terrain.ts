@@ -12,6 +12,7 @@ import { CULL } from './cullRuns'
 import { createFieldClipmap, type ClipLevelSpec, type OverlayGround } from './fieldClipmap'
 import { floraSplats } from './buildingBake'
 import { farmLaneVillages, farmSettlements } from './farmSettlements'
+import { buildYards, standingYards } from './settlementGround'
 import { buildBlasts, buildGardens, buildStreets } from './steppeGeometry'
 import { createFarmGround } from './farmGround'
 import { createFarHorizon } from './farHorizon'
@@ -489,9 +490,14 @@ function createInlandTerrain(
     // 【次序】菜園在最底、支路壓過它、彈坑最上（被炸到的房子連路一起炸掉一角）
     if (villages !== null) {
       const sample = (x: number, z: number): number => solid.sample(x, z)
+      if (season !== 'winterSteppe' && villages.yards.length > 0) {
+        const g = buildYards(sample, standingYards(villages.yards, buildings), season).geometry
+        villageGeometry.push(g)
+        clipmap.addOverlay(g, true, false, 'yard')
+      }
       if (villages.gardens.length > 0) villageGeometry.push(buildGardens(sample, villages.gardens))
       if (villages.streets.length > 0) villageGeometry.push(buildStreets(sample, villages.streets))
-      for (const g of villageGeometry) clipmap.addOverlay(g, true)
+      if (steppe) for (const g of villageGeometry) clipmap.addOverlay(g, true)
       if (villages.blasts.length > 0) {
         const g = buildBlasts(sample, villages.blasts)
         villageGeometry.push(g)
