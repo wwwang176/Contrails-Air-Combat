@@ -44,6 +44,34 @@ export const YAK1B_MODEL: GlbAircraft = {
   livery: { url: '/textures/yak1b.png', scale: 100, planZ: 1.86, sideY: 0.32 },
   /** 冬季：白色水洗漆蓋在原本的迷彩上（`tools/livery/yak1b.py --winter`） */
   liveryVariants: { winter: '/textures/yak1b_winter.png' },
+  /**
+   * 兩種塗裝共用。機翼與尾翼是膠合板、後機身蒙布，只有機鼻是鋁板：鉚釘只畫到防火牆，翼根也不畫露出鋁色的掉漆
+   */
+  skin: {
+    ao: '/textures/yak1b_ao.png', bodyHalf: 0.5,
+    seams: {
+      smoothWing: true, rivetsTo: 0.1,
+      // 引擎罩的兩圈、防火牆、背鰭起點
+      frames: [-1.75, -0.45, 0.1, 4.2],
+      plan: {
+        panels: [
+          // 襟翼與副翼的鉸鏈線、兩者之間、副翼外端
+          [0.5, 1.5, 2.6, 1.08], [2.6, 1.08, 4.65, 0.68], [2.6, 1.08, 2.6, 1.45], [4.65, 0.68, 4.65, 0.95],
+          // 平尾：升降舵
+          [0.1, 5.0, 1.72, 5.0],
+        ],
+        // 油箱蓋
+        lines: [[0.95, 0.15, 1.6, 0.15], [0.95, 0.8, 1.6, 0.8], [0.95, 0.15, 0.95, 0.8], [1.6, 0.15, 1.6, 0.8]],
+      },
+      side: {
+        // 方向舵
+        panels: [[5.25, -0.2, 5.25, 1.55]],
+        // 引擎罩上下蓋板、座艙後面的背脊
+        lines: [[-2.12, 0.18, 0.1, 0.22], [-2.12, -0.28, 0.1, -0.3], [2.1, 0.32, 4.2, 0.34]],
+      },
+    },
+    exhaust: { front: -1.6, back: -0.5, y: 0.08, length: 1.5, drift: -0.06 },
+  },
 
   materials: {
     YAK_Body: 'body',

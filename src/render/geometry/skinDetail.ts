@@ -27,10 +27,12 @@ export interface SkinSeams {
   readonly rings?: { readonly from: number; readonly step: number; readonly count: number }
   readonly plan: { readonly panels: readonly Seam[]; readonly lines: readonly Seam[] }
   readonly side: { readonly panels: readonly Seam[]; readonly lines: readonly Seam[] }
-  /** 翼面補土磨平：線比較淡，沒有鉚釘 */
+  /** 翼面補土磨平或是木製：線比較淡，沒有鉚釘 */
   readonly smoothWing?: boolean
   /** 鉚釘多明顯：不填是 1（凸頭），埋頭鉚釘與蒙皮齊平，用 `FLUSH_RIVETS` */
   readonly rivets?: number
+  /** 鉚釘只到這個 z 為止（m）：機鼻是鋁板、後面是蒙布或木板的機種用。不填是整架 */
+  readonly rivetsTo?: number
 }
 
 export interface SkinDetail {
@@ -93,6 +95,7 @@ uniform vec4 uSeamEnd;
 uniform vec3 uRings;
 uniform float uSmoothWing;
 uniform float uRivets;
+uniform float uRivetsTo;
 uniform float uSkinSoot;
 uniform vec4 uExhaust;
 uniform float uExhaustDrift;
@@ -186,7 +189,7 @@ if (uSkinOn > 0.5) {
     float inner = wing ? rivetRow(rowGap(at.x, ${n(RIVET_ROW.rib)}), at.y, px.x, px.y)
       : max(rivetRow(rowGap(vSkin.z, ${n(RIVET_ROW.frame)}), plan ? at.x : at.y, pb.z, plan ? px.x : px.y),
           rivetRow(rowGap(plan ? at.x : at.y, ${n(RIVET_ROW.stringer)}), vSkin.z, plan ? px.x : px.y, pb.z));
-    rivets = max(rivetRow(gap - ${n(RIVET.off)}, along, across, fine), 0.75 * inner * smoothstep(0.03, 0.06, gap)) * (1.0 - smoothed) * uRivets * (1.0 - 0.6 * wash);
+    rivets = max(rivetRow(gap - ${n(RIVET.off)}, along, across, fine), 0.75 * inner * smoothstep(0.03, 0.06, gap)) * (1.0 - smoothed) * uRivets * step(vSkin.z, uRivetsTo) * (1.0 - 0.6 * wash);
     col *= 1.0 - 0.5 * rivets;
   }
 
@@ -321,6 +324,7 @@ export function installSkinDetail(m: MeshStandardMaterial, d: SkinDetail, ao: Te
     shader.uniforms['uSeamEnd'] = { value: end }
     shader.uniforms['uSmoothWing'] = { value: d.seams.smoothWing === true ? 1 : 0 }
     shader.uniforms['uRivets'] = { value: d.seams.rivets ?? 1 }
+    shader.uniforms['uRivetsTo'] = { value: d.seams.rivetsTo ?? 1000 }
     const e = d.exhaust
     shader.uniforms['uSkinSoot'] = SKIN_DETAIL.soot
     shader.uniforms['uExhaust'] = { value: e === undefined ? new Vector4() : new Vector4(e.front, e.back, e.y, e.length) }

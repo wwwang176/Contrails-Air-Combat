@@ -18,7 +18,7 @@ Ju 87 B-2：1940 年俯衝轟炸聯隊（StG 2）。
     白漆上面，所以不被蓋掉。
 """
 import sys
-from paint import Livery, PLAN, SIDE, BLACK
+from paint import Livery, SIDE, BLACK
 
 RLM70 = (62, 72, 56)
 RLM71 = (86, 98, 72)

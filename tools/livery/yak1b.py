@@ -13,7 +13,7 @@ Yak-1B：蘇軍戰鬥機。
     露出原本的迷彩，下面仍是淺藍；紅星畫在白漆上面，白邊再加一圈細紅邊（白底上才襯得出來）。
 """
 import sys
-from paint import Livery, PLAN, SIDE, SS
+from paint import Livery, SIDE, SS
 
 # 參考圖各區域中位數的明暗再壓深一階：遊戲裡有日照與霧，照原值畫會過亮
 GREEN = (118, 128, 80)
@@ -41,11 +41,10 @@ def main(faces, winter=False):
     L.waves(['top'], DARK, seed=41, cell_m=1.1, stretch=2.2, coverage=0.45)
     L.waves(SIDE, DARK, seed=42, cell_m=0.5, stretch=2.5, coverage=0.45,
             clip=L.side_above(profile, DEMARCATION))
-    L.panels(PLAN + SIDE, 0.8, 0.5, 2)
+    # 分片線與每一片的深淺由遊戲畫（yak1b.model.ts 的 skin.seams），不進貼圖
     if winter:
         L.whitewash(('top',), seed=63, dirt=0.3, flake=0.05, cell_m=0.8, edges=edges, edge_x=(1.0, 4.6))
         L.whitewash(SIDE, seed=64, dirt=0.3, flake=0.06, cell_m=0.6, clip=L.side_above(profile, DEMARCATION))
-        L.panels(('top',) + SIDE, 0.8, 0.5, 1, seed=72)
 
     for v in SIDE:
         L.red_star(v, STAR_Z, STAR_Y, STAR_R, border, outer)
