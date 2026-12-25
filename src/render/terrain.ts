@@ -554,6 +554,7 @@ function createInlandTerrain(
       vegetation.setPointLight(p.foliage, p.foliageTint)
       groundHaze.value = p.groundHaze ?? 0
       viewShade.setPalette(p)
+      clipmap?.setPalette(p)
     },
     viewShade,
     islands: farm.hills,

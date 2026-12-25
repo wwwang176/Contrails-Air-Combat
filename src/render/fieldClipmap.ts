@@ -1,5 +1,5 @@
 import {
-  AddEquation, CustomBlending, DoubleSide, Group, OneFactor, OneMinusSrcAlphaFactor, SrcAlphaFactor, LinearFilter, LinearMipmapLinearFilter, NearestFilter, Mesh, MeshStandardMaterial, OrthographicCamera,
+  AddEquation, Color, CustomBlending, DoubleSide, Group, OneFactor, OneMinusSrcAlphaFactor, SrcAlphaFactor, LinearFilter, LinearMipmapLinearFilter, NearestFilter, Mesh, MeshStandardMaterial, OrthographicCamera,
   PlaneGeometry, RGFormat, Scene, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget,
   type BufferGeometry, type DataTexture, type WebGLProgramParametersWithUniforms, type WebGLRenderer,
 } from 'three'
@@ -9,7 +9,8 @@ import {
   OPEN_CONIFER_SHARE, OPEN_TREE_SCALE, OPEN_WOOD_DENSITY, WOOD_GRID, type RegionCandidates,
 } from './fields'
 import { type SiteLayout } from './siteSurface'
-import { SCAR_ATLAS } from './battleScars'
+import { litScarsGlsl, SCAR_ATLAS } from './battleScars'
+import { DAY_PALETTES, paletteSunDir, type DayPalette } from './timeOfDay'
 import type { Season } from './season'
 import { matteGround } from './matteGround'
 import { DRAWN_TILES_N, type DrawnTiles } from './drawnTiles'
@@ -289,6 +290,8 @@ export interface FieldClipmap {
    * 不畫（那時 `replaces` 的那一份畫滿全圖）
    */
   beyondFar(mesh: Mesh): void
+  /** 換時段。有戰場痕跡的地圖把坑壁的明暗烘在田色裡，光線變了就整張重烘；其他地圖沒有作用 */
+  setPalette(p: DayPalette): void
   /** 每幀叫，該挪窗就烘 */
   update(camX: number, camZ: number): void
   /**
@@ -340,7 +343,23 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
   const detail = opts.detail === true
   /** 烘圖有沒有第二個輸出：樹冠份量、近圖的細紋資料都寫在那裡 */
   const second = tree || detail
-  const glsl = fieldGlslWithSite(opts.season, opts.site, cand !== undefined, opts.open ?? false, second)
+  const scars = opts.site?.scars !== undefined
+  const plain = fieldGlslWithSite(opts.season, opts.site, cand !== undefined, opts.open ?? false, second)
+  const glsl = scars ? litScarsGlsl(plain) : plain
+  /** 彈坑與壕溝受光要的太陽方向與照度，烘圖與地面共用 */
+  const scarSun = { value: new Vector3() }
+  const scarLight = { value: new Vector2() }
+  const luma = (hex: number): number => {
+    const c = new Color(hex)
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+  }
+  const lightScars = (p: DayPalette): void => {
+    paletteSunDir(p, scarSun.value)
+    scarLight.value.set(
+      p.hemiIntensity * luma(p.hemiSky) + p.ambientIntensity * luma(p.ambientColor), p.sunIntensity * luma(p.sunColor),
+    )
+  }
+  lightScars(DAY_PALETTES.noon)
   const detailGlsl = detail ? fieldGlslWithRows(glsl, opts.site?.padHex !== undefined) + groundDetailGlsl(opts.season) : ''
   /**
    * 候選表的兩個 uniform，加上戰場痕跡的圖集（有的話）；烘圖材質與地面材質各掛一份
@@ -351,7 +370,7 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
       uRegionCand: { value: cand.texture },
       uRegionCandRect: { value: new Vector4(cand.table.gx0, cand.table.gz0, cand.table.blocksX, cand.table.blocksZ) },
     }),
-    ...(opts.site?.scars === undefined ? {} : { uScarAtlas: SCAR_ATLAS }),
+    ...(opts.site?.scars === undefined ? {} : { uScarAtlas: SCAR_ATLAS, uScarSun: scarSun, uScarLight: scarLight }),
   })
   const anisotropy = renderer.capabilities.getMaxAnisotropy()
   /**
@@ -943,6 +962,12 @@ uniform vec2 uFarCentre; uniform float uFarSpan;`)
         return `最外層：${horizon.m.toFixed(0)} m／格（±${km(horizon.span / 2)}），田與疊圖都烘`
       }
       return '最外層外：最外層的平均色＋粗網格'
+    },
+    setPalette(p) {
+      if (!scars) return
+      const sun = scarSun.value.clone(), light = scarLight.value.clone()
+      lightScars(p)
+      if (!sun.equals(scarSun.value) || !light.equals(scarLight.value)) onRestored()
     },
     setInnerRadius(m) { if (!detail) U.uInner.value = m },
     setFineRadius(m) { if ('uFine' in U) (U.uFine as { value: number }).value = m },
