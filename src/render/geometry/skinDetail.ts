@@ -173,6 +173,9 @@ if (uSkinOn > 0.5) {
   vec3 col = diffuseColor.rgb * (1.0 + lift);
   // 褪色的漆往灰白靠
   float grey = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  // 冬季的白漆是臨時刷上去的一層水性漆，填平了鉚釘與接縫：越白（漆越厚）越淡，磨薄露出底色的地方照舊
+  float wash = smoothstep(0.45, 0.75, grey) * (1.0 - metal);
+  seam *= 1.0 - 0.35 * wash;
   col = mix(col, vec3(grey) * 1.12, (1.0 - metal) * clamp(0.1 + fade * 0.14, 0.0, 0.3));
   col *= (1.0 - 0.14 * grime) * (1.0 - 0.5 * seam) * (1.0 - 0.3 * stain);
 
@@ -183,7 +186,7 @@ if (uSkinOn > 0.5) {
     float inner = wing ? rivetRow(rowGap(at.x, ${n(RIVET_ROW.rib)}), at.y, px.x, px.y)
       : max(rivetRow(rowGap(vSkin.z, ${n(RIVET_ROW.frame)}), plan ? at.x : at.y, pb.z, plan ? px.x : px.y),
           rivetRow(rowGap(plan ? at.x : at.y, ${n(RIVET_ROW.stringer)}), vSkin.z, plan ? px.x : px.y, pb.z));
-    rivets = max(rivetRow(gap - ${n(RIVET.off)}, along, across, fine), 0.75 * inner * smoothstep(0.03, 0.06, gap)) * (1.0 - smoothed) * uRivets;
+    rivets = max(rivetRow(gap - ${n(RIVET.off)}, along, across, fine), 0.75 * inner * smoothstep(0.03, 0.06, gap)) * (1.0 - smoothed) * uRivets * (1.0 - 0.6 * wash);
     col *= 1.0 - 0.5 * rivets;
   }
 
@@ -215,7 +218,8 @@ if (uSkinOn > 0.5) {
     float patches = texture(uDetail, vec3(vSkin.zx / 4.7 + 0.21, ${G})).b * 2.0 - 1.0;
     float worn = tread * (0.36 + 0.8 * patches + 0.95 * grain);
     col *= 1.0 - tread * (0.16 + 0.14 * grain + 0.12 * patches) * mix(0.7, 1.6, metal);
-    bare = smoothstep(0.42, 0.62, worn) * 0.5 * (1.0 - metal);
+    // 白漆上鋁色比漆暗得多，同樣的濃度會變成一大塊深灰
+    bare = smoothstep(0.42, 0.62, worn) * 0.5 * (1.0 - metal) * mix(1.0, 0.35, smoothstep(0.2, 0.5, grey));
     col = mix(col, vec3(0.17, 0.172, 0.172) * (1.0 + 0.3 * grain), bare * 0.85);
     metalnessFactor = mix(metalnessFactor, 0.25, bare);
     roughnessFactor += 0.22 * tread * metal;
