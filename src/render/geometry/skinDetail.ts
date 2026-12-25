@@ -1,4 +1,4 @@
-import { Vector2, Vector4, type MeshStandardMaterial, type Texture } from 'three'
+import { Vector2, Vector3, Vector4, type MeshStandardMaterial, type Texture } from 'three'
 import { DETAIL_LAYER, groundDetailUniforms } from '../groundDetail'
 
 /**
@@ -23,6 +23,8 @@ type Seam = readonly [number, number, number, number]
 export interface SkinSeams {
   /** 機身的環形接縫在哪些 z */
   readonly frames: readonly number[]
+  /** 等距的機身環：第一圈的 z、間距、幾圈。著色器直接算出最近的一圈，圈數不影響成本 */
+  readonly rings?: { readonly from: number; readonly step: number; readonly count: number }
   readonly plan: { readonly panels: readonly Seam[]; readonly lines: readonly Seam[] }
   readonly side: { readonly panels: readonly Seam[]; readonly lines: readonly Seam[] }
   /** 翼面補土磨平：線比較淡，沒有鉚釘 */
@@ -79,6 +81,7 @@ uniform vec4 uSeam[${MAX_SEAMS}];
 uniform vec2 uSeamLen[${MAX_SEAMS}];
 // 平面：接縫到 x 為止分片、到 y 為止只畫線；側面同樣用 z、w
 uniform vec4 uSeamEnd;
+uniform vec3 uRings;
 uniform float uSmoothWing;
 uniform float uSkinSoot;
 uniform vec4 uExhaust;
@@ -121,6 +124,17 @@ if (uSkinOn > 0.5) {
     if (i < split && c > 0.0 && over == 0.0) id += uSeamLen[i].y;
     float aft = plan ? -c * sign(s.z) : c * sign(s.w);
     if (over == 0.0 && aft > 0.0 && abs(plan ? s.z : s.w) > 0.7) trail = min(trail, aft);
+  }
+  if (uRings.z > 0.5) {
+    float over = plan ? max(at.x - uSkinHalf, 0.0) : max(max(at.y - 1.0, -1.5 - at.y), 0.0);
+    float turn = (vSkin.z - uRings.x) / uRings.y;
+    float c = (turn - clamp(floor(turn + 0.5), 0.0, uRings.z - 1.0)) * uRings.y;
+    float q = c * c + over * over;
+    if (q < gap) { gap = q; along = plan ? at.x : 1.0 - at.y; across = plan ? px.y : px.x; }
+    if (over == 0.0) {
+      id += fract(sin(clamp(uRings.z - 1.0 - floor(turn), 0.0, uRings.z) * 12.9898) * 43.7585);
+      if (turn > 0.0) trail = min(trail, (turn - min(floor(turn), uRings.z - 1.0)) * uRings.y);
+    }
   }
   gap = sqrt(gap);
   float smoothed = wing ? uSmoothWing : 0.0;
@@ -203,14 +217,16 @@ if (uSkinOn > 0.5) {
 
   skinAo = texture(uSkinAo, vMapUv).r;
   diffuseColor.rgb = max(col, vec3(0.0)) * mix(0.25, 1.0, skinAo);
-  roughnessFactor = clamp(roughnessFactor + sheen * mix(0.24, 0.26, metal) * seen
-    - fade * mix(0.14, 0.08, metal) + blot.b * mix(0.08, 0.06, metal) + 0.16 * grime + 0.15 * stain + 0.3 * seam, 0.16, 1.0);
+  // 光面漆的反光很集中，粗糙度差一點就碎成雲塊：越光滑起伏越小
+  float matte = mix(smoothstep(0.2, 0.55, roughnessFactor), 1.0, metal);
+  roughnessFactor = clamp(roughnessFactor + sheen * mix(0.24, 0.26, metal) * seen * mix(0.4, 1.0, matte)
+    - fade * mix(0.14, 0.08, metal) * matte + blot.b * mix(0.08, 0.06, metal) * matte + 0.16 * grime + 0.15 * stain + 0.3 * seam, 0.16, 1.0);
   roughnessFactor = mix(mix(roughnessFactor, 0.96, soot), 0.68, bare);
 
   // 每一片的朝向差一點點，片裡面隨骨架微微起伏；加上不規則的小凹凸
   vec2 bulge = vec2(tone, sheen) * mix(0.015, 0.045, metal) * seen;
   bulge.y += sin(vSkin.z * 12.566) * mix(0.006, 0.014, metal) * seen * (1.0 - smoothed);
-  bulge += blot.rg * mix(0.01, 0.012, metal);
+  bulge += blot.rg * mix(0.01, 0.012, metal) * mix(0.4, 1.0, matte);
   float s = vSkin.x < 0.0 ? -1.0 : 1.0;
   skinSlope = plan ? vec3(bulge.x * s, 0.0, bulge.y) : vec3(0.0, bulge.x, bulge.y);
 }
@@ -283,6 +299,8 @@ export function installSkinDetail(m: MeshStandardMaterial, d: SkinDetail, ao: Te
     const e = d.exhaust
     shader.uniforms['uSkinSoot'] = SKIN_DETAIL.soot
     shader.uniforms['uExhaust'] = { value: e === undefined ? new Vector4() : new Vector4(e.front, e.back, e.y, e.length) }
+    const r = d.seams.rings
+    shader.uniforms['uRings'] = { value: r === undefined ? new Vector3() : new Vector3(r.from, r.step, r.count) }
     const g = d.troughs
     shader.uniforms['uTrough'] = { value: g === undefined ? new Vector4() : new Vector4(g.x, g.front, g.back, 1) }
     shader.uniforms['uTroughAbove'] = { value: g?.above ?? 0 }
