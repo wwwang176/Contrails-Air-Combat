@@ -280,6 +280,10 @@ function glslVec3(c: Color): string {
  * 樹、樹冠畫成圓。**平均起來與頂點色相同**，所以一個像素蓋很多格時（遠處）淡回
  * 頂點色，不會閃也不會變暗。
  *
+ * 【遠山的林子一片一片】頂點 500 m 一個，覆蓋率又是期望值，整片山是同一個綠。照幾百公尺到
+ * 幾公里的雜訊把它分成密林與草坡：密的地方加倍再多一成、疏的地方
+ * 留兩成；平地也有一叢一叢的林子，場地邊界才看不出一條直線。
+ *
  * 【雜湊用整數】世界座標到幾萬公尺，`fract(sin(…))` 那種浮點雜湊在那個量級會
  * 失去精度、排出條紋。
  */
@@ -296,6 +300,14 @@ function canopyGlsl(map: CanopyMap): string {
     } else {
       vec3 dg = ${grass} - ${canopy};
       float cov = clamp(dot(${grass} - diffuseColor.rgb, dg) / dot(dg, dg), 0.0, 1.0);
+      if (cov > 0.0 && uDetailOn > 0.5) {
+        float far = max(length(dFdx(vRoadXZ)), length(dFdy(vRoadXZ))) * 0.5;
+        float patches = detailTap(vRoadXZ, far, 0.0, 1700.0, 0.6157, 0.7880).z * 0.8
+          + detailTap(vRoadXZ, far, 0.0, 5300.0, 0.8253, 0.5646).z
+          + detailTap(vRoadXZ, far, 0.0, 14100.0, -0.3420, 0.9397).z;
+        cov = clamp(mix(cov * 0.2, cov * 2.2 + 0.12, smoothstep(-0.05, 0.22, patches)), 0.0, 0.85);
+        diffuseColor.rgb = ${grass} - dg * cov;
+      }
       vec2 q = vRoadXZ / ${FAR_TREE_CELL.toFixed(1)};
       float fade = 1.0 - smoothstep(0.35, 0.9, length(fwidth(q)));
       if (cov > 0.0 && fade > 0.0) {

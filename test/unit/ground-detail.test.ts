@@ -35,10 +35,30 @@ describe('地面細節的貼圖', () => {
 
 describe('田色的算式另外寫出作物行', () => {
   const plain = fieldGlsl('summer', false, true, true)
-  const rows = fieldGlslWithRows(plain)
+  const rows = fieldGlslWithRows(plain, 'summer')
 
-  it('只多寫 fieldRow 與 fieldKind：拿掉那幾行，剩下的與原來逐字相同', () => {
-    expect(rows.split('\n').filter((l) => !l.includes('fieldRow') && !l.includes('fieldKind') && !l.includes('fieldPaved') && !l.includes('fieldGrime')).join('\n')).toBe(plain)
+  it('田界、樹籬、樹林、空地的判斷與原來逐字相同：真的樹照它們種', () => {
+    const body = (g: string): string => g.slice(g.indexOf('vec3 fieldColorAt('))
+    // 只有這幾件事可以不同：另外寫出的變數、作物的色階、凹路的顏色
+    const extra = /fieldRow|fieldKind|fieldPaved|fieldGrime|meadowPx|trackSurf|trackCover|TRACK_COLOR/
+    const strip = (g: string): string => body(g)
+      .replace(/ {4}(vec2 mid = |int t = )[\s\S]*?(?= {4}float k = )/, '')
+      .split('\n').filter((l) => !extra.test(l)).join('\n')
+    expect(strip(plain)).toContain('bool isHedge = ')
+    expect(strip(plain)).toContain('if (isOpenParcel(parcel, fh)) {')
+    expect(strip(rows)).toBe(strip(plain))
+    const wood = (g: string): string => g.slice(g.indexOf('float openWoodNoise('), g.indexOf('}', g.indexOf('float openWoodCover(')))
+    expect(wood(rows)).toBe(wood(plain))
+  })
+
+  it('每個季節都接得上', () => {
+    for (const season of ['summer', 'lateAutumn', 'winterSteppe'] as const) {
+      const glsl = fieldGlslWithRows(fieldGlsl(season, false, true, true), season)
+      expect(glsl.match(/trackSurface\(world/g)).toHaveLength(1)
+      expect(glsl.match(/int blended = /g)).toHaveLength(1)
+      // 草原沒有空地
+      expect(glsl.includes('c = meadow(c, w);')).toBe(season !== 'winterSteppe')
+    }
   })
 
   it('空地與樹籬底下沒有行', () => {
@@ -57,7 +77,7 @@ describe('田色的算式另外寫出作物行', () => {
   it('廠區與機場：沒有一格一格的髒污與鋸齒邊，鋪面算碎石、野戰機場的墊面算草', () => {
     for (const site of [LEUNA_SITE, POLTAVA_SITE, ASCH_SITE]) {
       const grass = site.padHex !== undefined
-      const glsl = fieldGlslWithRows(fieldGlslWithSite('summer', site, false, true, true), grass)
+      const glsl = fieldGlslWithRows(fieldGlslWithSite('summer', site, false, true, true), 'summer', grass)
       expect(glsl).toContain('float siteGrime = 1.0;')
       expect(glsl).not.toMatch(/fieldHash2\(int\(floor\([^()]+\)\), -?\d+\) & 0xffu/)
       expect(glsl).toContain('fieldPaved = true;')

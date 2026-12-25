@@ -346,7 +346,8 @@ float stripe(vec2 q, float period, float amp) {
 // 它只解析幾何邊緣，而片段著色器一個像素只跑一次。
 //
 // d 是到帶中心線的距離（非負），halfW 是半寬，w 是像素在地面上的半足跡。
-// 回傳的是那條帶在 [d - w, d + w] 這一段裡佔的比例。
+// 回傳的是那條帶在 [d - w, d + w] 這一段裡佔的比例。帶是 [-halfW, halfW]，中線的
+// 兩側都要算：只算一側的話中線上只剩一半，一條路中間會有一道淺色的縫，看起來像兩條。
 //
 // 【極限行為】w → 無限大時趨近 halfW / w，也就是那條帶在像素裡的真實面積
 // 比：細線變淡，不是變寬。smoothstep 沒有這個
@@ -354,7 +355,7 @@ float stripe(vec2 q, float period, float amp) {
 //
 // 【參數不能叫 half】那是 GLSL 的保留字。
 float bandCoverage(float d, float halfW, float w) {
-  return clamp((min(d + w, halfW) - max(d - w, 0.0)) / (2.0 * w), 0.0, 1.0);
+  return clamp((min(d + w, halfW) - max(d - w, -halfW)) / (2.0 * w), 0.0, 1.0);
 }
 ${trackGlsl()}
 float fieldEdgeAt(int k, float cell, int salt) {
@@ -756,6 +757,115 @@ ${rects.map((b) => `  q = max(abs(p - vec2(${((b.x0 + b.x1) / 2).toFixed(1)}, ${
 `
 }
 
+/**
+ * 有細節的地面上，凹路與空地的顏色。`road` 是路面，`verge` 是路緣踩過的草；
+ * `straw`、`damp` 是空地上乾枯與低濕的草，`path` 是踩出來的小徑
+ */
+const GROUND_LOOKS: Readonly<Record<Season, {
+  readonly road: number; readonly verge: number
+  readonly straw: number; readonly damp: number; readonly path: number
+}>> = {
+  summer: { road: 0xaea288, verge: 0x767453, straw: 0x928a5e, damp: 0x4b5a37, path: 0x8f8266 },
+  // 雨後的土路：路面是磨平發亮的泥，兩旁翻起的土發暗
+  lateAutumn: { road: 0x968b7a, verge: 0x574c3b, straw: 0x8a7d56, damp: 0x474632, path: 0x574c3c },
+  // 路面是壓實的雪混著泥，路緣是推開的雪
+  winterSteppe: { road: 0x75777a, verge: 0xa4a9ad, straw: 0xe2e7eb, damp: 0xd6dce2, path: 0xb8bcc0 },
+}
+
+/**
+ * `vec4 trackSurface(vec2 w, float gap, float px)`：凹路這一點的顏色與份量，並寫 `trackRoad`（1 = 路面）。
+ * `gap` 是 `trackGap`，離路中線的距離的兩倍上下。
+ *
+ * 【整個寬度是同一條路】`TRACK_WIDTH` 是一條寬的土路，中間不能有草或深色的帶子 —— 有的話從空中看
+ * 是兩條並排的路。深淺只有大片的雜訊，不沿著路的方向排
+ */
+function trackSurfaceGlsl(season: Season): string {
+  const c = GROUND_LOOKS[season]
+  return `
+float trackRoad = 0.0;
+vec4 trackSurface(vec2 w, float gap, float px) {
+  float n = detailTap(w, px * 1.41, 0.0, 61.0, 0.8253, 0.5646).z;
+  float m = detailTap(w, px * 1.41, 0.0, 173.0, -0.3420, 0.9397).z;
+  float d = gap * 0.5;
+  float aa = max(px, 0.7);
+  // 路面、再往外一圈踩過的草；兩道邊都照細節破掉，路寬大致不變
+  trackRoad = 1.0 - smoothstep(-1.0, 1.0, (d - 8.6 - (n + m) * 2.6) / aa);
+  float edge = 1.0 - smoothstep(-1.0, 1.0, (d - 10.2 - (n - m) * 3.0) / aa);
+  vec3 road = mix(${rgb(c.road)}, TRACK_COLOR, clamp(0.4 + (n + m) * 1.5, 0.0, 1.0));
+  return vec4(mix(${rgb(c.verge)}, road, trackRoad), max(edge * 0.7, trackRoad));
+}
+
+`
+}
+
+/**
+ * `vec3 meadow(vec3 c, vec2 w)`：空地的草地畫上幾十到幾百公尺的變化。樹林蓋在它上面，
+ * 所以林子的覆蓋率與樹的位置不受影響。
+ *
+ * 小徑是兩組彎曲的平行線，沿路每一截照雜湊決定有沒有 —— 只有斷續的幾條，不是格子
+ */
+function meadowGlsl(season: Season): string {
+  const c = GROUND_LOOKS[season]
+  return `// 像素足跡。空地的判斷在分支裡，導數指令不能放進去，由 fieldColorAt 開頭寫好
+float meadowPx = 1.0;
+float meadowPath(vec2 p, float spacing, int salt, float px) {
+  float bend = 46.0 * sin(p.y / 173.0) + 17.0 * sin(p.y / 61.0 + 1.3);
+  float u = (p.x + bend) / spacing;
+  float k = floor(u);
+  float s = p.y / 640.0 + float(fieldHash2(int(k), salt) & 0xffu) / 255.0;
+  float j = floor(s);
+  if (float(fieldHash2(int(k) ^ salt, int(j)) & 0xffu) / 255.0 > 0.45) return 0.0;
+  float f = s - j;
+  // 兩端慢慢淡進草裡
+  return bandCoverage(abs(u - k - 0.5) * spacing, 1.6, px) * smoothstep(0.0, 0.16, f) * smoothstep(0.0, 0.16, 1.0 - f);
+}
+
+vec3 meadow(vec3 c, vec2 w) {
+  float px = meadowPx;
+  float n = detailTap(w, px * 1.41, 0.0, 97.0, 0.6157, 0.7880).z;
+  float dry = fieldNoise(w, 310.0, 0x2c91) * 0.6 + fieldNoise(w, 95.0, 0x71d3) * 0.4 + n * 0.22;
+  float wet = fieldNoise(w, 420.0, 0x5e17) * 0.65 + fieldNoise(w, 130.0, 0x19af) * 0.35 + n * 0.16;
+  c = mix(c, ${rgb(c.straw)}, smoothstep(0.54, 0.72, dry) * 0.75);
+  c = mix(c, ${rgb(c.damp)}, smoothstep(0.58, 0.72, wet) * 0.8);
+  float path = max(meadowPath(vec2(w.x * 0.9397 + w.y * 0.3420, w.y * 0.9397 - w.x * 0.3420), 520.0, 0x3d07, px),
+    meadowPath(vec2(w.x * 0.2588 - w.y * 0.9659, w.y * 0.2588 + w.x * 0.9659), 760.0, 0x6b2d, px));
+  return mix(c, ${rgb(c.path)}, path * clamp(0.75 + n, 0.3, 0.9));
+}
+
+`
+}
+
+/** 區塊的作物色階往鄰區漸變的寬度，m：到兩顆種子的距離差這麼多時份量剩 1/e */
+const TONE_BLEND = 700
+
+/**
+ * 作物的色階：以田的中心為準，把周圍九個區塊的色階照距離加權平均，小數的部分由田自己的雜湊
+ * 決定進位或捨去。區塊中間與原本相同，交界附近兩邊的作物照比例混著出現。**用田的中心而不是
+ * 像素的位置**，一塊田才只有一個顏色
+ */
+function blendedToneGlsl(): string {
+  return `    vec2 mid = vec2(left + right, bottom + top) * 0.5 - q;
+    vec2 fieldMid = world + vec2(mid.x * cos(angle) - mid.y * sin(angle), mid.x * sin(angle) + mid.y * cos(angle));
+    ivec2 rg = ivec2(floor(fieldMid / REGION_SPACING));
+    float near = distance(fieldMid, s1);
+    float toneSum = 0.0;
+    float toneW = 0.0;
+    for (int dj = -1; dj <= 1; dj++) {
+      for (int di = -1; di <= 1; di++) {
+        uint nh = fieldHash2(rg.x + di, rg.y + dj);
+        vec2 ns = (vec2(rg) + vec2(float(di), float(dj)) + 0.5
+          + (vec2(float(nh & 0xffffu), float(nh >> 16u)) / 65536.0 - 0.5) * 0.76) * REGION_SPACING;
+        uint nt = fieldHash1(fieldHash1(nh));
+        float w = exp((near - distance(fieldMid, ns)) / ${TONE_BLEND.toFixed(1)});
+        toneSum += w * float(((nt & 0xffffu) % ${PALETTE_STEPS}u + (nt >> 16u) % ${PALETTE_STEPS}u) >> 1u);
+        toneW += w;
+      }
+    }
+    int blended = int(floor(toneSum / toneW + float((fh >> 20u) & 0xffu) / 256.0));
+    int t = clamp(blended + int((fh >> 8u) % 3u) - 1, 0, ${PALETTE_STEPS - 1});
+`
+}
+
 /** 一維的值雜訊，0..1：`t` 每 1 一個隨機值，中間平滑連過去 */
 const SITE_EDGE_GLSL = `float siteEdge(float t, int salt) {
   float i = floor(t - 0.5);
@@ -777,9 +887,14 @@ const SITE_EDGE_GLSL = `float siteEdge(float t, int salt) {
  * - `fieldGrime`：1 = 廠區、機場的墊面與鋪面。那裡一格一格的髒污（`siteGrime`）換成 1，深淺由
  *   `detailCoarse` 用雜訊貼圖畫成不規則的污漬
  *
+ * 另外換掉三處的畫法，都只在有細節的地面上：
+ * - 凹路（`trackSurfaceGlsl`）：一整條寬的土路，路面有大片的深淺，路緣破碎
+ * - 空地（`meadowGlsl`）：乾枯的草、低濕的草、牲口踩出來的小徑
+ * - 作物的色階（`blendedToneGlsl`）：由附近幾個區塊漸變過去，區塊交界不是一條線
+ *
  * @param padGrass 廠區的墊面是草地（野戰機場）；不是的話是混凝土
  */
-export function fieldGlslWithRows(glsl: string, padGrass = false): string {
+export function fieldGlslWithRows(glsl: string, season: Season, padGrass = false): string {
   let out = glsl
   const after = (line: string, add: string, required = true): void => {
     const n = out.split(line).length - 1
@@ -791,7 +906,24 @@ export function fieldGlslWithRows(glsl: string, padGrass = false): string {
   after('  if (isOpenParcel(parcel, fh)) {\n', '    fieldRow.w = 0.0;\n    fieldKind = 0.0;\n', false)
   after(', fieldFar), hedgeCover);\n', '  fieldRow.w *= 1.0 - hedgeCover;\n  if (hedgeCover > 0.5) fieldKind = 0.0;\n')
   const paved = (cover: string): string => `  if (${cover}) { fieldKind = 3.0; fieldRow.w = 0.0; fieldGrime = 0.0; }\n`
-  after('  col = mix(col, TRACK_COLOR, trackCover);\n', paved('trackCover > 0.5'))
+  // 【種類分兩種】路面是碎石；路緣的草蓋掉田的行，記成草
+  after('  float trackCover = bandCoverage(trackGap(world, s1, s2), trackWidthAt(world), px);\n',
+    '  vec4 trackSurf = trackCover > 0.0 ? trackSurface(world, trackGap(world, s1, s2), px) : vec4(TRACK_COLOR, 1.0);\n'
+    + '  trackCover *= trackSurf.w;\n')
+  after('  col = mix(col, TRACK_COLOR, trackCover);\n', '  if (trackCover > 0.5) { fieldKind = trackRoad > 0.5 ? 3.0 : 0.0; fieldRow.w = 0.0; fieldGrime = 0.0; }\n')
+  out = out.replace('  col = mix(col, TRACK_COLOR, trackCover);\n', '  col = mix(col, trackSurf.rgb, trackCover);\n')
+  const tone = `    int t = clamp(tone + int((fh >> 8u) % 3u) - 1, 0, ${PALETTE_STEPS - 1});\n`
+  if (out.split(tone).length !== 2) throw new Error('fieldGlslWithRows：找不到作物的色階')
+  out = out.replace(tone, blendedToneGlsl())
+  const open = /( {2}vec3 c = mix\(OPEN_COLOR, OPEN_ALT_COLOR, [^;]*\);\n)/
+  if (open.test(out)) {
+    out = out.replace(open, '$1  c = meadow(c, w);\n')
+    const at = out.indexOf('vec3 openColorAt(')
+    out = out.slice(0, at) + meadowGlsl(season) + out.slice(at)
+    after('  float px = 0.5 * length(vec2(fwidth(world.x), fwidth(world.y)));\n', '  meadowPx = px;\n')
+  }
+  const body = out.indexOf('vec3 fieldColorAt(')
+  out = out.slice(0, body) + trackSurfaceGlsl(season) + out.slice(body)
   // 有廠區、機場的地圖才有這三段
   after('  fieldTree *= 1.0 - railCover;\n', paved('railCover > 0.5'), false)
   after('      siteCol = PATCHES_HUE[i] * siteGrime * padDark;\n', '      fieldPaved = true;\n', false)
@@ -810,5 +942,7 @@ export function fieldGlslWithRows(glsl: string, padGrass = false): string {
     out = out.slice(0, at) + SITE_EDGE_GLSL + out.slice(at)
   }
   after('  fieldTree *= 1.0 - roadCover;\n', paved('roadCover > 0.5'), false)
-  return 'vec4 fieldRow = vec4(0.0);\nfloat fieldKind = 0.0;\nbool fieldPaved = false;\nfloat fieldGrime = 0.0;\n' + out
+  // detailTap 在 `groundDetail.ts` 那一段，接在這一段後面
+  return 'vec4 detailTap(vec2 w, float px, float layer, float tile, float cs, float sn);\n'
+    + 'vec4 fieldRow = vec4(0.0);\nfloat fieldKind = 0.0;\nbool fieldPaved = false;\nfloat fieldGrime = 0.0;\n' + out
 }

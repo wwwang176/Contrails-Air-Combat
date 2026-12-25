@@ -366,7 +366,7 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
     )
   }
   lightScars(DAY_PALETTES.noon)
-  const detailGlsl = detail ? fieldGlslWithRows(glsl, opts.site?.padHex !== undefined) + groundDetailGlsl(opts.season) : ''
+  const detailGlsl = detail ? fieldGlslWithRows(glsl, opts.season, opts.site?.padHex !== undefined) + groundDetailGlsl(opts.season) : ''
   /**
    * 候選表的兩個 uniform，加上戰場痕跡的圖集（有的話）；烘圖材質與地面材質各掛一份
    * 同樣的。圖集是共用的物件（`SCAR_ATLAS`）—— 進場前已經載好
@@ -810,7 +810,7 @@ float canopyMatte = 0.0;`
       + share.y * coverC * uCanopyCone * ${canopyK(ViewShadeRow.Cone, 'vCanopyKC')};
     canopyMatte = clamp(share.x * coverB + share.y * coverC, 0.0, 1.0);
   }`
-  const material = new MeshStandardMaterial({ flatShading: true, roughness: ROUGHNESS })
+  const material = new MeshStandardMaterial({ roughness: ROUGHNESS })
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, U, candUniforms(), detail ? groundDetailUniforms(anisotropy) : {})
     shader.vertexShader = shader.vertexShader

@@ -99,13 +99,13 @@ describe('農地的切塊 mesh', () => {
     expect(tris).toBe(375 * 375 * 2)
   })
 
-  it('材質是平面著色，而且注入了田的 GLSL', () => {
+  it('材質是平滑著色，而且注入了田的 GLSL', () => {
     const m = meshes[0]!
     const mat = (Array.isArray(m.material) ? m.material[0]! : m.material) as unknown as {
       flatShading: boolean
       onBeforeCompile: (s: { vertexShader: string; fragmentShader: string; uniforms: object }) => void
     }
-    expect(mat.flatShading).toBe(true)
+    expect(mat.flatShading).toBe(false)
     // onBeforeCompile 在 headless 不會被呼叫 —— 手動餵一個假 shader 物件
     const shader = {
       uniforms: {},

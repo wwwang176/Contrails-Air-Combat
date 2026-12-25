@@ -692,7 +692,7 @@ describe('帶的邊緣抗鋸齒', () => {
    */
   it('覆蓋率是解析盒濾波', () => {
     expect(FIELD_GLSL).toContain(
-      'clamp((min(d + w, halfW) - max(d - w, 0.0)) / (2.0 * w), 0.0, 1.0)')
+      'clamp((min(d + w, halfW) - max(d - w, -halfW)) / (2.0 * w), 0.0, 1.0)')
     expect(FIELD_GLSL).not.toContain('smoothstep(halfW')
   })
 
