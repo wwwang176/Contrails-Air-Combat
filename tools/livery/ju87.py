@@ -33,14 +33,21 @@ def main(faces, winter=False):
     L = Livery(faces, '_winter' if winter else '')
     edges = L.wing_edges(['JU87_Wing'], 1.0, 6.6)
     profile = L.fuselage_profile(['JU87_Fuselage'])
-    L.countershade(RLM70, RLM65, profile, 0.3)
-    L.splinter('top', (RLM70, RLM71), 12, seed=21)
-    L.splinter('left', (RLM70, RLM71), 8, seed=22, clip=L.side_above(profile, 0.3))
-    L.splinter('right', (RLM70, RLM71), 8, seed=23, clip=L.side_above(profile, 0.3))
+    L.fill('bottom', RLM65)
+    L.splinter_around((RLM70, RLM71), 12, 21, ['JU87_Fuselage'], profile)
     # 分片線與每一片的深淺由遊戲畫（ju87.model.ts 的 skin.seams），不進貼圖
     if winter:
-        L.whitewash(('top',), seed=61, dirt=0.35, flake=0.05, cell_m=1.2, edges=edges, edge_x=(1.0, 6.6))
-        L.whitewash(SIDE, seed=62, dirt=0.3, flake=0.06, cell_m=0.9, clip=L.side_above(profile, 0.3))
+        # 側面的雪漆從機背包下來，斑塊才會連過肩線。翼前緣的磨損只屬於機翼：
+        # 先畫一份沒有磨損的給側面用，再重畫上視
+        bare = L.im.copy()
+        wash = dict(seed=67, dirt=0.35, flake=0.05, cell_m=1.2)
+        L.whitewash(('top',), **wash)
+        L.wrap_sides(['JU87_Fuselage'], profile)
+        x0, y0, x1, y1 = (int(v) for v in L.view_box('top'))
+        L.im.paste(bare.crop((x0, y0, x1, y1)), (x0, y0))
+        L.whitewash(('top',), edges=edges, edge_x=(1.0, 6.6), **wash)
+    for v in SIDE:
+        L.below_line(v, L.height_line(profile, 0.3), RLM65)
 
     yb, yt = profile(CROSS_Z)
     yc = 0.5 * (yb + yt)
