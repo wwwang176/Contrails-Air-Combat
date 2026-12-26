@@ -47,6 +47,8 @@ def main(faces, winter=False):
     if winter:
         L.whitewash(('top',), seed=65, dirt=0.3, flake=0.05, cell_m=0.8, edges=edges, edge_x=(0.5, 4.8))
         L.whitewash(SIDE, seed=66, dirt=0.3, flake=0.06, cell_m=0.6, clip=L.side_above(profile, 0.2))
+    # 後端收在色帶底下。冬季只在肩部淡出：往下接太多的話，露底的碎片會變成直直的長條
+    L.wrap_top(['BF109_Fuselage'], profile, 0.8 if winter else 0.77, 0.92 if winter else 0.78, -2.2, BAND[0] + 0.1)
 
     # 本土防空色帶
     band = [(BAND[0], BAND[0] + 0.13, RVD_BLUE), (BAND[0] + 0.13, BAND[1] - 0.13, WHITE),

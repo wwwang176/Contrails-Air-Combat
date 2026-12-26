@@ -221,6 +221,39 @@ class Livery:
         cover = np.clip((y[:, None] - edge[None, :]) * self.scale / 1.5 + 0.5, 0, 1) * inside[None, :]
         self.im.paste(color, (box[0], box[1]), Image.fromarray((cover * 255).astype(np.uint8)))
 
+    def wrap_top(self, nodes, profile, lo, hi, z0, z1):
+        """側視上緣接著上視的圖案：機身輪廓 `lo` 高度以上漸漸換成、`hi` 以上完全是上視在機身邊緣的
+        顏色，z 從 z0 到 z1。
+
+        機背與側面各畫各的圖案時，兩個視圖交界的地方顏色對不上；肩部是圓的機身，交界沿著三角形
+        的邊走，看起來是鋸齒。要在上視全部畫完之後呼叫"""
+        im = np.asarray(self.im).copy()
+        own = np.asarray(self.mask('top', nodes)) > 0
+        for view in SIDE:
+            out = -1 if view == 'left' else 1
+            u0, u1 = sorted(int(self.px(view, z, 0)[0]) for z in (z0, z1))
+            # 機身邊緣的三角形前後交錯，取的位置要沿 z 平滑，否則顏色一條一條跳
+            rows = np.arange(int(self.px('top', 0, z0)[1]) // SS, int(self.px('top', 0, z1)[1]) // SS + 1)
+            found = [np.nonzero(own[r, :1024])[0] for r in rows]
+            ok = [i for i, c in enumerate(found) if len(c)]
+            # 往內縮 2 px，才不會取到機身外面
+            raw = np.interp(range(len(rows)), ok, [found[i][0] + 2 if out < 0 else found[i][-1] - 2 for i in ok])
+            half = round(0.2 * self.scale)
+            pad = np.pad(raw, half, mode='edge')
+            smooth = np.convolve(pad, np.ones(2 * half + 1) / (2 * half + 1), mode='valid')
+            for u in range(u0, u1):
+                z = ((u + 0.5) / SS - ORIGIN[view][0]) / self.scale * -out + self.planZ
+                row = int(self.px('top', 0, z)[1])
+                edge = np.interp(row / SS, rows, smooth)
+                yb, yt = profile(z)
+                a = int(self.px(view, z, yb + hi * (yt - yb))[1])
+                b = int(self.px(view, z, yb + lo * (yt - yb))[1])
+                top = self.view_box(view)[1]
+                k = np.clip((b - np.arange(top, b)) / max(1, b - a), 0, 1)[:, None]
+                im[top:b, u] = im[top:b, u] * (1 - k) + im[row, int(edge * SS)] * k
+        self.im = Image.fromarray(im)
+        self.d = ImageDraw.Draw(self.im)
+
     # ── 漆面 ────────────────────────────────────────────────────
     def countershade(self, top, bottom, profile, frac, wave=0.0, seed=1):
         """上下分色：上視全上色、下視全下色，側視照機身輪廓的 frac 高度分界。

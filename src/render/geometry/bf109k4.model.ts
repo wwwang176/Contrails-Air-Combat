@@ -5,10 +5,10 @@ import { FLUSH_RIVETS } from './skinDetail'
 /**
  * Bf 109（E-4 外型 + K-4 性能）的 GLB 外型。
  *
- * 網格：翼展 9.87、全機 1,123 個頂點、2,108 個三角形。翼根四分之一弦線在原點，
+ * 網格：翼展 9.87、全機 2,014 個頂點、3,644 個三角形。翼根四分之一弦線在原點，
  * 螺旋槳軸高 0.36。關鍵座標：
  *
- *   機身 z −2.17…5.80、方向舵尾端 6.32
+ *   機身 z −2.17…5.80、方向舵尾端 6.31
  *   整流罩尖端 z −2.578
  *   翼根前緣 −0.518、翼尖 x ±4.934
  *
@@ -16,7 +16,7 @@ import { FLUSH_RIVETS } from './skinDetail'
  * 2.05×（見 `specs/bf109k4.ts` 的 `hitBoxes`）。
  *
  * 材質約定（與 `bf109k4.glb` 的材質名一致，GLB 換了要跟著對）：`BF109_Body`、
- * `BF109_Accent`、`BF109_Glass`、`BF109_Cockpit`（玻璃與機身接觸面的黑色）。
+ * `BF109_Accent`、`BF109_Glass`、`BF109_Cockpit`（座艙內裝與進氣口的黑色）、`BF109_Frame`（窗框）。
  *
  * 節點約定：螺旋槳是 `BF109_Prop`。`BF109_Wing` 要帶 glTF extras
  * `part = 'wing0'` —— 少了它 `glb.ts` 標不出主翼，`geometry.test.ts` 的「四分之一
@@ -45,6 +45,7 @@ export const BF109K4_MODEL: GlbAircraft = {
   livery: { url: '/textures/bf109k4.png', scale: 100, planZ: 1.87, sideY: 0.70 },
   /** 冬季：白色水性漆蓋在原本的迷彩上（`tools/livery/bf109k4.py --winter`）；德 M4 的護航用 */
   liveryVariants: { winter: '/textures/bf109k4_winter.png' },
+  frameVariants: { winter: 0xd8dcda },
 
   skin: {
     ao: '/textures/bf109k4_ao.png', bodyHalf: 0.46,
@@ -67,7 +68,7 @@ export const BF109K4_MODEL: GlbAircraft = {
         ],
       },
       side: {
-        panels: [[5.55, 0.1, 5.55, 1.45]],
+        panels: [[5.78, 0.1, 5.78, 1.45]],
         // 整流罩在排氣管上下各一條
         lines: [[-2.09, 0.28, -0.55, 0.28], [-2.09, 0.03, -0.55, 0.03]],
       },
@@ -82,6 +83,7 @@ export const BF109K4_MODEL: GlbAircraft = {
     BF109_Accent: 'accent',
     BF109_Glass: 'glass',
     BF109_Cockpit: 'cockpit',
+    BF109_Frame: 'frame',
   },
 
   /**
