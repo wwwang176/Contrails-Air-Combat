@@ -5,6 +5,12 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 const SAME_POINT = 1e-4
 
 /**
+ * 外殼法線平滑的折角門檻，度；飛機、車輛、地面砲共用。機身截面、砲管相鄰兩面的夾角在這以下
+ * （圓弧）平滑；翼根、前後緣、鋼板的折角比它尖，保留硬邊
+ */
+export const CREASE_DEG = 50
+
+/**
  * 低模的法線在緩折處平滑：兩個面的夾角小於 `creaseDeg` 時，共用的角取兩面法線的平均；
  * 更尖的折保留硬邊。平的面因此照光、反射都像一片曲面，不會一面一面跳。
  *

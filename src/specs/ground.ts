@@ -22,7 +22,7 @@ export type GroundLivery = 'winter'
 
 export type GroundUnitId =
   | 'tank' | 'tankDug' | 'truck' | 'atGun'
-  | 'panzer4' | 'tiger' | 'infantry' | 'mortar'
+  | 'panzer4' | 'tiger' | 'deTruck' | 'infantry' | 'mortar'
   | 'flakHeavy' | 'flakLight'
   | 'usTank' | 'usTruck' | 'usFlakTrack' | 'usFlakHeavy'
   | 'locomotive' | 'tender' | 'boxcar' | 'flatcar'
@@ -54,7 +54,7 @@ export interface GroundUnit {
   /** 真車全高，m。 */
   realHeight: number
   /**
-   * 這一種是人。**人死了不爆炸、不起火、不冒煙**：呈現上只是人不見了。
+   * 這一種是人：隨地面傾斜。**人死了不爆炸、不起火、不冒煙**：呈現上只是人不見了。
    * 擊毀事件照推（計數與通報照常），只有畫面與音效略過。
    */
   personnel?: true
@@ -83,44 +83,49 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
   {
     id: 'tank', note: '蘇軍戰車 — 德 M4 勒熱夫突擊的縱隊',
     realLength: 6.68, realWidth: 3.00, realHeight: 2.45, vehicle: true,
-    hull: [groundBox([-1.50, 0.00, -2.56], [1.50, 2.35, 3.54])],
+    hull: [groundBox([-1.50, 0.00, -2.56], [1.50, 2.55, 3.54])],
   },
   {
     // 劇本殘骸與突擊縱隊分開計數，也有不同的 AI 目標價值。
     id: 'tankDug', note: '蘇軍戰車（殘骸與劇本打掉的）— 德 M4 勒熱夫',
     realLength: 6.68, realWidth: 3.00, realHeight: 2.45, vehicle: true,
-    hull: [groundBox([-1.50, 0.00, -2.56], [1.50, 2.35, 3.54])],
+    hull: [groundBox([-1.50, 0.00, -2.56], [1.50, 2.55, 3.54])],
   },
   {
     id: 'atGun', note: 'ZiS-3 76 mm 加農砲 — 德 M4 勒熱夫：蘇軍支援砲（第一段的目標）與德軍的反坦克砲共用',
-    // 寬是兩根架腳張開的跨距。盒子前緣 −0.41：防盾上角在 ±27° 射界內會伸到 −0.41
-    realLength: 5.56, realWidth: 3.36, realHeight: 1.37, vehicle: true,
-    hull: [groundBox([-1.68, 0.00, -0.41], [1.68, 1.37, 2.66])],
+    // 寬是兩根架腳張開的跨距。盒子前緣 −0.42 是輪子的前緣，後緣是駐鋤
+    realLength: 5.58, realWidth: 3.29, realHeight: 1.39, vehicle: true,
+    hull: [groundBox([-1.65, 0.00, -0.42], [1.65, 1.39, 3.03])],
   },
   {
     id: 'panzer4', note: '德軍 IV 號戰車 — 德 M4 勒熱夫',
     realLength: 6.68, realWidth: 2.92, realHeight: 2.56, vehicle: true,
-    hull: [groundBox([-1.46, 0.00, -2.95], [1.46, 2.56, 3.21])],
+    hull: [groundBox([-1.46, 0.00, -2.90], [1.46, 2.66, 2.98])],
   },
   {
     id: 'tiger', note: '德軍虎式戰車 — 目前沒有任務使用',
-    realLength: 8.34, realWidth: 3.56, realHeight: 2.93, vehicle: true,
-    hull: [groundBox([-1.78, 0.00, -3.15], [1.78, 2.93, 3.10])],
+    realLength: 8.39, realWidth: 3.56, realHeight: 2.93, vehicle: true,
+    hull: [groundBox([-1.78, 0.00, -3.20], [1.78, 2.93, 3.10])],
   },
   {
-    id: 'infantry', note: '步兵一個班（五根圓柱）— 德 M4 勒熱夫，兩邊都有',
-    realLength: 2.4, realWidth: 6.4, realHeight: 1.4, personnel: true,
-    hull: [measuredBox([0, 0.6999999940395356, -0.19999998807907104], [3.1732051372528076, 0.6999999821186065, 1.199999988079071])],
+    id: 'infantry', note: '步兵一個班，趴著射擊的五個人 — 德 M4 勒熱夫，兩邊都有',
+    realLength: 3.77, realWidth: 6.42, realHeight: 0.44, personnel: true,
+    hull: [groundBox([-3.21, 0.00, -2.27], [3.21, 0.44, 1.50])],
   },
   {
-    id: 'mortar', note: '迫擊砲班（用步兵班的模型）— 德 M4 勒熱夫，兩邊都有',
-    realLength: 2.4, realWidth: 6.4, realHeight: 1.4, personnel: true,
-    hull: [measuredBox([0, 0.6999999940395356, -0.19999998807907104], [3.1732051372528076, 0.6999999821186065, 1.199999988079071])],
+    id: 'mortar', note: '迫擊砲班，一門砲與蹲著的三個人 — 德 M4 勒熱夫，兩邊都有',
+    realLength: 1.96, realWidth: 2.15, realHeight: 1.13, personnel: true,
+    hull: [groundBox([-1.23, 0.00, -0.48], [0.92, 1.13, 1.48])],
   },
   {
-    id: 'truck', note: '蘇軍 4 噸卡車 — 德 M4 勒熱夫的德軍後勤也借用它（暫代）',
-    realLength: 6.72, realWidth: 2.385, realHeight: 2.70, vehicle: true,
-    hull: [groundBox([-1.21, 0.00, -3.40], [1.21, 2.70, 3.32])],
+    id: 'truck', note: '蘇軍 3 噸卡車 ZIS-5',
+    realLength: 6.06, realWidth: 2.235, realHeight: 2.11, vehicle: true,
+    hull: [groundBox([-1.14, 0.00, -3.03], [1.14, 2.11, 3.03])],
+  },
+  {
+    id: 'deTruck', note: '德軍 3 噸卡車 Opel Blitz，帆布篷 — 德 M4 勒熱夫的後勤',
+    realLength: 5.95, realWidth: 2.265, realHeight: 2.80, vehicle: true,
+    hull: [groundBox([-1.15, 0.00, -2.97], [1.15, 2.80, 2.97])],
   },
   {
     id: 'flakHeavy', note: '重型防空砲 — 盟 M2、德 M2、日 M3',
@@ -129,28 +134,33 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
   },
   {
     id: 'flakLight', note: '輕型四聯防空砲 — 德 M2',
-    realLength: 2.57, realWidth: 1.91, realHeight: 1.50,
-    hull: [groundBox([-0.95, 0.00, -0.75], [0.95, 1.50, 1.06])],
+    realLength: 2.94, realWidth: 2.14, realHeight: 1.89,
+    hull: [groundBox([-1.07, 0.00, -0.93], [1.07, 1.89, 1.27])],
   },
   {
     id: 'usTank', note: '美軍戰車 — 日 M2 雷伊泰車隊',
-    realLength: 5.84, realWidth: 2.62, realHeight: 2.58, vehicle: true,
-    hull: [groundBox([-1.30, 0.00, -2.92], [1.30, 2.58, 2.88])],
+    realLength: 5.91, realWidth: 2.62, realHeight: 2.74, vehicle: true,
+    hull: [groundBox([-1.31, 0.00, -2.88], [1.31, 2.75, 2.99])],
   },
   {
     id: 'usTruck', note: '美軍兩噸半卡車 — 日 M2 雷伊泰車隊',
     realLength: 6.93, realWidth: 2.24, realHeight: 2.79, vehicle: true,
-    hull: [groundBox([-1.10, 0.00, -3.52], [1.10, 2.86, 3.29])],
+    hull: [groundBox([-1.10, 0.00, -3.52], [1.10, 2.80, 3.38])],
   },
   {
     id: 'usFlakTrack', note: '美軍四聯 .50 防空半履帶車 — 日 M2 雷伊泰車隊與灘頭',
-    realLength: 6.51, realWidth: 2.16, realHeight: 2.61, vehicle: true,
-    hull: [groundBox([-1.05, 0.00, -3.43], [1.05, 2.61, 3.06])],
+    realLength: 6.51, realWidth: 2.16, realHeight: 2.52, vehicle: true,
+    hull: [groundBox([-1.05, 0.00, -3.42], [1.05, 2.52, 3.06])],
   },
   {
     id: 'usFlakHeavy', note: '美軍 90 mm M1A1 重高砲 — 日 M2 雷伊泰灘頭',
-    realLength: 7.70, realWidth: 7.10, realHeight: 2.11,
-    hull: [groundBox([-3.55, 0.00, -3.55], [3.55, 2.11, 3.55])],
+    // 平台與砲一塊、前後與左右的支腳各一塊：支腳之間的空地不算命中
+    realLength: 9.40, realWidth: 9.40, realHeight: 2.12,
+    hull: [
+      groundBox([-2.08, 0.00, -2.08], [2.08, 2.12, 2.08]),
+      groundBox([-0.15, 0.00, -4.70], [0.15, 0.33, 4.70]),
+      groundBox([-4.70, 0.00, -0.15], [4.70, 0.33, 0.15]),
+    ],
   },
   {
     id: 'locomotive', note: '蒸汽機車 — 盟 M3 諾曼第斷軌',
@@ -197,8 +207,9 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
   },
   {
     id: 'searchlight', note: '防空探照燈 — 德 M2。光束由渲染層畫',
-    realLength: 3, realWidth: 3, realHeight: 2,
-    hull: [measuredBox([0, 1, 0], [1.5, 1, 1.5])],
+    realLength: 2.31, realWidth: 2.34, realHeight: 2.71,
+    // 燈轉一圈都在盒子裡
+    hull: [groundBox([-1.19, 0.00, -1.19], [1.19, 2.71, 1.19])],
   },
   {
     id: 'parkedP51', note: '停在停機墊上的戰鬥機 — 德 M3 Y-29',

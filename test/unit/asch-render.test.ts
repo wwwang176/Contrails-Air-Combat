@@ -2,7 +2,9 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { buildAschScenery, hutGeometry } from '../../src/render/aschScenery'
 import { buildingGeometry, createFloraGeometries, disposeFloraGeometries } from '../../src/render/floraShapes'
-import { preloadGroundModels } from '../../src/render/geometry/ground'
+import { groundGeometry, preloadGroundModels } from '../../src/render/geometry/ground'
+import { PARKED_VEHICLES_KEY, type PlacedVehicle } from '../../src/render/parkedVehicles'
+import { GROUND_UNITS } from '../../src/specs/ground'
 import { InstancedMesh, Matrix4 } from 'three'
 import { ASCH_SITE, createTerrain, LEUNA_SITE, POLTAVA_SITE, siteClearances } from '../../src/render/terrain'
 import { PLANT_TREE_CLEAR } from '../../src/world/leuna'
@@ -140,7 +142,11 @@ describe('Y-29 的佈景', () => {
 
   it('一顆網格、三角形數在預算內', () => {
     const g = buildAschScenery(heightAt)
-    const tris = g.getAttribute('position').count / 3
+    // 停著的車不在網格裡（各自換高低模），照擺位清單補上正式模型的面數
+    const placed = g.userData[PARKED_VEHICLES_KEY] as PlacedVehicle[]
+    const cars = placed.reduce((n, v) =>
+      n + groundGeometry(GROUND_UNITS.find((u) => u.id === v.unit)!).getAttribute('position').count / 3, 0)
+    const tris = g.getAttribute('position').count / 3 + cars
     // 【上限是防爆量，不是畫質】一顆網格一個 draw call；擺位的迴圈寫錯時面數會
     // 暴增到這條擋得住的量級
     expect(tris).toBeGreaterThan(5_000)

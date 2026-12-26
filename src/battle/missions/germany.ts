@@ -66,7 +66,7 @@ const RZHEV_GROUND: readonly GroundEntry[] = [
   ...SOVIET_SUPPORT_GUNS.map((s): GroundEntry => ({ unit: 'atGun', team: 'red', ...s })),
   ...GERMAN_MORTARS.map((s): GroundEntry => ({ unit: 'mortar', team: 'blue', ...s })),
   ...SOVIET_MORTARS.map((s): GroundEntry => ({ unit: 'mortar', team: 'red', ...s })),
-  ...GERMAN_TRUCKS.map((s): GroundEntry => ({ unit: 'truck', team: 'blue', ...s })),
+  ...GERMAN_TRUCKS.map((s): GroundEntry => ({ unit: 'deTruck', team: 'blue', ...s })),
 ]
 
 /**

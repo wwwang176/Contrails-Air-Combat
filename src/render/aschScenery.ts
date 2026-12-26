@@ -7,7 +7,7 @@ import { FloraKind, pushFlora, type FloraSource } from '../core/floraBuffer'
 /**
  * # Y-29 的佈景
  *
- * 營房、補給堆、停著的車，合併成一顆網格（`render/depot.ts`），**不是目標、
+ * 營房與補給堆合併成一顆網格，停著的車只記擺位（`render/depot.ts`），**不是目標、
  * 沒有碰撞**。擺位在 `world/asch.ts`。
  *
  * 【營房是村裡的房子】同一個形狀（`floraShapes.ts` 的 `buildingGeometry`），牆換

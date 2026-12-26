@@ -3,12 +3,14 @@ import {
   type BufferGeometry, type Camera, type Sphere,
 } from 'three'
 import { createContactShade, FOOTPRINTS_KEY, type Footprints } from './contactShade'
+import { createParkedVehicles, PARKED_VEHICLES_KEY, type PlacedVehicle } from './parkedVehicles'
 import { installStructureDetail } from './structureDetail'
 import { SCENERY_CHUNK, SCENERY_MIN_TRIS, splitByGrid } from './sceneryChunks'
 
 /**
  * 固定佈景的分塊繪製；接管 whole 的生命週期，所有區塊維持單位矩陣。
- * `whole` 要先經過 `markStructures`；`userData` 有 `FOOTPRINTS_KEY` 的多畫一層腳下的暗影。
+ * `whole` 要先經過 `markStructures`；`userData` 有 `FOOTPRINTS_KEY` 的多畫一層腳下的暗影，
+ * 有 `PARKED_VEHICLES_KEY` 的多畫停著的車。
  */
 export function createStaticScenery(whole: BufferGeometry): {
   object: Group
@@ -18,6 +20,8 @@ export function createStaticScenery(whole: BufferGeometry): {
 } {
   const chunks = splitByGrid(whole, SCENERY_CHUNK, SCENERY_MIN_TRIS)
   const shade = createContactShade((whole.userData[FOOTPRINTS_KEY] as Footprints | undefined) ?? [])
+  const placed = whole.userData[PARKED_VEHICLES_KEY] as readonly PlacedVehicle[] | undefined
+  const vehicles = placed === undefined || placed.length === 0 ? null : createParkedVehicles(placed)
   whole.dispose()
   const object = new Group()
   const material = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 })
@@ -43,9 +47,11 @@ export function createStaticScenery(whole: BufferGeometry): {
   batch.computeBoundingSphere()
   object.add(batch)
   object.add(shade.mesh)
+  if (vehicles !== null) object.add(vehicles.object)
   return {
     object,
     cull(camera, enabled) {
+      vehicles?.update(camera)
       batch.frustumCulled = enabled
       // 區塊不移動，直接用原包圍球剔除，省去逐塊讀取／套用實例矩陣。
       // 可見集合沒變時 setVisibleAt 不會標髒，BatchedMesh 可沿用繪製清單。
@@ -61,6 +67,7 @@ export function createStaticScenery(whole: BufferGeometry): {
     dispose() {
       batch.dispose()
       shade.dispose()
+      vehicles?.dispose()
       material.dispose()
     },
   }

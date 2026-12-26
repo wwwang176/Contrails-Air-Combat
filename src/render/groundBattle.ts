@@ -115,8 +115,14 @@ export const MORTAR_ROUND_GAP = 2.5
 export const MORTAR_OPENING = 32
 /** 落點在目標周圍散佈的半徑，m。純畫面，不改任何單位的血量 */
 export const MORTAR_SCATTER = 35
-/** 砲口離地的高度，m。迫擊砲班（步兵班的模型）大約胸口高 */
-const MORTAR_MUZZLE_HEIGHT = 1.2
+/** 砲口在模型裡的位置，m */
+const MORTAR_MUZZLE = /* @__PURE__ */ new Vector3(0, 1.1, -0.26)
+/** 步兵班五支步槍的槍口在模型裡的位置，m。與模型對不上的話槍火會浮在人的旁邊 */
+export const RIFLE_MUZZLES: readonly Vector3[] = /* @__PURE__ */ [
+  new Vector3(-2.93, 0.27, -1.26), new Vector3(3.16, 0.27, -1.39), new Vector3(-1.14, 0.27, -2.1),
+  new Vector3(1.6, 0.27, -2.26), new Vector3(0.27, 0.27, -0.76),
+]
+const MUZZLE = /* @__PURE__ */ new Vector3()
 
 /** 打間接射擊的單位 */
 const ARC_SHOOTERS: ReadonlySet<GroundUnitId> = new Set<GroundUnitId>(['mortar'])
@@ -383,9 +389,8 @@ export function createGroundBattle(
     const r = Math.sqrt(hash01(seed + 2)) * MORTAR_SCATTER
     const tx = them.position.x + Math.cos(a) * r
     const tz = them.position.z + Math.sin(a) * r
-    const ox = me.position.x
-    const oy = me.position.y + MORTAR_MUZZLE_HEIGHT
-    const oz = me.position.z
+    MUZZLE.copy(MORTAR_MUZZLE).applyQuaternion(me.orientation).add(me.position)
+    const ox = MUZZLE.x, oy = MUZZLE.y, oz = MUZZLE.z
     if (!solveArc(ox, oy, oz, tx - ox, groundAt(tx, tz) - oy, tz - oz, MORTAR_ELEVATION, arcShot)) return
     if (flown >= arcShot.flight) return
     arcTrails.spawn(arcShot, flown)
@@ -420,10 +425,10 @@ export function createGroundBattle(
     const ux = dx / d
     const uz = dz / d
     // 有模型時使用目前砲管的實際位置；沒有模型的工具頁維持近似出膛點。
-    const reach = infantry ? 0 : me.unit.realLength / 2
+    const reach = me.unit.realLength / 2
     let ox = me.position.x + ux * reach
     let oz = me.position.z + uz * reach
-    let oy = me.position.y + (infantry ? 1.4 : me.unit.realHeight * 0.8)
+    let oy = me.position.y + me.unit.realHeight * 0.8
     const cannonScale = groundCannonScale(me.unit.id)
     const modeled = cannonScale > 0 && cannon?.muzzle(s, muzzlePosition, muzzleDirection) === true
     if (modeled) {
@@ -432,6 +437,14 @@ export function createGroundBattle(
       oz = muzzlePosition.z
     }
     const seed = s * 7919 + k
+    if (infantry) {
+      // 每一發由班裡的一個人打
+      const man = Math.min(RIFLE_MUZZLES.length - 1, Math.floor(hash01(seed + 3) * RIFLE_MUZZLES.length))
+      MUZZLE.copy(RIFLE_MUZZLES[man]!).applyQuaternion(me.orientation).add(me.position)
+      ox = MUZZLE.x
+      oy = MUZZLE.y
+      oz = MUZZLE.z
+    }
     const hit = missOffset === null && (victim >= 0 || hash01(seed) < HIT_CHANCE)
     let tx = them.position.x
     let tz = them.position.z

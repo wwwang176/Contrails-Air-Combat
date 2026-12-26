@@ -46,6 +46,7 @@ export const GROUND_HP: Readonly<Record<GroundUnitId, number>> = {
   tank: 1_200,
   tankDug: 1_200,
   truck: 120,
+  deTruck: 120,
   // 【SC 500 一發就毀】與輕型砲位同一個量級；露天砲座，機槍也打得掉
   atGun: 160,
   panzer4: 1_200,
@@ -95,6 +96,7 @@ export const GROUND_ARMOUR: Readonly<Record<GroundUnitId, number>> = {
   tank: 45,
   tankDug: 45,
   truck: 0,
+  deTruck: 0,
   // 防盾只擋破片，擋不住任何一種機槍
   atGun: 0,
   // IV 號 H 型車體前方 80 mm、虎式 100 mm
@@ -158,7 +160,7 @@ export interface GroundTarget extends StrikeTarget {
   /** 世界座標，底面中心。`y` 是地面高度。沿路線移動的車每一步重寫 */
   readonly position: Vector3
   /**
-   * 航向；車輛（`unit.vehicle`）另外隨地面俯仰、側傾（`groundPose`）。命中盒、
+   * 航向；車輛與人另外隨地面俯仰、側傾（`groundPose`）。命中盒、
    * 砲塔的瞄準與槍口都照這一份轉
    */
   readonly orientation: Quaternion
@@ -351,7 +353,8 @@ const EULER = /* @__PURE__ */ new Euler(0, 0, 0, 'YXZ')
 
 /**
  * 依地面把 `t.orientation` 寫成航向 × 俯仰 × 側傾。**只有車輛**（`unit.vehicle`）
- * 會傾斜 —— 人、砲位、建物、停放的飛機維持直立，只寫航向。
+ * 與人（`unit.personnel`）會傾斜 —— 趴著的一個班寬 6 m、高 0.3 m，不跟著坡就有一半埋在土裡。
+ * 砲位、建物、停放的飛機維持直立，只寫航向。
  *
  * 熱路徑（每一步每一台移動的車）：不配置。
  */
@@ -359,7 +362,7 @@ export function groundPose(
   t: GroundTarget, x: number, z: number, heading: number,
   groundAt: (x: number, z: number) => number,
 ): void {
-  if (t.unit.vehicle !== true) {
+  if (t.unit.vehicle !== true && t.unit.personnel !== true) {
     t.orientation.setFromAxisAngle(UP, heading)
     return
   }

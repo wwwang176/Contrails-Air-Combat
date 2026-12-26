@@ -40,8 +40,8 @@ describe('砲位：照模擬的瞄準方向', () => {
     const t = flak()
     const models = createGroundModels([t])
     const { trav, elev } = partsOf(models, 0)
-    expect(trav.position.toArray().map((v) => +v.toFixed(3))).toEqual([0, 0.92, 0])
-    expect(elev.position.toArray().map((v) => +v.toFixed(3))).toEqual([0, 0.78, 0.15])
+    expect(trav.position.toArray().map((v) => +v.toFixed(3))).toEqual([0, 0.74, 0])
+    expect(elev.position.toArray().map((v) => +v.toFixed(3))).toEqual([0, 0.76, 0.5])
     models.dispose()
   })
 

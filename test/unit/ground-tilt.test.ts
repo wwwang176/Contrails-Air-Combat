@@ -55,9 +55,20 @@ describe('車輛隨地面擺姿態', () => {
     expect(Math.atan2(-f.x, -f.z)).toBeCloseTo(heading, 3)
   })
 
-  it('人與砲位維持直立', () => {
+  /** 趴著的一個班寬 6 m、人只有 0.3 m 高：維持直立的話，上坡那一側的人整個埋在土裡 */
+  it('趴著的步兵班貼著斜坡', () => {
+    const ground = (x: number, _z: number): number => 0.08 * x
+    const t = createGroundTarget(0, 'infantry', 'red', 0, 0, 0)
+    groundPose(t, 0, 0, 0, ground)
+    for (const x of [-3, 3]) {
+      const man = new Vector3(x, 0, 0).applyQuaternion(t.orientation).add(t.position)
+      expect(Math.abs(man.y - ground(man.x, man.z))).toBeLessThan(0.01)
+    }
+  })
+
+  it('砲位維持直立', () => {
     const ground = (_x: number, z: number): number => -z * SLOPE
-    for (const id of ['infantry', 'flakHeavy'] as const) {
+    for (const id of ['usFlakHeavy', 'flakHeavy'] as const) {
       const t = createGroundTarget(0, id, 'red', 0, 0, 0)
       groundPose(t, 0, 0, 0, ground)
       expect(upOf(t).distanceTo(new Vector3(0, 1, 0))).toBeLessThan(1e-9)

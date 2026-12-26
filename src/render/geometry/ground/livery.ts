@@ -1,6 +1,9 @@
-import { BufferAttribute, type BufferGeometry } from 'three'
+import { BufferAttribute, Color, type BufferGeometry } from 'three'
 import type { GroundLivery } from '../../../specs/ground'
+import type { Team } from '../../../world/team'
 import { GUN_TURRET_KEY, type GunTurretParts } from './turret'
+import { UNIFORMS } from './palette'
+import { SKIN } from './skin'
 
 /**
  * GLB 烘出來的幾何上，冬季頂點色（與 `color` 同一個頂點順序的 `Float32Array`）放在
@@ -22,7 +25,7 @@ function recolored(geo: BufferGeometry): BufferGeometry | null {
  *
  * - 有冬季資料（GLB 那幾台）：回**新的**幾何，拆開的砲塔兩塊也換成新的；呼叫端負責釋放
  *   （`disposeLivery`）
- * - 沒有（程序化的步兵、火車、廠房）：回原物
+ * - 沒有（程序化的火車、廠房）：回原物
  *
  * 【複本而不是共用屬性】共用的位置屬性在釋放複本時會連 GPU 緩衝一起刪，原物下一次畫的時候
  * 才重傳 —— 不會錯，但是每換一場都白傳一次。地面模型一支幾千個頂點，複一份比較單純
@@ -40,6 +43,23 @@ export function liveryGeometry(geo: BufferGeometry, livery: GroundLivery): Buffe
       elevatePivot: t.elevatePivot,
     }
     out.userData = { ...geo.userData, [GUN_TURRET_KEY]: parts }
+  }
+  return out
+}
+
+/**
+ * 步兵班、迫擊砲班穿上這一隊的軍服：回新的幾何，呼叫端負責釋放。兩隊在雪地上靠顏色分，
+ * 所以冬季也穿這一套，不刷白
+ */
+export function uniformGeometry(geo: BufferGeometry, team: Team): BufferGeometry {
+  const out = geo.clone()
+  out.userData = { ...geo.userData }
+  delete out.userData[WINTER_COLOR_KEY]
+  const color = out.getAttribute('color'), kind = out.getAttribute('skinKind')
+  const cloth = new Color(UNIFORMS[team].cloth), helmet = new Color(UNIFORMS[team].helmet)
+  for (let i = 0; i < color.count; i++) {
+    const c = kind.getX(i) === SKIN.uniform ? cloth : kind.getX(i) === SKIN.helmet ? helmet : null
+    if (c !== null) color.setXYZ(i, c.r, c.g, c.b)
   }
   return out
 }

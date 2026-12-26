@@ -3,11 +3,12 @@ import {
   Group, Mesh, Quaternion, ShaderMaterial, Sprite, SpriteMaterial, Texture, Vector2, Vector3,
 } from 'three'
 import type { GroundTarget } from '../world/groundTargets'
+import type { GroundBeamSource } from './groundTargets'
 import { GROUND_FLAK_SPEC } from '../world/shipGuns'
 import type { Team } from '../world/team'
 
-/** 探照燈基座只提供種類、存活狀態與位置。 */
-type SearchlightBase = Pick<GroundTarget, 'unit' | 'alive' | 'position'>
+/** 探照燈基座只提供種類、存活狀態、位置與朝向。 */
+type SearchlightBase = Pick<GroundTarget, 'unit' | 'alive' | 'position' | 'orientation'>
 
 /**
  * # 探照燈的光束
@@ -29,7 +30,11 @@ type SearchlightBase = Pick<GroundTarget, 'unit' | 'alive' | 'position'>
  * 交疊只是更亮。
  */
 export const BEAM_LENGTH = 5000
-const BEAM_BOTTOM = 1.5
+/** 底端半徑：模型鏡面的半徑，光柱才和燈一樣粗 */
+const BEAM_BOTTOM = 0.785
+/** 燈筒轉軸離地多高、鏡面在轉軸前方多遠，m。要與模型一致，不然光束不從鏡面出來 */
+export const LAMP_PIVOT_Y = 1.62
+export const LAMP_FACE = 0.54
 /** 頂端半徑：張角與長度一起放大，光柱不變細 */
 const BEAM_TOP = 24
 /**
@@ -247,7 +252,8 @@ export interface SearchTarget {
   readonly aircraft: { readonly state: { readonly position: Vector3 } }
 }
 
-export interface Searchlights {
+/** `beamDir`、`beamOn` 收的是建立時那一份目標清單的序號 */
+export interface Searchlights extends GroundBeamSource {
   readonly object: Group
   /**
    * 每一渲染幀呼叫。`seconds` 是畫面時間（轉速由它的差算）；`camera` 是鏡頭
@@ -266,7 +272,7 @@ interface Beam {
   readonly phase: number
   /** 現在照的是 `targets` 裡第幾架。−1 = 沒有 */
   target: number
-  /** 光束此刻的方向，單位向量 */
+  /** 光束此刻的方向，單位向量。燈關著時停在最後那個方向 */
   readonly dir: Vector3
 }
 
@@ -276,6 +282,7 @@ const WANT_DIR = /* @__PURE__ */ new Vector3()
 const AXIS = /* @__PURE__ */ new Vector3()
 const Q = /* @__PURE__ */ new Quaternion()
 const TO_CAMERA = /* @__PURE__ */ new Vector3()
+const PIVOT = /* @__PURE__ */ new Vector3()
 
 /**
  * 把 `dir` 朝 `want` 沿大圓弧轉，一步最多 `maxStep` rad；兩者反向時繞 +X
@@ -326,8 +333,13 @@ export function createSearchlights(targets: readonly SearchlightBase[], glareTex
     depthWrite: false, depthTest: false,
   })
   const beams: Beam[] = []
+  /** 照 `targets` 的序號找，不是探照燈的是 undefined */
+  const byTarget: (Beam | undefined)[] = []
   for (const t of targets) {
-    if (t.unit.id !== 'searchlight') continue
+    if (t.unit.id !== 'searchlight') {
+      byTarget.push(undefined)
+      continue
+    }
     const mesh = new Mesh(geometry, material)
     mesh.name = 'beam'
     mesh.visible = false
@@ -337,6 +349,7 @@ export function createSearchlights(targets: readonly SearchlightBase[], glareTex
     object.add(glare)
     // 開場朝天：第一次亮起來是從正上方掃下來
     beams.push({ mesh, glare, base: t, phase: beams.length * 1.9, target: -1, dir: new Vector3(0, 1, 0) })
+    byTarget.push(beams[beams.length - 1])
   }
   glareMaterial.dispose()
   // 【全畫面白紗】兩個三角形蓋滿裁剪空間，加法混色、最後畫、不測深度。
@@ -364,6 +377,8 @@ export function createSearchlights(targets: readonly SearchlightBase[], glareTex
 
   return {
     object,
+    beamDir: (k) => byTarget[k]?.dir ?? null,
+    beamOn: (k) => byTarget[k]?.mesh.visible ?? false,
     update(seconds, list, camera) {
       const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, seconds - last))
       last = seconds
@@ -418,7 +433,8 @@ export function createSearchlights(targets: readonly SearchlightBase[], glareTex
           b.target = best
         }
         const p = list[best]!.aircraft.state.position
-        aimAngles(base.position.x, base.position.y + 2, base.position.z, p.x, p.y, p.z, WANT)
+        PIVOT.set(0, LAMP_PIVOT_Y, 0).applyQuaternion(base.orientation).add(base.position)
+        aimAngles(PIVOT.x, PIVOT.y, PIVOT.z, p.x, p.y, p.z, WANT)
         // 【追的是「目標附近」】瞄準點加一個慢慢繞的偏差，光柱才不會像釘死的
         const w = b.phase
         WANT.yaw += WOBBLE_AMPLITUDE * Math.sin(seconds * 2.7 + w)
@@ -428,7 +444,7 @@ export function createSearchlights(targets: readonly SearchlightBase[], glareTex
         WANT_DIR.set(-Math.sin(WANT.yaw) * ch, Math.sin(WANT.pitch), -Math.cos(WANT.yaw) * ch)
         slewDir(b.dir, WANT_DIR, maxStep)
         b.mesh.visible = true
-        b.mesh.position.set(base.position.x, base.position.y + 2, base.position.z)
+        b.mesh.position.copy(PIVOT).addScaledVector(b.dir, LAMP_FACE)
         // 圓柱的軸是 +Y；八段對稱，繞軸的滾轉角無所謂
         b.mesh.quaternion.setFromUnitVectors(UP, b.dir)
         // 【眩光】鏡頭在光柱裡才亮。貼圖的邊長隨距離放大，畫面上的視角大小才固定

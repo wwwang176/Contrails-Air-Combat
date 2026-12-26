@@ -1,10 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { Mesh, ShaderMaterial, Sprite, SpriteMaterial, Texture, Vector3 } from 'three'
 import {
   aimAngles, BEAM_LENGTH, beamFade, beamRadiusAt, createSearchlights, glareStrength, SEARCHLIGHT_RANGE,
-  VEIL_OPACITY, type SearchTarget,
+  LAMP_FACE, LAMP_PIVOT_Y, VEIL_OPACITY, type SearchTarget,
 } from '../../src/render/searchlights'
 import { createGroundTarget } from '../../src/world/groundTargets'
+import { groundGeometry, preloadGroundModels } from '../../src/render/geometry/ground'
+import { SKIN } from '../../src/render/geometry/ground/skin'
+import { GUN_TURRET_KEY, type GunTurretParts } from '../../src/render/geometry/ground/turret'
+import { createGroundModels, GROUND_TURRET_NAME } from '../../src/render/groundTargets'
 import { GROUND_FLAK_SPEC } from '../../src/world/shipGuns'
 
 /** 鏡頭放在遠離任何光束的地方，只有眩光的測試會挪它 */
@@ -234,5 +239,53 @@ describe('探照燈分攤目標', () => {
       expect(beams.filter((m) => toA(m) > 0.999).length).toBe(1)
       expect(beams.filter((m) => toB(m) > 0.999).length).toBe(1)
     }
+  })
+})
+
+describe('燈筒跟著光束', () => {
+  beforeAll(async () => {
+    await preloadGroundModels((url) => {
+      const b = readFileSync(`public${url}`)
+      return Promise.resolve(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer)
+    })
+  })
+
+  /** 對不上的話光束會從燈筒旁邊射出來，不會報錯 */
+  it('光束的起點就是模型的轉軸與鏡面', () => {
+    const base = createGroundTarget(0, 'searchlight', 'red', 0, 0, 0)
+    const t = groundGeometry(base.unit).userData[GUN_TURRET_KEY] as GunTurretParts
+    expect(t.traversePivot.y + t.elevatePivot.y).toBeCloseTo(LAMP_PIVOT_Y, 3)
+    expect(Math.hypot(t.traversePivot.x + t.elevatePivot.x, t.traversePivot.z + t.elevatePivot.z)).toBeLessThan(1e-3)
+    const kind = t.elevate.getAttribute('skinKind'), p = t.elevate.getAttribute('position')
+    let front = Infinity
+    for (let i = 0; i < p.count; i++) if (kind.getX(i) === SKIN.searchGlass) front = Math.min(front, p.getZ(i))
+    expect(-front).toBeCloseTo(LAMP_FACE, 2)
+  })
+
+  it('燈座轉了方向，燈筒仍指著光束；開燈時鏡面換成發亮的材質，關燈換回來', () => {
+    const base = createGroundTarget(0, 'searchlight', 'red', 0, 0, 1.1)
+    const list = [base]
+    const lights = createSearchlights(list, new Texture())
+    const models = createGroundModels(list)
+    const planes = [plane('blue', 1500, 900, 1200)]
+    for (let t = 0; t < 8; t += 1 / 60) {
+      lights.update(t, planes, CAM)
+      models.update(list, CAM, 1 / 60, null, lights)
+    }
+    const trav = models.object.getObjectByName(GROUND_TURRET_NAME)!
+    const elev = trav.children[0] as Mesh
+    models.object.updateMatrixWorld(true)
+    const facing = new Vector3(0, 0, -1).transformDirection(elev.matrixWorld)
+    expect(facing.dot(lights.beamDir(0)!)).toBeGreaterThan(0.9999)
+    const lit = elev.material
+    expect(lights.beamOn(0)).toBe(true)
+    planes[0]!.aircraft.state.position.set(1e6, 900, 0)
+    lights.update(8.1, planes, CAM)
+    models.update(list, CAM, 1 / 60, null, lights)
+    expect(lights.beamOn(0)).toBe(false)
+    expect(elev.material).not.toBe(lit)
+    expect(elev.material).toBe((trav as Mesh).material)
+    models.dispose()
+    lights.dispose()
   })
 })

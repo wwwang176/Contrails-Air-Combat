@@ -145,21 +145,21 @@ const X_DROP = 20.2
 const TRUCK_PROP = 0
 const CAB_PROP = 6
 /**
- * 卡車那一刀（車身座標：x 右、y 離地、z 車尾，m）：蹲在車尾右後方（命中盒車尾 3.36，外擴
- * 0.3）、比車身頂（2.70）低，往前上方看。注視點從長機偏向車尾頂邊右角（`TRUCK_W`）：篷布
+ * 卡車那一刀（車身座標：x 右、y 離地、z 車尾，m）：蹲在車尾右後方（命中盒車尾 3.03，外擴
+ * 0.3）、比尾板頂（1.70）低，往前上方看。注視點從長機偏向尾板頂邊右角（`TRUCK_W`）：尾板
  * 的角在畫面下段，長機在它上方 —— 同一個方位，都落在選單右邊那半
- * 【要貼近、要低】車尾頂邊離鏡頭水平不到 1 m、高 1.6 m，仰角 60° 上下，才跟仰角約 77° 的
+ * 【要貼近、要低】車尾頂邊離鏡頭水平不到 0.5 m、高 0.6 m，仰角 60° 上下，才跟仰角約 77° 的
  * 長機塞得進同一個長焦畫面；再退後，車身就掉出畫面下緣
  */
 const TRUCK_X = 1.1
 const TRUCK_Y = 1.1
-const TRUCK_Z = 4.1
+const TRUCK_Z = 3.4
 const TRUCK_EDGE_X = 0.9
-const TRUCK_EDGE_Y = 2.7
-const TRUCK_EDGE_Z = 3.3
+const TRUCK_EDGE_Y = 1.7
+const TRUCK_EDGE_Z = 3.03
 const TRUCK_W = 0.33
 const TRUCK_FOV = 26
-/** 駕駛室那一刀：貼著駕駛室右側車門（命中盒半寬 1.21，外擴 0.3）、比車頂低 */
+/** 駕駛室那一刀：貼著駕駛室右側車門（命中盒半寬 1.14，外擴 0.3）、比車頂低 */
 const CAB_X = 1.6
 const CAB_Y = 1.7
 const CAB_Z = -2.2
@@ -528,7 +528,7 @@ const CUTS: readonly Cut[] = [
   {
     from: X_TRUCK, subject: 0, groundMount: TRUCK_PROP,
     camera(t, out) {
-      // 卡車車尾右後方、比車身低，往前上方看：車尾篷布的角在畫面下段，自己這台的機槍曳光
+      // 卡車車尾右後方、比車身低，往前上方看：尾板的角在畫面下段，自己這台的機槍曳光
       // 從它後面往上竄，長機與後面幾架排成一串衝下來。車在開：慢晃加一點顛
       onVehicle(TRUCK_PROP, t, TRUCK_X, TRUCK_Y, TRUCK_Z, out.position)
       jostle(t, out.position)
@@ -536,6 +536,8 @@ const CUTS: readonly Cut[] = [
       onVehicle(TRUCK_PROP, t, TRUCK_EDGE_X, TRUCK_EDGE_Y, TRUCK_EDGE_Z, S2)
       aimBetween(out.position, S1, S2, TRUCK_W, out.target)
       out.fov = TRUCK_FOV
+      // 尾板離鏡頭不到 1 m
+      out.near = 0.3
       shake(t, 0.25 * Math.pow(out.fov / 40, 0.6), 1, out)
     },
   },

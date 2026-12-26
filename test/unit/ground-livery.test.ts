@@ -2,9 +2,9 @@ import { beforeAll, describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { Color, Mesh, type BufferGeometry } from 'three'
 import { groundGeometry, preloadGroundModels } from '../../src/render/geometry/ground'
-import { liveryGeometry } from '../../src/render/geometry/ground/livery'
+import { liveryGeometry, uniformGeometry } from '../../src/render/geometry/ground/livery'
 import { GUN_TURRET_KEY, type GunTurretParts } from '../../src/render/geometry/ground/turret'
-import { HUE, WINTER_PAINT } from '../../src/render/geometry/ground/palette'
+import { HUE, UNIFORMS, WINTER_PAINT } from '../../src/render/geometry/ground/palette'
 import { GROUND_UNITS, type GroundUnit } from '../../src/specs/ground'
 import { createGroundModels } from '../../src/render/groundTargets'
 import { createGroundTarget } from '../../src/world/groundTargets'
@@ -68,10 +68,24 @@ describe('冬季塗裝的幾何', () => {
     expect(colorCounts(baseParts.traverse).get(hex(HUE.sandYellow)) ?? 0).toBeGreaterThan(0)
   })
 
-  it('程序化的單位（步兵、火車）沒有冬季資料：回原物', () => {
-    const g = groundGeometry(unit('infantry'))
+  it('程序化的單位（火車）沒有冬季資料：回原物', () => {
+    const g = groundGeometry(unit('locomotive'))
     expect(liveryGeometry(g, 'winter')).toBe(g)
     g.dispose()
+  })
+
+  /** 兩隊共用一支模型，在雪地上靠顏色分 */
+  it('兩隊的步兵穿不同的軍服，冬季也不刷白，共用的幾何不動', () => {
+    const base = groundGeometry(unit('infantry'))
+    const before = Array.from(base.getAttribute('color').array)
+    const de = uniformGeometry(base, 'blue'), su = uniformGeometry(base, 'red')
+    expect(colorCounts(de).get(hex(UNIFORMS.blue.cloth)) ?? 0).toBeGreaterThan(0)
+    expect(colorCounts(su).get(hex(UNIFORMS.red.cloth)) ?? 0).toBeGreaterThan(0)
+    expect(colorCounts(su).has(hex(UNIFORMS.blue.cloth))).toBe(false)
+    expect(liveryGeometry(de, 'winter')).toBe(de)
+    expect(Array.from(base.getAttribute('color').array)).toEqual(before)
+    de.dispose()
+    su.dispose()
   })
 })
 

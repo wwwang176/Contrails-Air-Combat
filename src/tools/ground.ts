@@ -6,12 +6,15 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEG } from '../core/math'
+import type { Team } from '../world/team'
 import { groundUnitName } from '../i18n/names'
 import { GROUND_UNITS, TRAIN_CONSIST, type GroundUnit, type GroundUnitId } from '../specs/ground'
-import { GROUND_MODELS, groundGeometry, preloadGroundModels } from '../render/geometry/ground'
+import { GROUND_MODELS, groundGeometry, groundLodGeometry, preloadGroundModels } from '../render/geometry/ground'
 import { GUN_TURRET_KEY, type GunTurretParts } from '../render/geometry/ground/turret'
-import { liveryGeometry } from '../render/geometry/ground/livery'
-import { applyGroundDust, groundGrimeTexture } from '../render/groundGrime'
+import { liveryGeometry, uniformGeometry } from '../render/geometry/ground/livery'
+import { GROUND_SKIN, installGroundSkin } from '../render/groundSkin'
+import { createEnvironment, enableReflection } from '../render/environment'
+import { DAY_PALETTES } from '../render/timeOfDay'
 import { GUN_PITCH_MAX, GUN_PITCH_MIN, TANK_PITCH_MAX, TANK_PITCH_MIN } from '../render/gunAim'
 import { HUE, assemble, box } from '../render/geometry/ground/parts'
 
@@ -33,6 +36,9 @@ import { HUE, assemble, box } from '../render/geometry/ground/parts'
 const canvas = document.getElementById('scene') as HTMLCanvasElement
 const renderer = new WebGLRenderer({ canvas, antialias: true })
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+
+// 車輛的鋼、玻璃、漆面映出天空，與遊戲相同
+createEnvironment(renderer).update(DAY_PALETTES.noon)
 
 const scene = new Scene()
 scene.background = new Color(0x0d1620)
@@ -56,18 +62,17 @@ const ambient = new AmbientLight(0xffffff, 0.15)
 scene.add(ambient)
 
 /**
- * 亮／暗兩檔打光，與機庫同一個約定：**預設是暗的那一檔，而且那一檔才是
- * 「對」的**。地面單位的問題比飛機更嚴重 —— 車底、履帶、砲座全在陰影裡，
- * 暗檔下幾乎讀不出來，所以要看細節時按亮。
+ * 開燈（預設）與關燈兩檔。車底、履帶、砲座全在陰影裡，關著燈幾乎讀不出來；
+ * **關燈那一檔才是遊戲裡的明暗**
  */
-let studio = false
+let studio = true
 function syncLight(): void {
   scene.background = new Color(studio ? 0x8ea6ba : 0x0d1620)
+  ground.material.color.set(studio ? 0xa9b0a6 : 0x3c4630)
   hemi.groundColor.set(studio ? 0xc4ced6 : 0x2a3a48)
   hemi.intensity = studio ? 1.1 : 0.9
   ambient.intensity = studio ? 0.55 : 0.15
 }
-syncLight()
 
 // 地面：一片啞光的土綠，不是網格 —— 車輛坐在實面上才看得出有沒有陷地。
 const ground = new Mesh(
@@ -77,6 +82,7 @@ const ground = new Mesh(
 ground.rotation.x = -Math.PI / 2
 ground.position.y = -0.01
 scene.add(ground)
+syncLight()
 
 const grid = new GridHelper(120, 120, 0x4f7ea8, 0x2b3f52)
 grid.material.transparent = true
@@ -125,6 +131,8 @@ function buildTrack(len: number): BufferGeometry {
 
 interface Entry {
   unit: GroundUnit
+  /** 名牌與按鈕上的字；兩隊的步兵各一個 */
+  label: string
   group: Group
   /** 世界座標的包圍盒，不含名牌。相機取景用。 */
   bounds: Box3
@@ -142,8 +150,8 @@ interface Entry {
   triangles: number
   /** 會轉的砲塔：水平轉與上下抬兩顆，與仰角範圍。沒有砲塔是 null */
   turret: { trav: Mesh; elev: Mesh; pitchMin: number; pitchMax: number; yawLimit: number } | null
-  /** 車輛與地面砲（GLB）的本體幾何與網格，面板的「髒汙」「冬季」換它們；程序化的是 null */
-  glb: { base: BufferGeometry; meshes: Mesh[] } | null
+  /** 車輛與地面砲（GLB）的本體幾何、低模與網格，面板的「冬季」「低模」換它們；程序化的是 null */
+  glb: { base: BufferGeometry; low: BufferGeometry | null; meshes: Mesh[] } | null
 }
 
 const entries: Entry[] = []
@@ -152,10 +160,9 @@ const byId = new Map<GroundUnitId, GroundUnit>(GROUND_UNITS.map((u) => [u.id, u]
 // GLB 那幾台要先載進來，之後 groundGeometry 才是同步的（與機庫載機種同一個做法）
 await preloadGroundModels()
 
-/** 車輛與地面砲的材質：與遊戲相同，髒污圖集乘上頂點色（`render/groundGrime.ts`） */
-const grimeMaterial = material.clone()
-grimeMaterial.map = groundGrimeTexture()
-applyGroundDust(grimeMaterial)
+/** 車輛與地面砲（GLB）的材質，與遊戲相同 */
+const skinMaterial = material.clone()
+installGroundSkin(skinMaterial)
 
 /** 命中盒的線框。預設收著，面板「命中盒」打開。 */
 const hitMaterial = new LineBasicMaterial({ color: 0xff5a3c })
@@ -174,9 +181,12 @@ function hitFrames(unit: GroundUnit): Group {
 /** 在遊戲裡掛著模擬砲位、照防空砲的仰角範圍轉的那幾種（`battle/missionSpawns.ts` 的 `placeGround`） */
 const AA_UNITS: ReadonlySet<GroundUnitId> = new Set<GroundUnitId>(['flakHeavy', 'flakLight', 'usFlakTrack', 'usFlakHeavy'])
 
-/** 把一個單位擺進場景，附上名牌。 */
-function place(unit: GroundUnit, x: number, z: number, ry: number): Entry {
-  const geo = groundGeometry(unit)
+/** 把一個單位擺進場景，附上名牌。`team` 只給人：穿哪一隊的軍服 */
+function place(unit: GroundUnit, x: number, z: number, ry: number, team?: Team): Entry {
+  const dress = (g: BufferGeometry): BufferGeometry => (team === undefined ? g : uniformGeometry(g, team))
+  const geo = dress(groundGeometry(unit))
+  const lowGeo = groundLodGeometry(unit)
+  const label = groundUnitName(unit.id) + (team === undefined ? '' : team === 'blue' ? '（德）' : '（蘇）')
   const group = new Group()
   group.position.set(x, 0, z)
   group.rotation.y = ry
@@ -200,8 +210,9 @@ function place(unit: GroundUnit, x: number, z: number, ry: number): Entry {
     turret = {
       trav, elev,
       yawLimit: (() => { const m = GROUND_MODELS[unit.id].model; return 'glb' in m ? m.turret?.yawLimit ?? Infinity : Infinity })(),
-      pitchMin: aa ? GUN_PITCH_MIN : TANK_PITCH_MIN,
-      pitchMax: aa ? GUN_PITCH_MAX : TANK_PITCH_MAX,
+      // 探照燈從水平照到正上方
+      pitchMin: unit.id === 'searchlight' ? 0 : aa ? GUN_PITCH_MIN : TANK_PITCH_MIN,
+      pitchMax: unit.id === 'searchlight' ? Math.PI / 2 : aa ? GUN_PITCH_MAX : TANK_PITCH_MAX,
     }
     tri += (gt.traverse.getAttribute('position').count + gt.elevate.getAttribute('position').count) / 3
   }
@@ -209,8 +220,8 @@ function place(unit: GroundUnit, x: number, z: number, ry: number): Entry {
   group.add(hits)
 
   const local = new Box3().setFromObject(mesh)
-  const plate = nameplate(groundUnitName(unit.id))
-  plate.position.set(0, local.max.y + 1.3, 0)
+  const plate = nameplate(label)
+  plate.position.set(0, local.max.y + (team === undefined ? 1.3 : 2.6), 0)
   group.add(plate)
 
   scene.add(group)
@@ -221,10 +232,10 @@ function place(unit: GroundUnit, x: number, z: number, ry: number): Entry {
   const bounds = new Box3().setFromObject(mesh)
 
   const glb = 'glb' in GROUND_MODELS[unit.id].model
-    ? { base: geo, meshes: turret === null ? [mesh] : [mesh, turret.trav, turret.elev] }
+    ? { base: geo, low: lowGeo === null ? null : dress(lowGeo), meshes: turret === null ? [mesh] : [mesh, turret.trav, turret.elev] }
     : null
-  if (glb !== null) for (const m of glb.meshes) m.material = grimeMaterial
-  return { unit, group, bounds, local, hits, triangles: tri, turret, glb }
+  if (glb !== null) for (const m of glb.meshes) m.material = skinMaterial
+  return { unit, label, group, bounds, local, hits, triangles: tri, turret, glb }
 }
 
 /**
@@ -234,7 +245,7 @@ function place(unit: GroundUnit, x: number, z: number, ry: number): Entry {
  * 擺一輩子都看不出錯。接起來之後，任何一節對不上都是肉眼可見的錯位。
  */
 const VEHICLE_ROW: GroundUnitId[] = [
-  'tank', 'panzer4', 'tiger', 'atGun', 'truck', 'flakHeavy', 'flakLight', 'usTank', 'usTruck', 'usFlakTrack', 'usFlakHeavy',
+  'tank', 'panzer4', 'tiger', 'atGun', 'truck', 'deTruck', 'flakHeavy', 'flakLight', 'usTank', 'usTruck', 'usFlakTrack', 'usFlakHeavy', 'searchlight',
 ]
 const ROW_GAP = 4.0
 /**
@@ -252,6 +263,13 @@ const TRAIN_Z = 22
     x += half
     entries.push(place(unit, x, 0, 0))
     x += half + ROW_GAP
+  }
+  // 兩隊的軍服各擺一份
+  for (const [id, team] of [['infantry', 'blue'], ['infantry', 'red'], ['mortar', 'blue'], ['mortar', 'red']] as const) {
+    const unit = byId.get(id)!
+    x += unit.realWidth / 2
+    entries.push(place(unit, x, 0, 0, team))
+    x += unit.realWidth / 2 + ROW_GAP
   }
   // 整列往 −X 移，讓它以原點為中心。包圍盒跟著平移就好 —— 重新
   // setFromObject 會把名牌算進來，取景又會被那塊看板撐開。
@@ -297,7 +315,9 @@ const size = new Vector3()
 /** null = 全景。 */
 let focused: Entry | null = null
 
-const VIEW_DIR = /* @__PURE__ */ new Vector3(0.62, 0.44, 1).normalize()
+/** 從車頭的左前方看。車頭朝本體的 −Z */
+const VIEW_DIR = /* @__PURE__ */ new Vector3(-0.62, 0.44, -1).normalize()
+const viewDir = /* @__PURE__ */ new Vector3()
 const camRight = /* @__PURE__ */ new Vector3()
 const camUp = /* @__PURE__ */ new Vector3()
 const camFwd = /* @__PURE__ */ new Vector3()
@@ -311,14 +331,15 @@ const corner = /* @__PURE__ */ new Vector3()
  * 一小塊。逐角落投影到相機基底上求「這個角落要多遠才進得了視錐」，取最大
  * 值，兩個方向就都剛好裝滿。
  */
-function frame(bounds: Box3): void {
+function frame(bounds: Box3, heading: number): void {
   bounds.getCenter(target)
   bounds.getSize(size)
   const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1)
   const tanV = Math.tan(camera.fov * DEG / 2)
   const tanH = tanV * aspect
 
-  camFwd.copy(VIEW_DIR).negate()
+  viewDir.copy(VIEW_DIR).applyAxisAngle(camUp.set(0, 1, 0), heading)
+  camFwd.copy(viewDir).negate()
   camRight.set(camFwd.z, 0, -camFwd.x).normalize()
   camUp.crossVectors(camRight, camFwd).normalize()
 
@@ -339,7 +360,7 @@ function frame(bounds: Box3): void {
   dist *= 1.06
 
   controls.target.copy(target)
-  camera.position.copy(target).addScaledVector(VIEW_DIR, dist)
+  camera.position.copy(target).addScaledVector(viewDir, dist)
   camera.near = Math.max(dist * 0.01, 0.05)
   camera.far = dist * 8 + 400
   camera.updateProjectionMatrix()
@@ -348,7 +369,8 @@ function frame(bounds: Box3): void {
 
 function focus(e: Entry | null): void {
   focused = e
-  frame(e === null ? sceneBounds : e.bounds)
+  // 列車那一排轉了 90°，照每一台自己的朝向取景才都是正面
+  frame(e === null ? sceneBounds : e.bounds, e === null ? 0 : e.group.rotation.y)
   syncStats()
   syncButtons()
 }
@@ -383,7 +405,7 @@ function applyOrtho(view: 'side' | 'top' | 'front'): void {
 const listEl = document.getElementById('list') as HTMLDivElement
 const statsEl = document.getElementById('stats') as HTMLDivElement
 
-const buttons = new Map<GroundUnit | null, HTMLButtonElement>()
+const buttons = new Map<string | null, HTMLButtonElement>()
 
 function addButton(label: string, e: Entry | null): void {
   const b = document.createElement('button')
@@ -393,19 +415,19 @@ function addButton(label: string, e: Entry | null): void {
     focus(e)
   })
   listEl.appendChild(b)
-  buttons.set(e === null ? null : e.unit, b)
+  buttons.set(e === null ? null : e.label, b)
 }
 
 addButton('全景', null)
 for (const e of entries) {
   // 同一個單位在列車裡出現兩次（兩節棚車），只放第一顆按鈕。
-  if (buttons.has(e.unit)) continue
-  addButton(groundUnitName(e.unit.id), e)
+  if (buttons.has(e.label)) continue
+  addButton(e.label, e)
 }
 
 function syncButtons(): void {
-  for (const [unit, b] of buttons) {
-    b.classList.toggle('on', unit === (focused === null ? null : focused.unit))
+  for (const [label, b] of buttons) {
+    b.classList.toggle('on', label === (focused === null ? null : focused.label))
   }
 }
 
@@ -453,18 +475,20 @@ function toggle(id: string, fn: (on: boolean) => void, initial = false): void {
   })
 }
 
-toggle('wire', (on) => { material.wireframe = on; grimeMaterial.wireframe = on })
-toggle('grime', (on) => {
-  for (const e of entries) for (const m of e.glb?.meshes ?? []) m.material = on ? grimeMaterial : material
-}, true)
+toggle('wire', (on) => { material.wireframe = skinMaterial.wireframe = on })
+toggle('grime', (on) => { GROUND_SKIN.on.value = on ? 1 : 0 }, true)
 /** 冬季塗裝的幾何，依本體幾何一份（`liveryGeometry` 回新的，展示頁用到關頁為止） */
 const winterOf = new Map<BufferGeometry, BufferGeometry>()
-toggle('winter', (on) => {
+let winterOn = false
+let lowOn = false
+/** 照「冬季」「低模」兩顆按鈕換幾何；沒有低模的維持正式模型 */
+function syncGeometry(): void {
   for (const e of entries) {
     if (e.glb === null) continue
-    let w = winterOf.get(e.glb.base)
-    if (w === undefined) winterOf.set(e.glb.base, w = liveryGeometry(e.glb.base, 'winter'))
-    const geo = on ? w : e.glb.base
+    const base = lowOn ? e.glb.low ?? e.glb.base : e.glb.base
+    let w = winterOf.get(base)
+    if (winterOn && w === undefined) winterOf.set(base, w = liveryGeometry(base, 'winter'))
+    const geo = winterOn ? w! : base
     const gt = geo.userData[GUN_TURRET_KEY] as GunTurretParts | undefined
     const [body, trav, elev] = e.glb.meshes
     body!.geometry = geo
@@ -472,11 +496,25 @@ toggle('winter', (on) => {
       trav!.geometry = gt.traverse
       elev!.geometry = gt.elevate
     }
+    e.triangles = e.glb.meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count / 3, 0)
   }
-})
-toggle('lit', (on) => { studio = on; syncLight() })
+  syncStats()
+}
+toggle('winter', (on) => { winterOn = on; syncGeometry() })
+toggle('lod', (on) => { lowOn = on; syncGeometry() })
+toggle('lit', (on) => { studio = on; syncLight() }, true)
+let smooth = true
+let reflect = true
+/** 反射的開關會改寫平面著色，平滑要排在它後面 */
+function syncLook(): void {
+  enableReflection(reflect)
+  skinMaterial.flatShading = !smooth
+  skinMaterial.needsUpdate = true
+}
+toggle('smooth', (on) => { smooth = on; syncLook() }, true)
+toggle('reflect', (on) => { reflect = on; syncLook() }, true)
 toggle('axes', (on) => { axes.visible = on })
-toggle('grid', (on) => { grid.visible = !on })
+toggle('grid', (on) => { grid.visible = on }, true)
 toggle('hit', (on) => { for (const e of entries) e.hits.visible = on })
 toggle('turret', (on) => {
   turretOn = on
@@ -502,12 +540,14 @@ for (const [id, view] of [['vSide', 'side'], ['vTop', 'top'], ['vFront', 'front'
 // ── 主迴圈 ──────────────────────────────────────────────────────────────
 
 let spin = false
+toggle('spin', (on) => { spin = on })
 window.addEventListener('keydown', (ev) => {
-  if (ev.code === 'Space') {
-    ev.preventDefault()
-    spin = !spin
-  }
+  if (ev.code !== 'Space') return
+  // 焦點在按鈕上時空白鍵也會按下那顆按鈕
+  ev.preventDefault()
+  ;(document.getElementById('spin') as HTMLButtonElement).click()
 })
+window.addEventListener('keyup', (ev) => { if (ev.code === 'Space') ev.preventDefault() })
 
 function resize(): void {
   const w = canvas.clientWidth

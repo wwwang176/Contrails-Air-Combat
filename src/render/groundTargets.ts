@@ -8,7 +8,7 @@ import {
 } from './geometry/ground/parked'
 import { useAircraftLod } from './geometry/buildAircraft'
 import { GUN_TURRET_KEY, type GunTurretParts } from './geometry/ground/turret'
-import { disposeLivery, liveryGeometry } from './geometry/ground/livery'
+import { disposeLivery, liveryGeometry, uniformGeometry } from './geometry/ground/livery'
 import { createGroundGunShots, groundGunMuzzleOf, readGroundGunMuzzle, type GroundGunSource } from './groundGunShots'
 import { createGroundMuzzles } from './groundMuzzles'
 import { createGroundVehicleBatch, type GroundModelPart } from './groundVehicleBatch'
@@ -17,7 +17,7 @@ import { createRoofGunParts, SHERMAN_ROOF_GUN } from './geometry/ground/roofGun'
 import { createContactShade, footprint, FOOTPRINT_STRIDE, type ContactShade } from './contactShade'
 import { installStructureDetail, markStructures } from './structureDetail'
 import { PLANT_BUILDERS } from './geometry/ground/plant'
-import { applyGroundDust, groundGrimeTexture } from './groundGrime'
+import { createGroundVehicleMaterial } from './groundVehicleMaterial'
 import {
   GUN_PITCH_MAX, GUN_PITCH_MIN, TANK_PITCH_MAX, TANK_PITCH_MIN, TANK_TRAVERSE_RATE, aimAngles, slewYaw,
 } from './gunAim'
@@ -49,6 +49,20 @@ export const GROUND_TURRET_NAME = 'groundModels.turret'
 export interface GroundAimSource {
   aimTarget(s: number): number
 }
+
+/** 探照燈的燈筒跟著光束轉（`render/searchlights.ts`）。序號是地面目標清單的序號 */
+export interface GroundBeamSource {
+  /** 光束此刻的方向（世界座標的單位向量）。不是探照燈的是 null */
+  beamDir(k: number): Vector3 | null
+  /** 光束亮著 */
+  beamOn(k: number): boolean
+}
+
+/**
+ * 燈座水平轉的上限，rad/s。光束掃過正上方的那一刻方位會跳半圈，照著轉的話整個托架會一幀翻面；
+ * 那時燈筒幾乎朝天，慢幾分之一秒看不出沒對準
+ */
+const LAMP_YAW_RATE = 2 * Math.PI
 
 /**
  * 地上的槳轉速，rad/s（約每秒 1.3 圈）。與飛行中油門收到底時同一個數
@@ -83,9 +97,9 @@ export interface GroundModels {
   /**
    * `cam` 是鏡頭的世界座標，距離 LOD 用。`seconds` 是這一幀的物理時間（暫停為 0），
    * 地上的槳與 T-34 的砲塔照它轉。`aim` 是沒有模擬砲位的單位（T-34、反坦克砲）的瞄準目標；
-   * 省略 = 它們的砲塔轉回正前方。
+   * 省略 = 它們的砲塔轉回正前方。`beams` 是探照燈的光束，**要先更新過**，不然燈筒慢光束一幀。
    */
-  update(targets: readonly GroundTarget[], cam: Vector3, seconds?: number, aim?: GroundAimSource | null): void
+  update(targets: readonly GroundTarget[], cam: Vector3, seconds?: number, aim?: GroundAimSource | null, beams?: GroundBeamSource | null): void
   /**
    * 距離 LOD 現在切到哪裡，給 `main.ts` 的 `__lod` 出口。
    *
@@ -120,14 +134,11 @@ export function createGroundModels(
   const wreck = new MeshStandardMaterial({
     color: 0x2a2421, flatShading: true, roughness: 1.0,
   })
-  // 【車輛與地面砲（GLB 那幾台）蓋髒污】白底圖集乘上頂點色，冬季塗裝照樣換（`groundGrime.ts`）。
-  // 合批的只有它們，所以這一份只給合批用；程序化的步兵、火車、廠房、停放的飛機維持 `live`
-  const grime = groundGrimeTexture()
-  const vehicle = grime === null ? live : live.clone()
-  if (grime !== null) {
-    vehicle.map = grime
-    applyGroundDust(vehicle)
-  }
+  // 【車輛與地面砲（GLB 那幾台）有自己的表面】合批的只有它們，所以這一份只給合批用；
+  // 程序化的步兵、火車、廠房、停放的飛機維持 `live`
+  const vehicleLive = createGroundVehicleMaterial(live)
+  /** 開著燈的探照燈燈筒：鏡面發亮 */
+  const lampLit = targets.some((t) => t.unit.id === 'searchlight') ? createGroundVehicleMaterial(live, true) : null
   /** 廠房、儲槽、煙囪：與佈景的廠區同一種表面 */
   const structure = live.clone()
   installStructureDetail(structure, 'ground-target')
@@ -154,7 +165,7 @@ export function createGroundModels(
   const paintedMaterials = new Map<Texture, MeshStandardMaterial[]>()
 
   /**
-   * @param plain 沒有停放塗裝時存活的那一份。合批的（GLB）給 `vehicle`：每一幀照存活換回它，
+   * @param plain 沒有停放塗裝時存活的那一份。合批的（GLB）給 `vehicleLive`：每一幀照存活換回它，
    *   換成別的那一池就對不上材質、整批藏起來
    */
   function prepareMaterial(geometry: BufferGeometry, plain: MeshStandardMaterial = live): void {
@@ -172,6 +183,16 @@ export function createGroundModels(
       paintedMaterials.set(texture, materials)
     }
     liveMaterials.set(geometry, materials)
+  }
+  /** GLB 的幾何換成這一場的塗裝；預設配色回原物 */
+  function paintedGeometry(base: BufferGeometry): BufferGeometry {
+    if (livery === undefined) return base
+    let painted = liveried.get(base)
+    if (painted === undefined) {
+      painted = liveryGeometry(base, livery)
+      liveried.set(base, painted)
+    }
+    return painted
   }
   /** 逐台一格：拆開的槳葉（停放的 P-51），沒有就是 null */
   const props: (Mesh | null)[] = []
@@ -192,12 +213,13 @@ export function createGroundModels(
 
   for (const t of targets) {
     const batch = 'glb' in GROUND_MODELS[t.unit.id].model ? vehicleBatch : null
-    const part = (geometry: BufferGeometry, material: MeshStandardMaterial): GroundModelPart =>
-      batch === null ? new Mesh(geometry, material) : batch.part(geometry, material, wreck)
+    const part = (geometry: BufferGeometry, material: MeshStandardMaterial, low?: BufferGeometry, lit: MeshStandardMaterial | null = null): GroundModelPart =>
+      batch === null ? new Mesh(geometry, material) : batch.part(geometry, material, wreck, low, lit)
     const nth = placedCount.get(t.unit.id) ?? 0
     placedCount.set(t.unit.id, nth + 1)
     const variant = nth % groundVariants(t.unit)
-    const key = `${t.unit.id}#${variant}`
+    const man = t.unit.personnel === true
+    const key = `${t.unit.id}#${variant}${man ? t.team : ''}`
     let pair = byId.get(key)
     if (pair === undefined) {
       const { model, lodModel } = GROUND_MODELS[t.unit.id]
@@ -205,25 +227,22 @@ export function createGroundModels(
       if ('build' in model) {
         owned.push(hi)
         if (t.unit.id in PLANT_BUILDERS) markStructures(hi)
+      } else if (man) owned.push(hi = uniformGeometry(hi, t.team))
+      else hi = paintedGeometry(hi)
+      let lo = groundLodGeometry(t.unit)
+      if (lo !== null && lodModel !== undefined) {
+        if (man) owned.push(lo = uniformGeometry(lo, t.team))
+        else if ('build' in lodModel) owned.push(lo)
+        else lo = paintedGeometry(lo)
       }
-      else if (livery !== undefined) {
-        // 【只換 GLB 那幾台】程序化的沒有冬季資料，`liveryGeometry` 會回原物
-        let painted = liveried.get(hi)
-        if (painted === undefined) {
-          painted = liveryGeometry(hi, livery)
-          liveried.set(hi, painted)
-        }
-        hi = painted
-      }
-      const lo = groundLodGeometry(t.unit)
-      if (lo !== null && lodModel !== undefined && 'build' in lodModel) owned.push(lo)
       pair = { hi, lo }
       byId.set(key, pair)
-      prepareMaterial(hi, t.unit.id in PLANT_BUILDERS ? structure : batch === null ? live : vehicle)
-      if (lo !== null) prepareMaterial(lo)
+      prepareMaterial(hi, t.unit.id in PLANT_BUILDERS ? structure : batch === null ? live : vehicleLive)
+      if (lo !== null) prepareMaterial(lo, batch === null ? live : vehicleLive)
     }
+    const vehicle = batch === null ? live : vehicleLive
     // 車輛皆為單一頂點色材質；停放飛機可能有多材質貼圖，保留原 Mesh。
-    const m = batch === null ? new Mesh(pair.hi, liveMaterials.get(pair.hi)!) : part(pair.hi, vehicle)
+    const m = batch === null ? new Mesh(pair.hi, liveMaterials.get(pair.hi)!) : part(pair.hi, vehicle, pair.lo ?? undefined)
     object.add(m)
     meshes.push(m)
     if (t.unit.personnel === true || t.airframe !== null || pair.hi.userData[PARKED_OFFSET_KEY] !== undefined) shadeOf.push(-1)
@@ -256,11 +275,12 @@ export function createGroundModels(
     let trav: GroundModelPart | null = null
     let roofGun: GroundModelPart | null = null
     if (gt !== undefined) {
-      trav = part(gt.traverse, vehicle)
+      const low = pair.lo?.userData[GUN_TURRET_KEY] as GunTurretParts | undefined
+      trav = part(gt.traverse, vehicle, low?.traverse)
       // 【命名】量測出口（`__gfx` 的 `groundTurrets`）靠名字找出這些子網格
       trav.name = GROUND_TURRET_NAME
       trav.position.copy(gt.traversePivot)
-      const elev = part(gt.elevate, vehicle)
+      const elev = part(gt.elevate, vehicle, low?.elevate, t.unit.id === 'searchlight' ? lampLit : null)
       elev.position.copy(gt.elevatePivot)
       trav.add(elev)
       m.add(trav)
@@ -300,9 +320,18 @@ export function createGroundModels(
   vehicleBatch.update()
 
   /** 第 k 台砲塔這一幀的角度寫進 `yaws`／`pitches`。死了的不動 */
-  function aimTurret(list: readonly GroundTarget[], k: number, seconds: number, aim: GroundAimSource | null): void {
+  function aimTurret(list: readonly GroundTarget[], k: number, seconds: number, aim: GroundAimSource | null, beams: GroundBeamSource | null): void {
     const t = list[k]!
     if (!t.alive) return
+    const beam = beams === null ? null : beams.beamDir(k)
+    if (beam !== null) {
+      TO.copy(beam).applyQuaternion(INV.copy(t.orientation).invert())
+      const flat = Math.hypot(TO.x, TO.z)
+      // 幾乎朝天時方位沒有意義，留著原來的
+      if (flat > 0.02) yaws[k] = slewYaw(yaws[k]!, Math.atan2(-TO.x, -TO.z), LAMP_YAW_RATE, seconds)
+      pitches[k] = Math.min(Math.PI / 2, Math.max(0, Math.atan2(TO.y, flat)))
+      return
+    }
     const gun = t.guns[0]
     // 【有模擬砲位的照它的瞄準方向】已經是單位本身的座標，而且已照轉速慢慢轉，畫面不再平滑
     if (gun !== undefined && roofGuns[k] === null) {
@@ -354,7 +383,7 @@ export function createGroundModels(
       readGroundGunMuzzle(trav.children[0] as GroundModelPart, local, position, direction)
       return true
     },
-    update(list, cam, seconds = 0, aim = null) {
+    update(list, cam, seconds = 0, aim = null, beams = null) {
       spin = (spin + seconds * PARKED_PROP_SPIN) % (Math.PI * 2)
       SPIN.setFromAxisAngle(Z_AXIS, spin)
       for (let k = 0; k < list.length && k < meshes.length; k++) {
@@ -369,13 +398,14 @@ export function createGroundModels(
         }
         const trav = turrets[k]!
         if (trav !== null) {
-          aimTurret(list, k, seconds, aim)
+          aimTurret(list, k, seconds, aim, beams)
           const elev = trav.children[0] as GroundModelPart
           trav.rotation.y = yaws[k]!
           elev.rotation.x = pitches[k]!
-          const mat = t.alive ? vehicle : wreck
+          const mat = t.alive ? liveMaterials.get(pairs[k]!.hi) as MeshStandardMaterial : wreck
           if (trav.material !== mat) trav.material = mat
-          if (elev.material !== mat) elev.material = mat
+          const elevMat = t.alive && lampLit !== null && beams !== null && beams.beamOn(k) ? lampLit : mat
+          if (elev.material !== elevMat) elev.material = elevMat
           const roof = roofGuns[k]!
           if (roof !== null) {
             const gun = t.guns[0]
@@ -405,7 +435,15 @@ export function createGroundModels(
           const want = useAircraftLod(t.position.distanceToSquared(cam), far[k]!)
           far[k] = want
           const geo = want ? lo : pairs[k]!.hi
-          if (m.geometry !== geo) m.geometry = geo
+          if (m.geometry !== geo) {
+            m.geometry = geo
+            // 砲塔的兩塊跟著換；轉軸在同一個位置，角度不用動
+            if (trav !== null) {
+              const gt = geo.userData[GUN_TURRET_KEY] as GunTurretParts
+              trav.geometry = gt.traverse
+              ;(trav.children[0] as GroundModelPart).geometry = gt.elevate
+            }
+          }
         }
         // 【只換材質，形狀不動，而且雙向】重開一場實體會復活，只換過去不換
         // 回來的話畫面留著焦黑。參考比較，每幀跑也不配置
@@ -457,8 +495,8 @@ export function createGroundModels(
       // 貼圖由飛行模型快取持有；只釋放這裡建立的材質。
       for (const materials of paintedMaterials.values()) materials[1]!.dispose()
       live.dispose()
-      // 髒污圖集是共用的（`groundGrimeTexture`），只釋放材質
-      if (vehicle !== live) vehicle.dispose()
+      vehicleLive.dispose()
+      lampLit?.dispose()
       wreck.dispose()
     },
   }

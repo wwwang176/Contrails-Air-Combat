@@ -12,13 +12,8 @@ import { countBlades, createPropBlurMaterial } from '../propBlur'
 import { applyLiveryUv, liveryMoveFor, type LiveryLayout } from './livery'
 import { registerReflective } from '../environment'
 import { installCowlDirt, installFramePaint, installSkinDetail, type SkinDetail } from './skinDetail'
-import { smoothNormals } from './smoothNormals'
+import { CREASE_DEG, smoothNormals } from './smoothNormals'
 
-/**
- * 外殼法線平滑的折角門檻，度。機身截面相鄰兩面的夾角在這以下（圓弧）平滑；翼根、
- * 前後緣、尾翼與機身的接合比它尖，保留硬邊
- */
-const CREASE_DEG = 50
 
 /**
  * 由 GLB 載入的機種外型。

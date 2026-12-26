@@ -161,7 +161,7 @@ const size = new Vector3()
 
 describe('地面單位', () => {
   it('同種模型共用幾何，釋放高低模各一次但保留 GLB 快取', () => {
-    const targets = (['tank', 'mortar', 'mortar', 'parkedB17', 'parkedB17'] as const)
+    const targets = (['usFlakHeavy', 'mortar', 'mortar', 'parkedB17', 'parkedB17'] as const)
       .map((id, i) => createGroundTarget(i, id, 'red', 0, 0, 0))
     const models = createGroundModels(targets)
     const meshes = models.object.children as Mesh[]
@@ -175,7 +175,7 @@ describe('地面單位', () => {
     const low = meshes[3]!.geometry
     expect(low).not.toBe(high)
     expect(meshes[4]!.geometry).toBe(low)
-    expect(models.lodState()).toEqual({ withLod: 2, far: 2 })
+    expect(models.lodState()).toEqual({ withLod: 5, far: 5 })
     const spies = [tank, mortar, high, low].map((g) => vi.spyOn(g, 'dispose'))
     try {
       models.dispose()
@@ -239,7 +239,7 @@ describe('地面單位', () => {
   for (const u of GROUND_UNITS) {
     describe(u.id, () => {
       const { model } = GROUND_MODELS[u.id]
-      if (['infantry', 'mortar', 'locomotive', 'tender', 'boxcar', 'flatcar', 'fuelDump', 'bombDump', 'searchlight'].includes(u.id)) {
+      if (['locomotive', 'tender', 'boxcar', 'flatcar', 'fuelDump', 'bombDump'].includes(u.id)) {
         it('實測命中盒與程序化模型的精確邊界一致', () => {
           const bounds = boundsOf(u)
           expect(u.hull).toHaveLength(1)

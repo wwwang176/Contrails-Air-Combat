@@ -183,6 +183,11 @@ export interface ReelCamera {
   readonly up: Vector3
   /** 垂直視角，度 */
   fov: number
+  /**
+   * 近平面，m，每一幀重設成平常的 1 m；前景貼到 1 m 以內的鏡頭自己設小。越小遠處的深度越粗，
+   * 只給幾乎整片天空的畫面用
+   */
+  near?: number
 }
 
 export type CameraFn = (t: number, out: ReelCamera) => void

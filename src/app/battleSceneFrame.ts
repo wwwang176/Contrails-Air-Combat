@@ -96,7 +96,9 @@ export function updateBattleSceneFrame(
   stepEffects(worldSeconds, world.time, terrain, elapsed)
 
   // 【T-34 與反坦克砲的砲塔指著地面戰挑的目標】兩邊收的是同一份清單，序號對得上
-  battleScenery.groundModels?.update(world.groundTargets, ctx.camera.position, worldSeconds, battleScenery.groundBattle)
+  // 探照燈的燈筒照光束的方向轉，所以光束先更新
+  battleScenery.searchlights?.update(elapsed, world.combatants, ctx.camera.position)
+  battleScenery.groundModels?.update(world.groundTargets, ctx.camera.position, worldSeconds, battleScenery.groundBattle, battleScenery.searchlights)
   // 【吃世界秒數】射擊排程是 `world.time` 的純函數；暫停時兩者都不走
   battleScenery.groundBattle?.update(world.groundTargets, world.time, worldSeconds, world.groundAt)
   battleScenery.vehicleDust?.update(world.groundTargets, worldSeconds)
@@ -104,7 +106,6 @@ export function updateBattleSceneFrame(
   // 【吃世界秒數】暫停時為 0，團塊停在原地
   if (battleScenery.battleFogOn) stepBattleFog(worldSeconds)
   battleScenery.balloonModels?.update(world.balloons, worldSeconds, terrain.collisionHeightAt, burnBalloon)
-  battleScenery.searchlights?.update(elapsed, world.combatants, ctx.camera.position)
   // 【船在渲染幀率更新，不在物理步】它讀的是船的位置與砲位的槍焰計時器，
   // 兩者都是狀態不是事件 —— 與飛機模型同一個道理。
   battleScenery.shipModels?.update(world.ships, blastPresentation.emitGunLostBlast,

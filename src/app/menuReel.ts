@@ -236,6 +236,7 @@ export function createMenuReel(stage: ReelStage): MenuReel {
   const torpedoVisuals: BombVisuals = createTorpedoes()
   group.add(tracers.object, muzzles.object, bombVisuals.object, torpedoVisuals.object)
   const restFov = camera.fov
+  const restNear = camera.near
 
   const shots = reelShots()
   const shotIds = shots.map((s) => s.id)
@@ -616,11 +617,13 @@ export function createMenuReel(stage: ReelStage): MenuReel {
 
   function placeCamera(): void {
     if (shot === null) return
+    cam.near = restNear
     shot.camera(t, cam)
     toWorld(cam.position)
     toWorld(cam.target)
-    if (camera.fov !== cam.fov) {
+    if (camera.fov !== cam.fov || camera.near !== cam.near) {
       camera.fov = cam.fov
+      camera.near = cam.near
       camera.updateProjectionMatrix()
     }
     camera.position.copy(cam.position)
@@ -733,6 +736,7 @@ export function createMenuReel(stage: ReelStage): MenuReel {
       shot = null
       scene.remove(group)
       camera.fov = restFov
+      camera.near = restNear
       camera.up.set(0, 1, 0)
       // 【視窗位移要拿掉】戰鬥與機庫用同一台相機
       camera.clearViewOffset()

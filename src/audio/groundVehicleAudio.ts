@@ -31,7 +31,7 @@ const TRUCK: VehicleSound = {
 const M16: VehicleSound = { ...TRUCK, overallGainDb: -1.411621 }
 const SOUNDS: Readonly<Partial<Record<GroundUnitId, VehicleSound>>> = {
   tank: TANK, tankDug: TANK, panzer4: TANK, tiger: TANK, usTank: TANK,
-  truck: TRUCK, usTruck: TRUCK, usFlakTrack: M16,
+  truck: TRUCK, deTruck: TRUCK, usTruck: TRUCK, usFlakTrack: M16,
 }
 
 /** 碎石只補行進質感，怠速比行進引擎安靜一些。 */

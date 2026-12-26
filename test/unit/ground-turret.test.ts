@@ -103,9 +103,9 @@ describe('拆塊：遊戲裡的 GLB', () => {
     return 'glb' in m && m.turret !== undefined
   })
 
-  it('六種模型、十個單位登記了砲塔', () => {
+  it('有砲塔的單位都登記了', () => {
     expect(turreted.map((u) => u.id).sort()).toEqual(
-      ['atGun', 'flakHeavy', 'flakLight', 'panzer4', 'tank', 'tankDug', 'tiger', 'usFlakHeavy', 'usFlakTrack', 'usTank'],
+      ['atGun', 'flakHeavy', 'flakLight', 'panzer4', 'searchlight', 'tank', 'tankDug', 'tiger', 'usFlakHeavy', 'usFlakTrack', 'usTank'],
     )
   })
 
@@ -124,7 +124,7 @@ describe('拆塊：遊戲裡的 GLB', () => {
       if (!('glb' in m)) throw new Error('不是 GLB')
       const geo = groundGeometry(u)
       expect(geo.userData[GUN_TURRET_KEY]).toBeDefined()
-      const whole = await parseGroundGlb(readPublic(m.glb))
+      const whole = await parseGroundGlb(readPublic(m.glb), undefined, 0, GROUND_MODELS[u.id].skin)
       expect(vertexSet(restGeometry(geo))).toEqual(vertexSet(whole))
     })
   }

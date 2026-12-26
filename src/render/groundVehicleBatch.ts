@@ -9,7 +9,7 @@ export type GroundModelPart = Object3D & {
 }
 
 export function createGroundVehicleBatch(root: Group) {
-  const sources: { part: GroundModelPart; materials: readonly Material[] }[] = []
+  const sources: { part: GroundModelPart; materials: readonly Material[]; low: BufferGeometry | null }[] = []
   type Pose = { node: Object3D; parent: Pose | undefined; matrix: Matrix4 }
   const poses = new Map<Object3D, Pose>()
   function poseOf(node: Object3D): Pose {
@@ -24,18 +24,27 @@ export function createGroundVehicleBatch(root: Group) {
   const pools: {
     batch: BatchedMesh
     material: Material
-    bindings: { part: GroundModelPart; id: number; pose: Pose; uploaded: Matrix4 }[]
+    /** 這一池的每一份幾何（含低模）在 `BatchedMesh` 裡的編號 */
+    ids: ReadonlyMap<BufferGeometry, number>
+    bindings: { part: GroundModelPart; id: number; pose: Pose; uploaded: Matrix4; drawn: BufferGeometry }[]
   }[] = []
   return {
-    part(geometry: BufferGeometry, material: Material, wreck: Material): GroundModelPart {
+    /**
+     * @param wreck 被摧毀時換上的材質；不會被摧毀的（佈景）給 null
+     * @param lit 開著燈時換上的材質（探照燈的燈筒）；沒有的省略
+     * @param low 遠處換上的低模，先收進池子裡；之後把 `part.geometry` 換成它就會畫它。頂點格式要相同
+     */
+    part(geometry: BufferGeometry, material: Material, wreck: Material | null, low: BufferGeometry | null = null, lit: Material | null = null): GroundModelPart {
       const part = Object.assign(new Group(), { geometry, material })
-      sources.push({ part, materials: [material, wreck] })
+      sources.push({ part, materials: [material, wreck, lit].filter((m) => m !== null), low })
       return part
     },
     /** 所有關節掛好後呼叫一次；同材質、同頂點格式共用一池，幾何依參照去重。 */
     build(): void {
       const groups = new Map<Material, Map<string, GroundModelPart[]>>()
-      for (const { part, materials } of sources) {
+      const lows = new Map<GroundModelPart, BufferGeometry>()
+      for (const { part, materials, low } of sources) {
+        if (low !== null) lows.set(part, low)
         const signature = JSON.stringify([
           !!part.geometry.index,
           Object.entries(part.geometry.attributes).sort(([a], [b]) => a.localeCompare(b))
@@ -50,7 +59,7 @@ export function createGroundVehicleBatch(root: Group) {
         }
       }
       for (const [material, formats] of groups) for (const parts of formats.values()) {
-        const geometries = [...new Set(parts.map(p => p.geometry))]
+        const geometries = [...new Set(parts.flatMap(p => [p.geometry, lows.get(p) ?? p.geometry]))]
         const batch = new BatchedMesh(parts.length,
           geometries.reduce((n, g) => n + g.getAttribute('position').count, 0),
           geometries.reduce((n, g) => n + (g.index?.count ?? 0), 0), material)
@@ -60,7 +69,7 @@ export function createGroundVehicleBatch(root: Group) {
         batch.sortObjects = false
         const ids = new Map(geometries.map(g => [g, batch.addGeometry(g)]))
         const bindings = parts.map(part => ({
-          part, id: batch.addInstance(ids.get(part.geometry)!), pose: poseOf(part), uploaded: new Matrix4(),
+          part, id: batch.addInstance(ids.get(part.geometry)!), pose: poseOf(part), uploaded: new Matrix4(), drawn: part.geometry,
         }))
         const prepare = batch.onBeforeRender
         batch.onBeforeRender = function(renderer, scene, camera, geometry, mat, group) {
@@ -74,23 +83,27 @@ export function createGroundVehicleBatch(root: Group) {
           }
           prepare.call(this, renderer, scene, camera, geometry, mat, group)
         }
-        pools.push({ batch, material, bindings })
+        pools.push({ batch, material, ids, bindings })
         root.add(batch)
       }
     },
-    /** 只上傳改變且目前使用中的姿態；復活或切換材質時會補上另一池的矩陣。 */
+    /** 只上傳改變且目前使用中的姿態；復活或切換材質時會補上另一池的矩陣。換了幾何（高低模）的跟著換。 */
     update(): void {
       for (const p of poses.values()) {
         if (p.node.matrixAutoUpdate) p.node.updateMatrix()
         if (p.parent === undefined) p.matrix.copy(p.node.matrix)
         else p.matrix.multiplyMatrices(p.parent.matrix, p.node.matrix)
       }
-      for (const { batch, material, bindings } of pools) {
+      for (const { batch, material, ids, bindings } of pools) {
         let active = false
         for (const b of bindings) {
           const visible = b.part.material === material
           active ||= visible
           batch.setVisibleAt(b.id, visible)
+          if (b.drawn !== b.part.geometry) {
+            batch.setGeometryIdAt(b.id, ids.get(b.part.geometry)!)
+            b.drawn = b.part.geometry
+          }
           if (visible && !b.uploaded.equals(b.pose.matrix)) {
             batch.setMatrixAt(b.id, b.pose.matrix)
             b.uploaded.copy(b.pose.matrix)

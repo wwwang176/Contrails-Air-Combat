@@ -26,7 +26,6 @@ export const DUMP_SIZE = {
     y: 0.5 + BOMB_R,
     z: 2 * BOMB_ROW_GAP + BOMB_LEN,
   },
-  searchlight: { x: 3, y: 2, z: 3 },
 } as const
 
 const DRUM_OLIVE = 0x3d4a3a
@@ -34,7 +33,6 @@ const DRUM_DARK = 0x2f3330
 const DRUM_FADED = 0x5a5f4c
 const DRUM_RUST = 0x6a4a34
 const BOMB = 0x4b4f4a
-const SLAB = 0x8a8578
 
 /**
  * 直立並排的一小堆：`cols` 沿堆的 x、`rows` 沿堆的 z，中心在 (`x`, `z`)、
@@ -234,10 +232,4 @@ export function buildBombDump(): BufferGeometry {
     }
   }
   return assemble(parts)
-}
-
-/** 探照燈座：先用方塊。光束在 `render/searchlights.ts`，不在幾何裡 */
-export function buildSearchlight(): BufferGeometry {
-  const s = DUMP_SIZE.searchlight
-  return assemble([box(s.x, s.y, s.z, SLAB, { y: s.y / 2 })])
 }

@@ -55,6 +55,7 @@ const GROUND: Readonly<Record<GroundUnitId, MessageKey>> = {
   atGun: 'name.ground.atGun',
   panzer4: 'name.ground.panzer4',
   tiger: 'name.ground.tiger',
+  deTruck: 'name.ground.deTruck',
   infantry: 'name.ground.infantry',
   mortar: 'name.ground.mortar',
   flakHeavy: 'name.ground.flakHeavy',
