@@ -187,6 +187,25 @@ class Livery:
                     inner = [(side * x, edges(x)[0] + depth) for x in reversed(xs)]
                 self.poly(view, outer + inner, color)
 
+    def straight_strip(self, views, le, x0, x1, depth, color):
+        """沿直的翼前緣畫一條帶子。`le` 是前緣線上的兩點 ((x, z), (x, z))，|x| 從 x0 到 x1、往弦內
+        depth 公尺；往翼緣外多塗 0.15 m，翼緣才不會漏出底色。
+
+        邊緣照離直線多遠算深淺：斜度小的長邊用多邊形畫，會變成一階一階的鋸齒"""
+        (xa, za), (xb, zb) = le
+        slope = (zb - za) / (xb - xa)
+        for view in views:
+            box = self.view_box(view)
+            sign = 1 if view == 'top' else -1
+            u = (np.arange(box[2] - box[0]) + 0.5 - 512 * SS) / (self.scale * SS) * sign
+            v = (np.arange(box[3] - box[1]) + 0.5 - 512 * SS) / (self.scale * SS) + self.planZ
+            x = np.abs(u)[None, :]
+            back = v[:, None] - (za + (x - xa) * slope)
+            soft = self.scale / 1.5
+            cover = np.clip((depth - back) * soft + 0.5, 0, 1) * (back > -0.15) \
+                * np.clip((x - x0) * soft + 0.5, 0, 1) * np.clip((x1 - x) * soft + 0.5, 0, 1)
+            self.im.paste(color, (box[0], box[1]), Image.fromarray((cover * 255).astype(np.uint8)))
+
     # ── 漆面 ────────────────────────────────────────────────────
     def countershade(self, top, bottom, profile, frac, wave=0.0, seed=1):
         """上下分色：上視全上色、下視全下色，側視照機身輪廓的 frac 高度分界。

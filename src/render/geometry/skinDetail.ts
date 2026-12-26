@@ -1,4 +1,4 @@
-import { Vector2, Vector3, Vector4, type MeshStandardMaterial, type Texture } from 'three'
+import { Color, Vector2, Vector4, type MeshStandardMaterial, type Texture } from 'three'
 import { DETAIL_LAYER, groundDetailUniforms } from '../groundDetail'
 
 /**
@@ -27,12 +27,44 @@ export interface SkinSeams {
   readonly rings?: { readonly from: number; readonly step: number; readonly count: number }
   readonly plan: { readonly panels: readonly Seam[]; readonly lines: readonly Seam[] }
   readonly side: { readonly panels: readonly Seam[]; readonly lines: readonly Seam[] }
+  /** 機身的環往上畫到多高（y，m），再上去是垂尾。不填是 1 */
+  readonly bodyTop?: number
   /** 翼面補土磨平或是木製：線比較淡，沒有鉚釘 */
   readonly smoothWing?: boolean
   /** 鉚釘多明顯：不填是 1（凸頭），埋頭鉚釘與蒙皮齊平，用 `FLUSH_RIVETS` */
   readonly rivets?: number
   /** 鉚釘只到這個 z 為止（m）：機鼻是鋁板、後面是蒙布或木板的機種用。不填是整架 */
   readonly rivetsTo?: number
+}
+
+/**
+ * 機翼上的引擎艙。接縫用公式畫，不套機身與機翼的那一份。
+ * 內外兩組各給離中線多遠 `x`、軸心高度 `y`、前緣 `front`（z）；只有一組就兩格填一樣的
+ */
+export interface SkinPods {
+  readonly x: readonly [number, number]
+  readonly y: readonly [number, number]
+  readonly front: readonly [number, number]
+  /** 半寬；從前緣往後多長這一段在翼面上方也算引擎艙，m */
+  readonly half: number
+  readonly deep: number
+  /** 三圈接縫離前緣多遠，m。前兩圈之間是一片片的散熱片 */
+  readonly rings: readonly [number, number, number]
+  /** `rings` 前兩圈之間有沒有散熱片 */
+  readonly flaps: boolean
+  /**
+   * 朝座艙那半邊的防眩漆（sRGB）。由著色器上色：引擎艙的側面與機身在塗裝貼圖上共用同一塊像素，
+   * 畫進貼圖會連機身一起塗到。不填就沒有
+   */
+  readonly glare?: number
+  /**
+   * 排氣的煙燻：排氣口離前緣 `front`…`back`、離軸心左右 `x` 與上下 `y`、往後拖多長 `length`；
+   * 上面、下面、側面各多濃（0…1）
+   */
+  readonly soot: {
+    readonly front: number; readonly back: number; readonly x: number; readonly y: number; readonly length: number
+    readonly top: number; readonly bottom: number; readonly side: number
+  }
 }
 
 export interface SkinDetail {
@@ -49,6 +81,8 @@ export interface SkinDetail {
    * 煙燻往後拖多長 `length`、每往後 1 m 高度變多少 `drift`
    */
   readonly exhaust?: { readonly front: number; readonly back: number; readonly y: number; readonly length: number; readonly drift: number }
+  /** 機翼上的引擎艙 */
+  readonly pods?: SkinPods
   /**
    * 機首上方左右各一條的機槍槽（機體座標，m）：離中線 `x`、從 `front` 到 `back`，槍口在後端；
    * 只畫在高於 `above` 的面。`back` 要在武器表的槍口後面一點
@@ -92,7 +126,14 @@ uniform vec4 uSeam[${MAX_SEAMS}];
 uniform vec2 uSeamLen[${MAX_SEAMS}];
 // 平面：接縫到 x 為止分片、到 y 為止只畫線；側面同樣用 z、w
 uniform vec4 uSeamEnd;
-uniform vec3 uRings;
+uniform vec4 uRings;
+// 內外兩組的離中線、軸心高度；前緣、半寬、多長；三圈接縫、有沒有散熱片
+uniform vec4 uPod;
+uniform vec4 uPodSize;
+uniform vec4 uPodRings;
+uniform vec4 uPodSoot;
+uniform vec4 uPodSootAt;
+uniform vec4 uPodGlare;
 uniform float uSmoothWing;
 uniform float uRivets;
 uniform float uRivetsTo;
@@ -115,10 +156,22 @@ float rowGap(float v, float step) { return (fract(v / step) - 0.5) * step; }
 
 /** 接在金屬遮罩之後：遮罩照原本的塗裝色判定，深淺不影響哪裡算金屬 */
 const SURFACE = `
+bool plan = vMapUv.y < 0.666667;
+// 引擎艙：離哪一組近就用哪一組。側視裡機身以外的面都是引擎艙，平面只認機翼前面那一段
+vec3 pod = abs(abs(vSkin.x) - uPod.x) < abs(abs(vSkin.x) - uPod.y) ? vec3(uPod.xz, uPodSize.x) : vec3(uPod.yw, uPodSize.y);
+pod = vec3(abs(vSkin.x), vSkin.yz) - pod;
+bool inPod = uPodSize.z > 0.0 && abs(pod.x) < uPodSize.z && (plan ? pod.z < uPodSize.w : abs(vSkin.x) > uSkinHalf);
+if (inPod && uPodGlare.a > 0.5) {
+  // 防眩漆：頂端往內側到軸心高度，後緣到機翼前緣。它是漆面，不是金屬
+  vec2 e = max(fwidth(pod.xy), vec2(1.0e-4));
+  float glare = clamp((0.1 - pod.x) / e.x + 0.5, 0.0, 1.0) * clamp((pod.y - 0.05) / e.y + 0.5, 0.0, 1.0) * step(pod.z, uPodSize.w);
+  diffuseColor.rgb = mix(diffuseColor.rgb, uPodGlare.rgb, glare);
+  metalnessFactor *= 1.0 - glare;
+  roughnessFactor = mix(roughnessFactor, roughness, glare);
+}
 if (uSkinOn > 0.5) {
   vec3 pb = max(fwidth(vSkin), vec3(1.0e-4));
-  bool plan = vMapUv.y < 0.666667;
-  bool wing = plan && abs(vSkin.x) > uSkinHalf;
+  bool wing = plan && abs(vSkin.x) > uSkinHalf && !inPod;
   vec2 at = plan ? vec2(abs(vSkin.x), vSkin.z) : vec2(vSkin.z, vSkin.y);
   vec2 px = plan ? pb.xz : pb.zy;
   int from = plan ? 0 : int(uSeamEnd.y);
@@ -131,7 +184,7 @@ if (uSkinOn > 0.5) {
   float id = 0.0;
   // 前面最近一條橫過氣流的接縫在多前面
   float trail = 1.0e3;
-  for (int i = from; i < to; i++) {
+  for (int i = inPod ? to : from; i < to; i++) {
     vec4 s = uSeam[i];
     vec2 rel = at - s.xy;
     float t = dot(rel, s.zw);
@@ -144,8 +197,23 @@ if (uSkinOn > 0.5) {
     float aft = plan ? -c * sign(s.z) : c * sign(s.w);
     if (over == 0.0 && aft > 0.0 && abs(plan ? s.z : s.w) > 0.7) trail = min(trail, aft);
   }
-  if (uRings.z > 0.5) {
-    float over = plan ? max(at.x - uSkinHalf, 0.0) : max(max(at.y - 1.0, -1.5 - at.y), 0.0);
+  if (inPod) {
+    vec3 c = pod.z - uPodRings.xyz;
+    vec3 a = abs(c);
+    float round = atan(pod.x, pod.y) * uPodSize.z;
+    gap = min(a.x, min(a.y, a.z));
+    along = round;
+    across = pb.z;
+    id = dot(step(0.0, c), vec3(0.37, 0.23, 0.61));
+    trail = c.z > 0.0 ? c.z : c.y > 0.0 ? c.y : 1.0e3;
+    if (uPodRings.w > 0.5 && c.x > 0.0 && c.y < 0.0) {
+      float slit = abs(rowGap(round, uPodSize.z * 0.349));
+      if (slit < gap) { gap = slit; along = pod.z; across = max(pb.x, pb.y); }
+      id += fract(floor(round / (uPodSize.z * 0.349)) * 0.618) * 0.3;
+    }
+    gap *= gap;
+  } else if (uRings.z > 0.5) {
+    float over = plan ? max(at.x - uSkinHalf, 0.0) : max(max(at.y - uRings.w, -1.5 - at.y), 0.0);
     float turn = (vSkin.z - uRings.x) / uRings.y;
     float c = (turn - clamp(floor(turn + 0.5), 0.0, uRings.z - 1.0)) * uRings.y;
     float q = c * c + over * over;
@@ -186,7 +254,8 @@ if (uSkinOn > 0.5) {
   float rivets = 0.0;
   if (smoothed < 1.0) {
     float fine = max(px.x, px.y);
-    float inner = wing ? rivetRow(rowGap(at.x, ${n(RIVET_ROW.rib)}), at.y, px.x, px.y)
+    float inner = inPod ? rivetRow(rowGap(pod.z, ${n(RIVET_ROW.frame)}), along, pb.z, max(pb.x, pb.y))
+      : wing ? rivetRow(rowGap(at.x, ${n(RIVET_ROW.rib)}), at.y, px.x, px.y)
       : max(rivetRow(rowGap(vSkin.z, ${n(RIVET_ROW.frame)}), plan ? at.x : at.y, pb.z, plan ? px.x : px.y),
           rivetRow(rowGap(plan ? at.x : at.y, ${n(RIVET_ROW.stringer)}), vSkin.z, plan ? px.x : px.y, pb.z));
     rivets = max(rivetRow(gap - ${n(RIVET.off)}, along, across, fine), 0.75 * inner * smoothstep(0.03, 0.06, gap)) * (1.0 - smoothed) * uRivets * step(vSkin.z, uRivetsTo) * (1.0 - 0.6 * wash);
@@ -196,6 +265,21 @@ if (uSkinOn > 0.5) {
   // 排氣的煙燻：貼著最後幾根排氣管一小團黑，不到一公尺就淡掉，後面只剩一層薄薄的灰褐色
   float soot = 0.0;
   float bare = 0.0;
+  if (uPodSize.z > 0.0 && uSkinSoot > 0.0 && abs(vSkin.x) > uSkinHalf) {
+    // 每個引擎艙兩道（左右距離是 0 就合成一道），順著機翼的上下面往後拖
+    float back = max(0.0, pod.z - uPodSoot.y);
+    float off = plan ? abs(pod.x) - uPodSootAt.x : pod.y - uPodSoot.w;
+    float wide = 0.13 + 0.07 * back;
+    float wisp = texture(uDetail, vec3((plan ? vSkin.x : vSkin.y) / 0.9, vSkin.z / 13.0, ${G})).b * 2.0 - 1.0;
+    float body = smoothstep(uPodSoot.x, uPodSoot.y, pod.z) * exp(-off * off / (wide * wide)) * (1.0 + 0.45 * wisp)
+      * (plan ? (vMapUv.x < 0.5 ? uPodSootAt.y : uPodSootAt.z) : uPodSootAt.w);
+    float black = body * exp(-back / 0.6);
+    float haze = body * 0.68 * exp(-pow(back / uPodSoot.z, 1.6));
+    col = mix(col, vec3(0.06, 0.051, 0.042), clamp(haze, 0.0, 0.74) * uSkinSoot);
+    col = mix(col, vec3(0.014, 0.013, 0.012), clamp(black, 0.0, 0.88) * uSkinSoot);
+    soot = clamp(haze + black, 0.0, 0.9) * uSkinSoot;
+    metalnessFactor *= 1.0 - soot;
+  }
   if (uExhaust.w > 0.0 && uSkinSoot > 0.0) {
     float back = max(0.0, vSkin.z - uExhaust.y);
     float dy = vSkin.y - uExhaust.z - uExhaustDrift * back;
@@ -285,7 +369,7 @@ function seamKey(a: number, b: number): number {
 export function packSeams(s: SkinSeams, bodyHalf: number): { seams: Vector4[]; lengths: Vector2[]; end: Vector4 } {
   // 兩個方向相反：平面與側面都是 z 比較小的那一側算「過了線」
   const planFrames = s.frames.map((z): Seam => [0, z, bodyHalf, z])
-  const sideFrames = s.frames.map((z): Seam => [z, 1, z, -1.5])
+  const sideFrames = s.frames.map((z): Seam => [z, s.bodyTop ?? 1, z, -1.5])
   const all = [[...planFrames, ...s.plan.panels], s.plan.lines, [...sideFrames, ...s.side.panels], s.side.lines]
   const seams: Vector4[] = []
   const lengths: Vector2[] = []
@@ -329,7 +413,15 @@ export function installSkinDetail(m: MeshStandardMaterial, d: SkinDetail, ao: Te
     shader.uniforms['uSkinSoot'] = SKIN_DETAIL.soot
     shader.uniforms['uExhaust'] = { value: e === undefined ? new Vector4() : new Vector4(e.front, e.back, e.y, e.length) }
     const r = d.seams.rings
-    shader.uniforms['uRings'] = { value: r === undefined ? new Vector3() : new Vector3(r.from, r.step, r.count) }
+    shader.uniforms['uRings'] = { value: r === undefined ? new Vector4() : new Vector4(r.from, r.step, r.count, d.seams.bodyTop ?? 1) }
+    const o = d.pods
+    shader.uniforms['uPod'] = { value: o === undefined ? new Vector4() : new Vector4(...o.x, ...o.y) }
+    shader.uniforms['uPodSize'] = { value: o === undefined ? new Vector4() : new Vector4(...o.front, o.half, o.deep) }
+    shader.uniforms['uPodRings'] = { value: o === undefined ? new Vector4() : new Vector4(...o.rings, o.flaps ? 1 : 0) }
+    shader.uniforms['uPodSoot'] = { value: o === undefined ? new Vector4() : new Vector4(o.soot.front, o.soot.back, o.soot.length, o.soot.y) }
+    const paint = new Color(o?.glare ?? 0)
+    shader.uniforms['uPodGlare'] = { value: new Vector4(paint.r, paint.g, paint.b, o?.glare === undefined ? 0 : 1) }
+    shader.uniforms['uPodSootAt'] = { value: o === undefined ? new Vector4() : new Vector4(o.soot.x, o.soot.top, o.soot.bottom, o.soot.side) }
     const g = d.troughs
     shader.uniforms['uTrough'] = { value: g === undefined ? new Vector4() : new Vector4(g.x, g.front, g.back, 1) }
     shader.uniforms['uTroughAbove'] = { value: g?.above ?? 0 }
