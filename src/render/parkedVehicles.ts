@@ -4,7 +4,7 @@ import { groundGeometry, groundLodGeometry } from './geometry/ground'
 import { GUN_TURRET_KEY, type GunTurretParts } from './geometry/ground/turret'
 import { useAircraftLod } from './geometry/buildAircraft'
 import { createGroundVehicleBatch, type GroundModelPart } from './groundVehicleBatch'
-import { createGroundVehicleMaterials } from './groundVehicleMaterial'
+import { createGroundVehicleMaterial } from './groundVehicleMaterial'
 
 /** 佈景幾何的 `userData` 上，停著的車那份清單（`PlacedVehicle[]`）的鍵 */
 export const PARKED_VEHICLES_KEY = 'parkedVehicles'
@@ -32,14 +32,13 @@ export function createParkedVehicles(vehicles: readonly PlacedVehicle[]): Parked
   const object = new Group()
   object.name = 'parkedVehicles'
   const live = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0.06 })
-  const materials = createGroundVehicleMaterials(live)
+  const material = createGroundVehicleMaterial(live)
   const batch = createGroundVehicleBatch(object)
   /** 每一台的各塊（車身、砲塔、砲管）與它們的高低模 */
   const cars = vehicles.map((v) => {
     const unit = GROUND_UNITS.find((u) => u.id === v.unit)!
     const hi = groundGeometry(unit)
     const lo = groundLodGeometry(unit)
-    const material = materials.of(hi)
     const parts: { part: GroundModelPart; hi: BufferGeometry; lo: BufferGeometry }[] = []
     const add = (parent: Group | GroundModelPart, near: BufferGeometry, low?: BufferGeometry): GroundModelPart => {
       const part = batch.part(near, material, null, low)
@@ -79,7 +78,7 @@ export function createParkedVehicles(vehicles: readonly PlacedVehicle[]): Parked
     },
     dispose() {
       batch.dispose()
-      materials.dispose()
+      material.dispose()
       live.dispose()
     },
   }

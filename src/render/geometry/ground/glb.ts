@@ -1,8 +1,5 @@
 import { Box3, BufferAttribute, BufferGeometry, Color, Material, Mesh, Object3D, Vector3 } from 'three'
 import { GUN_TURRET_KEY, type GroundTurretNodes, type GunTurretParts } from './turret'
-import {
-  GRIME_LAYOUT_KEY, GROUND_DUST_WEIGHT, applyGroundGrimeUv, groundGrimeLayout, type GroundGrimeLayout,
-} from './grime'
 import { SKIN, SKIN_LAYOUT_KEY, SKIN_OF_MATERIAL, applySkin, groundSkinLayout, type GroundSkinLayout, type GroundSkinSpec } from './skin'
 import { CREASE_DEG, smoothNormals } from '../smoothNormals'
 import { createGltfLoader } from '../gltfLoader'
@@ -51,8 +48,8 @@ function under(o: Object3D, anc: Object3D): boolean {
  * 給 `turret` 時照祖先分三塊：Elevate 底下的是上下抬那一塊、其餘 Traverse 底下的是水平轉那一塊、
  * 剩下的固定。回傳固定那一塊，另外兩塊各自減掉轉軸的位置，掛在 `userData[GUN_TURRET_KEY]`。
  *
- * @param cell 髒污圖集（`grime.ts`）或體積圖（`skin.ts`）的第幾格
- * @param skin 省略 = 蓋髒污圖集，版面掛在 `userData[GRIME_LAYOUT_KEY]`。自己的表面登記，或別支 GLB 的版面
+ * @param cell 體積圖（`skin.ts`）的第幾格
+ * @param skin 省略 = 只有頂點色、平面著色（機場與廠區的佈景）。自己的表面登記，或別支 GLB 的版面
  *   （低模用正式模型的）= 用 `groundSkin.ts` 的表面，版面掛在 `userData[SKIN_LAYOUT_KEY]`
  */
 export function bakeGroundScene(
@@ -93,9 +90,6 @@ export function bakeGroundScene(
     g.setAttribute('color', new BufferAttribute(solid(hex, n), 3))
     // 冬季那一份與預設同一個頂點順序，合併之後搬進 `userData`（`WINTER_COLOR_KEY`）
     g.setAttribute(WINTER_ATTR, new BufferAttribute(solid(spec !== undefined && bodied ? HUE.winterWhite : WINTER_PAINT[name] ?? hex, n), 3))
-    if (skin === undefined) {
-      g.setAttribute('dustWeight', new BufferAttribute(new Float32Array(n).fill(GROUND_DUST_WEIGHT[name] ?? 1), 1))
-    }
     g.computeBoundingBox()
     bounds.union(g.boundingBox!)
     baked.push({ g, mesh, kind })
@@ -109,14 +103,12 @@ export function bakeGroundScene(
       if (!baked.some(({ mesh }) => mesh.name.startsWith(prefix))) throw new Error(`表面登記的節點 ${prefix} 在 GLB 裡找不到`)
     }
   }
-  const grime = layout === undefined ? groundGrimeLayout(bounds.min, bounds.max, cell) : null
   const fixed: BufferGeometry[] = []
   const traversing: BufferGeometry[] = []
   const elevating: BufferGeometry[] = []
   for (const { g, mesh, kind } of baked) {
     // 【在拆砲塔之前】記的是整台的模型座標，拆開的兩塊轉起來花紋跟著走
     if (layout !== undefined) applySkin(g, kind, layout)
-    else applyGroundGrimeUv(g, grime!)
     if (elev !== null && under(mesh, elev.node)) {
       g.translate(-elev.at.x, -elev.at.y, -elev.at.z)
       elevating.push(g)
@@ -131,7 +123,6 @@ export function bakeGroundScene(
   const geo = mergeParts(fixed, 'fixed', layout !== undefined)
   geo.userData['materials'] = [...seen]
   if (layout !== undefined) geo.userData[SKIN_LAYOUT_KEY] = layout
-  else geo.userData[GRIME_LAYOUT_KEY] = grime
   if (trav !== null && elev !== null) {
     const parts: GunTurretParts = {
       traverse: mergeParts(traversing, 'traverse', layout !== undefined),
@@ -194,7 +185,7 @@ export interface GroundGlbSource {
   readonly url: string
   readonly turret?: GroundTurretNodes
   /**
-   * 用 `groundSkin.ts` 的表面，內容是它的登記。與 `skinOf` 都省略 = 蓋髒污圖集
+   * 用 `groundSkin.ts` 的表面，內容是它的登記。與 `skinOf` 都省略 = 只有頂點色
    */
   readonly skin?: GroundSkinSpec
   /**
@@ -234,8 +225,7 @@ export async function preloadGroundGlbs(
     if (s.skin !== undefined) own.set(s.url, s.skin)
   }
   for (const url of byUrl.keys()) {
-    const cells = own.has(url) ? skinCells : grimeCells
-    if (!skinOf.has(url) && !cells.has(url)) cells.set(url, cells.size)
+    if (own.has(url) && !skinCells.has(url)) skinCells.set(url, skinCells.size)
   }
   const loading = new Map<string, Promise<void>>()
   for (const [url, turret] of byUrl) {
@@ -247,8 +237,7 @@ export async function preloadGroundGlbs(
         if (from !== undefined) {
           await loading.get(from)
           cache.set(url, await parseGroundGlb(buf, turret, 0, groundGlb(from).userData[SKIN_LAYOUT_KEY] as GroundSkinLayout))
-        } else if (own.has(url)) cache.set(url, await parseGroundGlb(buf, turret, skinCells.get(url)!, own.get(url)!))
-        else cache.set(url, await parseGroundGlb(buf, turret, grimeCells.get(url)!))
+        } else cache.set(url, await parseGroundGlb(buf, turret, skinCells.get(url), own.get(url)))
         bakedTurret.set(url, turret)
       }
       onLoaded()
@@ -257,15 +246,8 @@ export async function preloadGroundGlbs(
   await Promise.all(loading.values())
 }
 
-/** 每一支 GLB 在髒污圖集裡的格號 */
-const grimeCells = new Map<string, number>()
 /** 每一支 GLB 在體積圖裡的格號（`skin.ts`） */
 const skinCells = new Map<string, number>()
-
-/** 已載入、蓋髒污圖集的每一支 GLB 的版面（`grime.ts`） */
-export function groundGrimeLayouts(): GroundGrimeLayout[] {
-  return [...cache.values()].flatMap((g) => (g.userData[GRIME_LAYOUT_KEY] as GroundGrimeLayout | undefined) ?? [])
-}
 
 /** 用 `groundSkin.ts` 表面的 GLB 的版面與每一塊幾何，一格一份：低模用的是正式模型那一份，不另外列 */
 export function groundSkinModels(): { layout: GroundSkinLayout; parts: BufferGeometry[] }[] {

@@ -11,8 +11,6 @@ import { GROUND_UNITS, TRAIN_CONSIST, type GroundUnit, type GroundUnitId } from 
 import { GROUND_MODELS, groundGeometry, groundLodGeometry, preloadGroundModels } from '../render/geometry/ground'
 import { GUN_TURRET_KEY, type GunTurretParts } from '../render/geometry/ground/turret'
 import { liveryGeometry } from '../render/geometry/ground/livery'
-import { SKIN_LAYOUT_KEY } from '../render/geometry/ground/skin'
-import { applyGroundDust, groundGrimeTexture } from '../render/groundGrime'
 import { GROUND_SKIN, installGroundSkin } from '../render/groundSkin'
 import { createEnvironment, enableReflection } from '../render/environment'
 import { DAY_PALETTES } from '../render/timeOfDay'
@@ -159,14 +157,9 @@ const byId = new Map<GroundUnitId, GroundUnit>(GROUND_UNITS.map((u) => [u.id, u]
 // GLB 那幾台要先載進來，之後 groundGeometry 才是同步的（與機庫載機種同一個做法）
 await preloadGroundModels()
 
-/** 車輛與地面砲的材質，與遊戲相同：髒污圖集（`render/groundGrime.ts`），或登記了 `skin` 的那幾種的表面 */
-const grimeMaterial = material.clone()
-grimeMaterial.map = groundGrimeTexture()
-applyGroundDust(grimeMaterial)
+/** 車輛與地面砲（GLB）的材質，與遊戲相同 */
 const skinMaterial = material.clone()
 installGroundSkin(skinMaterial)
-const surfaceOf = (g: BufferGeometry): MeshStandardMaterial =>
-  g.userData[SKIN_LAYOUT_KEY] === undefined ? grimeMaterial : skinMaterial
 
 /** 命中盒的線框。預設收著，面板「命中盒」打開。 */
 const hitMaterial = new LineBasicMaterial({ color: 0xff5a3c })
@@ -234,7 +227,7 @@ function place(unit: GroundUnit, x: number, z: number, ry: number): Entry {
   const glb = 'glb' in GROUND_MODELS[unit.id].model
     ? { base: geo, low: groundLodGeometry(unit), meshes: turret === null ? [mesh] : [mesh, turret.trav, turret.elev] }
     : null
-  if (glb !== null) for (const m of glb.meshes) m.material = surfaceOf(glb.base)
+  if (glb !== null) for (const m of glb.meshes) m.material = skinMaterial
   return { unit, group, bounds, local, hits, triangles: tri, turret, glb }
 }
 
@@ -468,13 +461,8 @@ function toggle(id: string, fn: (on: boolean) => void, initial = false): void {
   })
 }
 
-toggle('wire', (on) => { material.wireframe = on; grimeMaterial.wireframe = skinMaterial.wireframe = on })
-toggle('grime', (on) => {
-  GROUND_SKIN.on.value = on ? 1 : 0
-  for (const e of entries) {
-    if (e.glb !== null && surfaceOf(e.glb.base) === grimeMaterial) for (const m of e.glb.meshes) m.material = on ? grimeMaterial : material
-  }
-}, true)
+toggle('wire', (on) => { material.wireframe = skinMaterial.wireframe = on })
+toggle('grime', (on) => { GROUND_SKIN.on.value = on ? 1 : 0 }, true)
 /** 冬季塗裝的幾何，依本體幾何一份（`liveryGeometry` 回新的，展示頁用到關頁為止） */
 const winterOf = new Map<BufferGeometry, BufferGeometry>()
 let winterOn = false

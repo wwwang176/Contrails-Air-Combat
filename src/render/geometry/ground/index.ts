@@ -39,7 +39,7 @@ export type GroundModel =
 
 export interface GroundModelSet {
   readonly model: GroundModel
-  /** 用 `groundSkin.ts` 的表面，內容是使用痕跡與特別的零件（只限 GLB，低模跟著用）。省略 = 蓋髒污圖集（`groundGrime.ts`） */
+  /** 用 `groundSkin.ts` 的表面，內容是使用痕跡與特別的零件（低模跟著用）。GLB 一定要登記，程序化的不用 */
   readonly skin?: GroundSkinSpec
   /**
    * 遠處用的低模。**省略即這一種沒有 LOD**，一律走 `model`。
@@ -175,9 +175,11 @@ function glbSources(): GroundGlbSource[] {
   for (const u of GROUND_UNITS) {
     const { model, lodModel, skin } = GROUND_MODELS[u.id]
     if (!('glb' in model)) continue
+    // 沒有表面資料的幾何進了車輛的合批，顏色會是錯的而且不報錯
+    if (skin === undefined) throw new Error(`${u.id} 是 GLB，但沒有登記 skin`)
     const turret = model.turret === undefined ? {} : { turret: model.turret }
-    sources.push({ url: model.glb, ...turret, ...(skin === undefined ? {} : { skin }) })
-    if (lodModel !== undefined && 'glb' in lodModel) sources.push({ url: lodModel.glb, ...turret, ...(skin === undefined ? {} : { skinOf: model.glb }) })
+    sources.push({ url: model.glb, ...turret, skin })
+    if (lodModel !== undefined && 'glb' in lodModel) sources.push({ url: lodModel.glb, ...turret, skinOf: model.glb })
   }
   return sources
 }

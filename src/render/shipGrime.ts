@@ -85,9 +85,9 @@ const SPRITE = 64
  * 【為什麼不每個印子畫一次漸層】Essex 兩舷有三萬多個印子；每個都新建漸層、各自裁切
  * 的話載入要多等一兩秒。預畫的小圖用 `drawImage` 貼，快一個量級。
  *
- * 車輛與地面砲的髒污（`groundGrime.ts`）用同一組。**只在瀏覽器裡跑**
+ * **只在瀏覽器裡跑**
  */
-export function grimeSprites(): Record<GrimeKind, HTMLCanvasElement> {
+function grimeSprites(): Record<GrimeKind, HTMLCanvasElement> {
   const make = (draw: (g: CanvasRenderingContext2D) => void) => {
     const c = document.createElement('canvas')
     c.width = SPRITE
