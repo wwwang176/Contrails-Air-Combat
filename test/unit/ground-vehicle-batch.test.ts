@@ -1,11 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { BatchedMesh, Group, Matrix4, Mesh, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three'
-import { preloadGroundModels } from '../../src/render/geometry/ground'
+import {
+  GROUND_MODELS, groundGeometry, groundLodGeometry, preloadGroundModels,
+} from '../../src/render/geometry/ground'
+import { GUN_TURRET_KEY, type GunTurretParts } from '../../src/render/geometry/ground/turret'
 import { createGroundModels } from '../../src/render/groundTargets'
 import { createGroundTarget } from '../../src/world/groundTargets'
 import { createGroundBattery, GROUND_MG_SPEC } from '../../src/world/shipGuns'
-import type { GroundUnitId } from '../../src/specs/ground'
+import { GROUND_UNITS, type GroundUnitId } from '../../src/specs/ground'
 import type { GroundModelPart } from '../../src/render/groundVehicleBatch'
 
 beforeAll(async () => {
@@ -97,6 +100,53 @@ describe('地面車輛合批', () => {
     models.update(list, camera.position)
     expect(count()).toBe(all)
     models.dispose()
+  })
+
+  it.each([undefined, 'winter'] as const)('有低模的砲：遠近切換時車身、砲塔、砲管一起換，砲口不動（塗裝 %s）', livery => {
+    const gun = createGroundTarget(0, 'flakHeavy', 'red', 0, 0, 0)
+    gun.guns = createGroundBattery()
+    gun.guns[0]!.aim.set(1, 0.7, -1).normalize()
+    const models = createGroundModels([gun], livery)
+    const far = new Vector3(0, 0, 5000)
+    /** 三個部位各自實際提交的頂點數，由小到大 */
+    const drawn = (cam: Vector3): number[] => {
+      models.update([gun], cam)
+      return prepare(models.object).flatMap(b => b.visible
+        ? Array.from({ length: b.instanceCount }, (_, i) => i).filter(i => b.getVisibleAt(i))
+          .map(i => b.getGeometryRangeAt(b.getGeometryIdAt(i))!.vertexCount) : []).sort((x, y) => x - y)
+    }
+    const at = new Vector3(), dir = new Vector3(), at2 = new Vector3(), dir2 = new Vector3()
+    const near = drawn(camera.position.clone().set(0, 10, 50))
+    models.muzzle(0, at, dir)
+    const low = drawn(far)
+    models.muzzle(0, at2, dir2)
+    expect(near).toHaveLength(3)
+    expect(low).toHaveLength(3)
+    for (let i = 0; i < 3; i++) expect(low[i]!).toBeLessThan(near[i]!)
+    expect(at2.distanceTo(at)).toBeLessThan(1e-6)
+    expect(dir2.distanceTo(dir)).toBeLessThan(1e-6)
+    // 打掉之後在遠處也是低模；拉近換回正式模型
+    gun.alive = false
+    expect(drawn(far)).toEqual(low)
+    expect(drawn(new Vector3(0, 10, 50))).toEqual(near)
+    models.dispose()
+  })
+
+  /** 切換時砲管不跳、槍焰還在管口：兩份模型的轉軸與砲口在同一個位置 */
+  it('低模的轉軸與砲口和正式模型同一個位置', () => {
+    for (const u of GROUND_UNITS) {
+      if (!('glb' in GROUND_MODELS[u.id].model)) continue
+      const low = groundLodGeometry(u)
+      if (low === null) continue
+      const a = groundGeometry(u).userData[GUN_TURRET_KEY] as GunTurretParts | undefined
+      const b = low.userData[GUN_TURRET_KEY] as GunTurretParts | undefined
+      expect(b === undefined).toBe(a === undefined)
+      if (a === undefined || b === undefined) continue
+      expect(b.traversePivot.distanceTo(a.traversePivot)).toBeLessThan(0.005)
+      expect(b.elevatePivot.distanceTo(a.elevatePivot)).toBeLessThan(0.005)
+      a.elevate.computeBoundingBox(); b.elevate.computeBoundingBox()
+      expect(Math.abs(b.elevate.boundingBox!.min.z - a.elevate.boundingBox!.min.z)).toBeLessThan(0.02)
+    }
   })
 
   it('釋放合批資源不會釋放共用 GLB；單台車也使用相同合批路徑', () => {

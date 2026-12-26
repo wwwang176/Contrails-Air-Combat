@@ -129,8 +129,8 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
   },
   {
     id: 'flakLight', note: '輕型四聯防空砲 — 德 M2',
-    realLength: 2.57, realWidth: 1.91, realHeight: 1.50,
-    hull: [groundBox([-0.95, 0.00, -0.75], [0.95, 1.50, 1.06])],
+    realLength: 2.94, realWidth: 2.14, realHeight: 1.89,
+    hull: [groundBox([-1.07, 0.00, -0.93], [1.07, 1.89, 1.27])],
   },
   {
     id: 'usTank', note: '美軍戰車 — 日 M2 雷伊泰車隊',

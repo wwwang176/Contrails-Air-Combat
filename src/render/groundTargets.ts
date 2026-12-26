@@ -18,6 +18,8 @@ import { createContactShade, footprint, FOOTPRINT_STRIDE, type ContactShade } fr
 import { installStructureDetail, markStructures } from './structureDetail'
 import { PLANT_BUILDERS } from './geometry/ground/plant'
 import { applyGroundDust, groundGrimeTexture } from './groundGrime'
+import { installGroundSkin } from './groundSkin'
+import { SKIN_LAYOUT_KEY } from './geometry/ground/skin'
 import {
   GUN_PITCH_MAX, GUN_PITCH_MIN, TANK_PITCH_MAX, TANK_PITCH_MIN, TANK_TRAVERSE_RATE, aimAngles, slewYaw,
 } from './gunAim'
@@ -120,14 +122,17 @@ export function createGroundModels(
   const wreck = new MeshStandardMaterial({
     color: 0x2a2421, flatShading: true, roughness: 1.0,
   })
-  // 【車輛與地面砲（GLB 那幾台）蓋髒污】白底圖集乘上頂點色，冬季塗裝照樣換（`groundGrime.ts`）。
+  // 【車輛與地面砲（GLB 那幾台）蓋髒污】白底圖集乘上頂點色，冬季塗裝照樣換（`groundGrime.ts`）；
+  // 登記了 `skin` 的那幾種改用 `groundSkin.ts` 的表面。
   // 合批的只有它們，所以這一份只給合批用；程序化的步兵、火車、廠房、停放的飛機維持 `live`
   const grime = groundGrimeTexture()
-  const vehicle = grime === null ? live : live.clone()
+  const grimed = grime === null ? live : live.clone()
   if (grime !== null) {
-    vehicle.map = grime
-    applyGroundDust(vehicle)
+    grimed.map = grime
+    applyGroundDust(grimed)
   }
+  const skinned = live.clone()
+  installGroundSkin(skinned)
   /** 廠房、儲槽、煙囪：與佈景的廠區同一種表面 */
   const structure = live.clone()
   installStructureDetail(structure, 'ground-target')
@@ -154,7 +159,7 @@ export function createGroundModels(
   const paintedMaterials = new Map<Texture, MeshStandardMaterial[]>()
 
   /**
-   * @param plain 沒有停放塗裝時存活的那一份。合批的（GLB）給 `vehicle`：每一幀照存活換回它，
+   * @param plain 沒有停放塗裝時存活的那一份。合批的（GLB）給 `grimed` 或 `skinned`：每一幀照存活換回它，
    *   換成別的那一池就對不上材質、整批藏起來
    */
   function prepareMaterial(geometry: BufferGeometry, plain: MeshStandardMaterial = live): void {
@@ -172,6 +177,21 @@ export function createGroundModels(
       paintedMaterials.set(texture, materials)
     }
     liveMaterials.set(geometry, materials)
+  }
+  /** 這份幾何存活時的材質。程序化的（沒有合批）是 `live` */
+  function vehicleMaterial(geometry: BufferGeometry, batch: object | null): MeshStandardMaterial {
+    if (batch === null) return live
+    return geometry.userData[SKIN_LAYOUT_KEY] === undefined ? grimed : skinned
+  }
+  /** GLB 的幾何換成這一場的塗裝；預設配色回原物 */
+  function paintedGeometry(base: BufferGeometry): BufferGeometry {
+    if (livery === undefined) return base
+    let painted = liveried.get(base)
+    if (painted === undefined) {
+      painted = liveryGeometry(base, livery)
+      liveried.set(base, painted)
+    }
+    return painted
   }
   /** 逐台一格：拆開的槳葉（停放的 P-51），沒有就是 null */
   const props: (Mesh | null)[] = []
@@ -192,8 +212,8 @@ export function createGroundModels(
 
   for (const t of targets) {
     const batch = 'glb' in GROUND_MODELS[t.unit.id].model ? vehicleBatch : null
-    const part = (geometry: BufferGeometry, material: MeshStandardMaterial): GroundModelPart =>
-      batch === null ? new Mesh(geometry, material) : batch.part(geometry, material, wreck)
+    const part = (geometry: BufferGeometry, material: MeshStandardMaterial, low?: BufferGeometry): GroundModelPart =>
+      batch === null ? new Mesh(geometry, material) : batch.part(geometry, material, wreck, low)
     const nth = placedCount.get(t.unit.id) ?? 0
     placedCount.set(t.unit.id, nth + 1)
     const variant = nth % groundVariants(t.unit)
@@ -205,25 +225,20 @@ export function createGroundModels(
       if ('build' in model) {
         owned.push(hi)
         if (t.unit.id in PLANT_BUILDERS) markStructures(hi)
+      } else hi = paintedGeometry(hi)
+      let lo = groundLodGeometry(t.unit)
+      if (lo !== null && lodModel !== undefined) {
+        if ('build' in lodModel) owned.push(lo)
+        else lo = paintedGeometry(lo)
       }
-      else if (livery !== undefined) {
-        // 【只換 GLB 那幾台】程序化的沒有冬季資料，`liveryGeometry` 會回原物
-        let painted = liveried.get(hi)
-        if (painted === undefined) {
-          painted = liveryGeometry(hi, livery)
-          liveried.set(hi, painted)
-        }
-        hi = painted
-      }
-      const lo = groundLodGeometry(t.unit)
-      if (lo !== null && lodModel !== undefined && 'build' in lodModel) owned.push(lo)
       pair = { hi, lo }
       byId.set(key, pair)
-      prepareMaterial(hi, t.unit.id in PLANT_BUILDERS ? structure : batch === null ? live : vehicle)
-      if (lo !== null) prepareMaterial(lo)
+      prepareMaterial(hi, t.unit.id in PLANT_BUILDERS ? structure : vehicleMaterial(hi, batch))
+      if (lo !== null) prepareMaterial(lo, vehicleMaterial(lo, batch))
     }
+    const vehicle = vehicleMaterial(pair.hi, batch)
     // 車輛皆為單一頂點色材質；停放飛機可能有多材質貼圖，保留原 Mesh。
-    const m = batch === null ? new Mesh(pair.hi, liveMaterials.get(pair.hi)!) : part(pair.hi, vehicle)
+    const m = batch === null ? new Mesh(pair.hi, liveMaterials.get(pair.hi)!) : part(pair.hi, vehicle, pair.lo ?? undefined)
     object.add(m)
     meshes.push(m)
     if (t.unit.personnel === true || t.airframe !== null || pair.hi.userData[PARKED_OFFSET_KEY] !== undefined) shadeOf.push(-1)
@@ -256,11 +271,12 @@ export function createGroundModels(
     let trav: GroundModelPart | null = null
     let roofGun: GroundModelPart | null = null
     if (gt !== undefined) {
-      trav = part(gt.traverse, vehicle)
+      const low = pair.lo?.userData[GUN_TURRET_KEY] as GunTurretParts | undefined
+      trav = part(gt.traverse, vehicle, low?.traverse)
       // 【命名】量測出口（`__gfx` 的 `groundTurrets`）靠名字找出這些子網格
       trav.name = GROUND_TURRET_NAME
       trav.position.copy(gt.traversePivot)
-      const elev = part(gt.elevate, vehicle)
+      const elev = part(gt.elevate, vehicle, low?.elevate)
       elev.position.copy(gt.elevatePivot)
       trav.add(elev)
       m.add(trav)
@@ -373,7 +389,7 @@ export function createGroundModels(
           const elev = trav.children[0] as GroundModelPart
           trav.rotation.y = yaws[k]!
           elev.rotation.x = pitches[k]!
-          const mat = t.alive ? vehicle : wreck
+          const mat = t.alive ? liveMaterials.get(pairs[k]!.hi) as MeshStandardMaterial : wreck
           if (trav.material !== mat) trav.material = mat
           if (elev.material !== mat) elev.material = mat
           const roof = roofGuns[k]!
@@ -405,7 +421,15 @@ export function createGroundModels(
           const want = useAircraftLod(t.position.distanceToSquared(cam), far[k]!)
           far[k] = want
           const geo = want ? lo : pairs[k]!.hi
-          if (m.geometry !== geo) m.geometry = geo
+          if (m.geometry !== geo) {
+            m.geometry = geo
+            // 砲塔的兩塊跟著換；轉軸在同一個位置，角度不用動
+            if (trav !== null) {
+              const gt = geo.userData[GUN_TURRET_KEY] as GunTurretParts
+              trav.geometry = gt.traverse
+              ;(trav.children[0] as GroundModelPart).geometry = gt.elevate
+            }
+          }
         }
         // 【只換材質，形狀不動，而且雙向】重開一場實體會復活，只換過去不換
         // 回來的話畫面留著焦黑。參考比較，每幀跑也不配置
@@ -458,7 +482,8 @@ export function createGroundModels(
       for (const materials of paintedMaterials.values()) materials[1]!.dispose()
       live.dispose()
       // 髒污圖集是共用的（`groundGrimeTexture`），只釋放材質
-      if (vehicle !== live) vehicle.dispose()
+      if (grimed !== live) grimed.dispose()
+      skinned.dispose()
       wreck.dispose()
     },
   }

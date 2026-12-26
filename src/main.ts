@@ -84,6 +84,7 @@ import { createFlareLights } from './render/flares'
 import { createShipModels } from './render/ships'
 import { shipModelTop } from './render/shipAssets'
 import { createGroundModels, GROUND_TURRET_NAME } from './render/groundTargets'
+import { GROUND_SKIN } from './render/groundSkin'
 import { BEAM_LOOK, createSearchlights, makeGlareTexture } from './render/searchlights'
 import { spawnFlare } from './world/flares'
 import { createGroundBattle } from './render/groundBattle'
@@ -2559,6 +2560,8 @@ if (initialRecoveryFailure !== null) {
   // 【一定要排乾】少了它，定格拍到的是還在補格的植被 —— 而且每次拍到的
   // 進度都不一樣，`pixel-identical` 會變成隨機紅
   terrain.settle?.()
+  // 暫停時地面單位不更新，近處會停在低模
+  battleScenery.groundModels?.update(world.groundTargets, ctx.camera.position)
   // 自動曝光從這一個畫面重來、停住：倍率剛好是 1，跟前面拍過哪些姿勢、等了多久無關
   ctx.hdr?.exposure.snap()
   ctx.hdr?.exposure.hold(true)
@@ -2699,13 +2702,15 @@ if (initialRecoveryFailure !== null) {
   return world.flares.count
 }
 
-/** 蒙皮的細節開關（**量測出口**）：同一個畫面拍前後對照 */
-;(window as unknown as Record<string, unknown>)['__skin'] = (on: boolean, soot = on) => { SKIN_DETAIL.on.value = on ? 1 : 0; SKIN_DETAIL.soot.value = soot ? 1 : 0 }
+/** 飛機蒙皮與車輛表面的細節開關（**量測出口**）：同一個畫面拍前後對照 */
+;(window as unknown as Record<string, unknown>)['__skin'] = (on: boolean, soot = on) => { SKIN_DETAIL.on.value = GROUND_SKIN.on.value = on ? 1 : 0; SKIN_DETAIL.soot.value = soot ? 1 : 0 }
 
-/** 第一架活著的 `specId` 機種的位置（**量測出口**），沒有就回 null */
+/** 第一架活著的 `specId` 機種的位置，或第一個在場的那一種地面單位（**量測出口**），沒有就回 null */
 ;(window as unknown as Record<string, unknown>)['__find'] = (specId: string) => {
   const c = world.combatants.find((k) => k.alive && k.aircraft.spec.id === specId)
-  return c === undefined ? null : c.aircraft.state.position.toArray()
+  if (c !== undefined) return c.aircraft.state.position.toArray()
+  const t = world.groundTargets.find((g) => g.alive && !g.dormant && g.unit.id === specId)
+  return t === undefined ? null : t.position.toArray()
 }
 
 /** 把玩家的飛機搬到 (x, y, z)，速度不變（**量測出口**）。回傳新位置 */

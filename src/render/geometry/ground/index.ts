@@ -8,6 +8,8 @@ import { PLANT_BUILDERS } from './plant'
 import { buildBombDump, buildFuelDump, buildSearchlight, FUEL_DUMP_LAYOUTS } from './dump'
 import { bakeParkedAircraft } from './parked'
 import { buildInfantrySquad } from './infantry'
+import type { SkinStain } from './skin'
+import { F18_STAINS, F38_STAINS } from './stains'
 
 /**
  * 地面單位的幾何來源：GLB 的路徑，或程式化的建構函數。兩條路的產物相同（一顆
@@ -20,7 +22,7 @@ export type GroundModel =
     readonly glb: string
     /**
      * 不納入命中盒的節點（名稱開頭，須與 GLB 的節點名一致）：砲管，以及砲塔轉到側面會伸出
-     * 盒子的薄零件（座椅、防盾、側翼）。上下抬那一組（`turret.elevate` 的後代）本來就不算
+     * 盒子的薄零件（座椅、防盾）。上下抬那一組（`turret.elevate` 的後代）本來就不算
      */
     readonly barrelNodes: readonly string[]
     /**
@@ -37,21 +39,27 @@ export type GroundModel =
 
 export interface GroundModelSet {
   readonly model: GroundModel
+  /** 用 `groundSkin.ts` 的表面，內容是使用痕跡（只限 GLB，低模跟著用）。省略 = 蓋髒污圖集（`groundGrime.ts`） */
+  readonly skin?: readonly SkinStain[]
   /**
    * 遠處用的低模。**省略即這一種沒有 LOD**，一律走 `model`。
    *
    * 【`real*` 與 `hull` 一律對著 `model` 量】低模只在遠處出現，而那兩項是
    * 尺寸與命中判定 —— 拿低模去對就會隨著低模的精簡程度漂。
+   *
+   * 【有砲塔的，低模的轉軸與砲口要和 `model` 同一個位置】砲口的位置只量 `model`，
+   * 不同的話切換時砲管會跳、槍焰不在管口。
    */
   readonly lodModel?: GroundModel
 }
 
 /** 共用同一支 GLB 的單位用同一份節點名 —— 預載時會檢查一致 */
+const F18_TURRET: GroundTurretNodes = { traverse: 'F18_Traverse', elevate: 'F18_Elevate' }
 const T34_TURRET: GroundTurretNodes = { traverse: 'T34_Traverse', elevate: 'T34_Elevate' }
 const F38_TURRET: GroundTurretNodes = { traverse: 'F38_Traverse', elevate: 'F38_Elevate' }
 const M4_TURRET: GroundTurretNodes = { traverse: 'M4_Traverse', elevate: 'M4_Elevate' }
-/** Flak 38 的座椅、防盾、側翼跟著砲塔轉，轉到側面會伸出盒子 —— 比照砲管不算命中 */
-const F38_LOOSE = ['F38_Barrel_', 'F38_Seat_', 'F38_Shield', 'F38_Wing_']
+/** Flak 38 的座椅、防盾跟著砲塔轉，轉到側面會伸出盒子 —— 比照砲管不算命中 */
+const F38_LOOSE = ['F38_Barrel_', 'F38_Seat_', 'F38_Shield']
 
 /** 新增單位時，型別檢查要求同時提供模型；物理規格不依賴此表。 */
 export const GROUND_MODELS: Readonly<Record<GroundUnitId, GroundModelSet>> = {
@@ -75,9 +83,16 @@ export const GROUND_MODELS: Readonly<Record<GroundUnitId, GroundModelSet>> = {
   mortar: { model: { build: buildInfantrySquad } },
   truck: { model: { glb: '/models/zis150.glb', barrelNodes: [] } },
   flakHeavy: {
-    model: { glb: '/models/flak18.glb', barrelNodes: ['F18_Barrel'], turret: { traverse: 'F18_Traverse', elevate: 'F18_Elevate' } },
+    model: { glb: '/models/flak18.glb', barrelNodes: ['F18_Barrel'], turret: F18_TURRET },
+    skin: F18_STAINS,
+    // 盟 M2 一關 48 門
+    lodModel: { glb: '/models/flak18_lod2.glb', barrelNodes: ['F18_Barrel'], turret: F18_TURRET },
   },
-  flakLight: { model: { glb: '/models/flak38.glb', barrelNodes: F38_LOOSE, turret: F38_TURRET } },
+  flakLight: {
+    model: { glb: '/models/flak38.glb', barrelNodes: F38_LOOSE, turret: F38_TURRET },
+    skin: F38_STAINS,
+    lodModel: { glb: '/models/flak38_lod2.glb', barrelNodes: F38_LOOSE, turret: F38_TURRET },
+  },
   usTank: { model: { glb: '/models/m4a3.glb', barrelNodes: ['M4_Gun'], turret: M4_TURRET } },
   usTruck: { model: { glb: '/models/cckw.glb', barrelNodes: [] } },
   usFlakTrack: {
@@ -113,12 +128,20 @@ export const GROUND_MODELS: Readonly<Record<GroundUnitId, GroundModelSet>> = {
 
 /** 預載 GLB 依單位登記順序去重，保持載入順序與進度回報。 */
 export function groundModelUrls(): string[] {
-  const urls = new Set<string>()
+  return [...new Set(glbSources().map((s) => s.url))]
+}
+
+/** 每一種單位的 GLB，低模排在它的正式模型後面 */
+function glbSources(): GroundGlbSource[] {
+  const sources: GroundGlbSource[] = []
   for (const u of GROUND_UNITS) {
-    const { model } = GROUND_MODELS[u.id]
-    if ('glb' in model) urls.add(model.glb)
+    const { model, lodModel, skin } = GROUND_MODELS[u.id]
+    if (!('glb' in model)) continue
+    const turret = model.turret === undefined ? {} : { turret: model.turret }
+    sources.push({ url: model.glb, ...turret, ...(skin === undefined ? {} : { skin }) })
+    if (lodModel !== undefined && 'glb' in lodModel) sources.push({ url: lodModel.glb, ...turret, ...(skin === undefined ? {} : { skinOf: model.glb }) })
   }
-  return [...urls]
+  return sources
 }
 
 /** 開場 await 一次；每載好一支 GLB 回報一次，之後同步取用幾何。 */
@@ -126,12 +149,7 @@ export async function preloadGroundModels(
   fetcher?: (url: string) => Promise<ArrayBuffer>,
   onLoaded?: () => void,
 ): Promise<void> {
-  const sources: GroundGlbSource[] = []
-  for (const u of GROUND_UNITS) {
-    const { model } = GROUND_MODELS[u.id]
-    if ('glb' in model) sources.push(model.turret === undefined ? { url: model.glb } : { url: model.glb, turret: model.turret })
-  }
-  await preloadGroundGlbs(sources, fetcher, onLoaded)
+  await preloadGroundGlbs(glbSources(), fetcher, onLoaded)
 }
 
 /**
@@ -149,7 +167,7 @@ export function groundVariants(unit: GroundUnit): number {
   return 'build' in model ? model.variants ?? 1 : 1
 }
 
-/** 無低模或全域停放 LOD 開關關閉時回 null。 */
+/** 無低模或全域地面 LOD 開關關閉時回 null。 */
 export function groundLodGeometry(unit: GroundUnit): BufferGeometry | null {
   const m = GROUND_MODELS[unit.id].lodModel
   if (m === undefined) return null

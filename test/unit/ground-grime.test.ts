@@ -279,7 +279,7 @@ describe('材質', () => {
     const { preloadGroundModels } = await import('../../src/render/geometry/ground')
     const { createGroundTarget } = await import('../../src/world/groundTargets')
     await preloadGroundModels(readPublic)
-    const targets = (['tank', 'flakHeavy', 'infantry', 'locomotive'] as const)
+    const targets = (['tank', 'atGun', 'infantry', 'locomotive'] as const)
       .map((id, i) => createGroundTarget(i, id, 'red', i * 20, 0, 0))
     const models = createGroundModels(targets)
     type Part = { material: MeshStandardMaterial; children: Part[] }

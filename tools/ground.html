@@ -14,7 +14,7 @@
         backdrop-filter: blur(4px);
       }
       #panel h1 { margin: 0 0 10px; font-size: 13px; letter-spacing: .08em; color: #8fb8d8; }
-      .row { display: flex; align-items: center; gap: 8px; margin: 7px 0; }
+      .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 7px 0; }
       #list { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
       button {
         font: inherit; color: #cfe0ef; background: #16283a; border: 1px solid #2b3f52;
@@ -44,8 +44,9 @@
         <button id="grid">收網格</button>
         <button id="hit">命中盒</button>
         <button id="turret">砲塔</button>
-        <button id="grime" class="on">髒汙</button>
+        <button id="grime" class="on">表面</button>
         <button id="winter">冬季</button>
+        <button id="lod">低模</button>
       </div>
       <div id="stats"></div>
     </div>

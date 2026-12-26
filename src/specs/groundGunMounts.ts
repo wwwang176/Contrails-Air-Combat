@@ -8,9 +8,9 @@ import type { GroundUnitId } from './ground'
 export const SHERMAN_ROOF_GUN = { x: 0, y: 2.7, z: 0 } as const
 export const GROUND_GUN_MOUNTS: Readonly<Partial<Record<GroundUnitId, GunMount>>> = {
   flakLight: {
-    tier: 'autocannon', pivot: new Vector3(0, 0.62, 0.01), elevationPivot: new Vector3(0, 0.5, -0.06),
-    muzzles: [new Vector3(-0.155, -0.15, -1.46), new Vector3(0.155, -0.15, -1.46),
-      new Vector3(-0.155, 0.15, -1.46), new Vector3(0.155, 0.15, -1.46)],
+    tier: 'autocannon', pivot: new Vector3(0, 0.34, 0), elevationPivot: new Vector3(0, 0.73, 0),
+    muzzles: [new Vector3(-0.38, -0.13, -1.67), new Vector3(0.38, -0.13, -1.67),
+      new Vector3(-0.38, 0.21, -1.67), new Vector3(0.38, 0.21, -1.67)],
   },
   usFlakTrack: {
     tier: 'autocannon', pivot: new Vector3(0, 1.62, 1.88), elevationPivot: new Vector3(0, 0.46, 0),
