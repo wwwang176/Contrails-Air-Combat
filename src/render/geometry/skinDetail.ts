@@ -1,5 +1,6 @@
 import { Color, Vector2, Vector4, type MeshStandardMaterial, type Texture } from 'three'
 import { DETAIL_LAYER, groundDetailUniforms } from '../groundDetail'
+import { LIVERY_HEIGHT, LIVERY_WIDTH } from './livery'
 
 /**
  * # 蒙皮的細節：一片片鋁皮的接縫、鉚釘、鼓凹、反光與漆面的深淺
@@ -74,6 +75,8 @@ export interface SkinDetail {
    * 由 `test/tools/skin-ao.ts` 從 GLB 烘出來；**GLB 換了或塗裝版面改了要重烘**，否則暗部會錯位
    */
   readonly ao: string
+  /** 蒙皮離玻璃與窗框多遠（R）與最近一顆窗緣鉚釘的位置（GB），版面與塗裝相同，與 `ao` 一起烘 */
+  readonly glass: string
   /** 機身半寬，m */
   readonly bodyHalf: number
   /**
@@ -108,6 +111,17 @@ const RIVET = { off: 0.026, pitch: 0.045, r: 0.006 } as const
 /** 蒙皮中間的鉚釘排隔多遠，m：翼肋（離中線）、機身隔框（z）、機身的縱向骨架與垂尾的翼肋 */
 const RIVET_ROW = { rib: 0.38, frame: 0.42, stringer: 0.21 } as const
 
+/** `glass` 那張圖 R 的 0…255 對到離窗緣多遠，m；負的是窗洞裡面 */
+export const GLASS_RANGE = { min: -0.1, max: 0.2 } as const
+/**
+ * 窗緣的鉚釘，m：離窗多遠、間距；`clear` 以內不排別的鉚釘、接縫也到此為止；`reach` 是 GB 的 1…255 對到格子中心往兩邊多遠，
+ * (0, 0) 是附近沒有。
+ *
+ * 【除了 `clear` 都烘在圖裡】改了要重跑 `test/tools/skin-ao.ts`。間距要大於烘圖一格的 1.41 倍（最粗的一格 3.1 cm），
+ * 否則一格裡擠進兩顆，會缺角
+ */
+export const GLASS_ROW = { off: 0.03, pitch: 0.045, clear: 0.06, reach: 0.06 } as const
+
 const VERTEX = `
 vSkin = position;`
 
@@ -119,6 +133,9 @@ varying vec3 vSkin;
 uniform mat3 normalMatrix;
 uniform highp sampler2DArray uDetail;
 uniform sampler2D uSkinAo;
+uniform sampler2D uGlass;
+// 版面的長寬，m
+uniform vec2 uSheet;
 uniform float uSkinOn;
 uniform float uSkinHalf;
 // 起點、單位方向；長度與分片的鍵
@@ -151,6 +168,7 @@ float rivetRow(float d, float along, float pxAcross, float pxAlong) {
   float dots = skinLine((fract(along / ${n(RIVET.pitch)}) - 0.5) * ${n(RIVET.pitch)}, ${n(RIVET.r)}, pxAlong);
   return skinLine(d, ${n(RIVET.r)}, pxAcross) * mix(dots, ${n(2 * RIVET.r / RIVET.pitch)}, smoothstep(${n(RIVET.pitch * 0.3)}, ${n(RIVET.pitch * 0.6)}, pxAlong));
 }
+float glassGap(vec2 uv) { return mix(${n(GLASS_RANGE.min)}, ${n(GLASS_RANGE.max)}, texture(uGlass, uv).r); }
 float rowGap(float v, float step) { return (fract(v / step) - 0.5) * step; }
 `
 
@@ -234,12 +252,15 @@ if (uSkinOn > 0.5) {
   vec2 flow = vec2(0.7 * atan(abs(vSkin.x), vSkin.y) + abs(vSkin.x) - vSkin.y + 0.3 * vSkin.x, vSkin.z);
   float fade = clamp((texture(uDetail, vec3(flow / vec2(5.3, 8.9) + 0.13, ${G}), 5.0).b * 2.0 - 1.0) * 2.4, -1.0, 1.0);
   vec4 blot = texture(uDetail, vec3(flow.yx / 7.1 + 0.37, ${G})) * 2.0 - 1.0;
+  // 窗框是一整件：接縫、一片片的深淺與別的鉚釘都停在窗緣那圈鉚釘外面，不穿過窗柱
+  float glass = !plan && abs(vSkin.x) > uSkinHalf ? 1.0 : glassGap(vMapUv);
+  float open = smoothstep(${n(GLASS_ROW.clear - 0.015)}, ${n(GLASS_ROW.clear)}, glass);
   float drip = texture(uDetail, vec3(flow.x / 3.1, floor((flow.y - trail) * 4.0) * 0.137, ${G}), 1.0).b * 2.0 - 1.0;
-  float stain = smoothstep(0.05, 0.6, drip) * exp(-trail / (0.1 + 0.45 * max(drip, 0.0))) * seen * (1.0 - 0.5 * smoothed);
-  float tone = fract(id * 3.17 + 0.5) - 0.5;
-  float sheen = fract(id * 7.31 + 0.5) - 0.5;
-  float seam = skinLine(gap, ${n(SEAM)}, across) * (1.0 - 0.2 * smoothed);
-  float grime = exp(-gap / 0.035) * seen * (1.0 - 0.5 * smoothed);
+  float stain = open * smoothstep(0.05, 0.6, drip) * exp(-trail / (0.1 + 0.45 * max(drip, 0.0))) * seen * (1.0 - 0.5 * smoothed);
+  float tone = (fract(id * 3.17 + 0.5) - 0.5) * open;
+  float sheen = (fract(id * 7.31 + 0.5) - 0.5) * open;
+  float seam = open * skinLine(gap, ${n(SEAM)}, across) * (1.0 - 0.2 * smoothed);
+  float grime = open * exp(-gap / 0.035) * seen * (1.0 - 0.5 * smoothed);
   float lift = tone * mix(0.12, 0.2, metal) * seen + fade * mix(0.13, 0.05, metal) + blot.b * mix(0.05, 0.03, metal);
   vec3 col = diffuseColor.rgb * (1.0 + lift);
   // 褪色的漆往灰白靠
@@ -258,7 +279,19 @@ if (uSkinOn > 0.5) {
       : wing ? rivetRow(rowGap(at.x, ${n(RIVET_ROW.rib)}), at.y, px.x, px.y)
       : max(rivetRow(rowGap(vSkin.z, ${n(RIVET_ROW.frame)}), plan ? at.x : at.y, pb.z, plan ? px.x : px.y),
           rivetRow(rowGap(plan ? at.x : at.y, ${n(RIVET_ROW.stringer)}), vSkin.z, plan ? px.x : px.y, pb.z));
-    rivets = max(rivetRow(gap - ${n(RIVET.off)}, along, across, fine), 0.75 * inner * smoothstep(0.03, 0.06, gap)) * (1.0 - smoothed) * uRivets * step(vSkin.z, uRivetsTo) * (1.0 - 0.6 * wash);
+    rivets = max(rivetRow(gap - ${n(RIVET.off)}, along, across, fine), 0.75 * inner * smoothstep(0.03, 0.06, gap)) * open;
+    if (glass < ${n(GLASS_ROW.clear)} && fine < 0.05) {
+      // 每一格只記一顆，旁邊那顆可能跨進來：四格都看
+      vec2 size = vec2(textureSize(uGlass, 0));
+      vec2 spot = vMapUv * size;
+      for (int i = 0; i < 4; i++) {
+        ivec2 c = ivec2(floor(spot - 0.5)) + ivec2(i & 1, i >> 1);
+        vec2 off = (texelFetch(uGlass, c, 0).gb * 255.0 - 128.0) * ${n(GLASS_ROW.reach / 127)};
+        vec2 d = (spot - vec2(c) - 0.5) * uSheet / size - off;
+        rivets = max(rivets, skinLine(d.x, ${n(RIVET.r)}, fine) * skinLine(d.y, ${n(RIVET.r)}, fine));
+      }
+    }
+    rivets *= (1.0 - smoothed) * uRivets * step(vSkin.z, uRivetsTo) * (1.0 - 0.6 * wash);
     col *= 1.0 - 0.5 * rivets;
   }
 
@@ -393,9 +426,9 @@ export function packSeams(s: SkinSeams, bodyHalf: number): { seams: Vector4[]; l
 }
 
 /**
- * 掛在 `registerReflective` 之後：接在它改寫的著色器後面。材質要有塗裝貼圖 —— 版面的 UV 用來分上下視與側視
+ * 掛在 `registerReflective` 之後：接在它改寫的著色器後面。`scale` 是塗裝版面每公尺幾 px。材質要有塗裝貼圖 —— 版面的 UV 用來分上下視與側視
  */
-export function installSkinDetail(m: MeshStandardMaterial, d: SkinDetail, ao: Texture): void {
+export function installSkinDetail(m: MeshStandardMaterial, d: SkinDetail, ao: Texture, glass: Texture, scale: number): void {
   const compile = m.onBeforeCompile
   const key = m.customProgramCacheKey.bind(m)
   const { seams, lengths, end } = packSeams(d.seams, d.bodyHalf)
@@ -403,6 +436,8 @@ export function installSkinDetail(m: MeshStandardMaterial, d: SkinDetail, ao: Te
     compile.call(this, shader, renderer)
     shader.uniforms['uDetail'] = groundDetailUniforms(4)['uDetail']!
     shader.uniforms['uSkinAo'] = { value: ao }
+    shader.uniforms['uGlass'] = { value: glass }
+    shader.uniforms['uSheet'] = { value: new Vector2(LIVERY_WIDTH / scale, LIVERY_HEIGHT / scale) }
     shader.uniforms['uSkinOn'] = SKIN_DETAIL.on
     shader.uniforms['uSkinHalf'] = { value: d.bodyHalf }
     shader.uniforms['uSeam'] = { value: seams }

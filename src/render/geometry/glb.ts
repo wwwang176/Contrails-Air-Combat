@@ -154,12 +154,13 @@ async function fetchBuffer(url: string): Promise<ArrayBuffer> {
 export async function loadGlbTemplate(id: string, def: GlbAircraft, variant?: string): Promise<GlbTemplate> {
   const url = variant === undefined ? def.livery?.url : def.liveryVariants?.[variant]
   if (variant !== undefined && url === undefined) throw new Error(`機種 ${id} 沒有塗裝變體「${variant}」`)
-  const [buf, livery, ao] = await Promise.all([
+  const [buf, livery, ao, glass] = await Promise.all([
     fetchBuffer(def.url),
     url === undefined ? null : loadLivery(url),
     def.skin === undefined ? null : loadLivery(def.skin.ao, false),
+    def.skin === undefined ? null : loadLivery(def.skin.glass, false),
   ])
-  const t = await parseGlbTemplate(buf, def, livery, ao, variant === undefined ? undefined : def.frameVariants?.[variant])
+  const t = await parseGlbTemplate(buf, def, livery, ao, variant === undefined ? undefined : def.frameVariants?.[variant], glass)
   templates.set(templateKey(id, variant), t)
   return t
 }
@@ -203,11 +204,12 @@ export function liveryTexture(url: string): Promise<Texture> {
 
 /**
  * `livery` 是已經載好的塗裝貼圖。node 測試沒有圖可載，傳 null：UV 照留、
- * 材質維持單色。`ao` 是接合處的暗部（`def.skin`），兩張都有才畫蒙皮的細節。
+ * 材質維持單色。`ao` 是接合處的暗部（`def.skin`），`edges` 是
+ * 離窗緣多遠（`def.skin.glass`），都有才畫蒙皮的細節。
  */
 export async function parseGlbTemplate(
   buf: ArrayBuffer, def: GlbAircraft, livery: Texture | null = null, ao: Texture | null = null,
-  frameColor: number = def.bodyColor,
+  frameColor: number = def.bodyColor, edges: Texture | null = null,
 ): Promise<GlbTemplate> {
   // 【`parse` 是非同步的】它的 onLoad 走 Promise，不是同步回呼。照
   // 「GLB 沒有外部資源就會同步完成」寫，拿到的是 null。
@@ -236,7 +238,7 @@ export async function parseGlbTemplate(
   // 外面看得到的漆面與玻璃反射天空；座艙內裝不反射
   const skin = def.bareMetal === true ? 'metal' : def.glossPaint === true ? 'gloss' : 'paint'
   registerReflective(body, skin)
-  if (def.skin !== undefined && livery !== null && ao !== null) installSkinDetail(body, def.skin, ao)
+  if (def.skin !== undefined && livery !== null && ao !== null && edges !== null) installSkinDetail(body, def.skin, ao, edges, def.livery!.scale)
   registerReflective(accent, 'paint')
   if (def.skin?.cowl !== undefined && ao !== null) installCowlDirt(accent, def.skin.cowl)
   registerReflective(frame, skin)

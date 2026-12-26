@@ -49,7 +49,7 @@ export const YAK1B_MODEL: GlbAircraft = {
    * 兩種塗裝共用。機翼與尾翼是膠合板、後機身蒙布，只有機鼻是鋁板：鉚釘只畫到防火牆，翼根也不畫露出鋁色的掉漆
    */
   skin: {
-    ao: '/textures/yak1b_ao.png', bodyHalf: 0.5,
+    ao: '/textures/yak1b_ao.png', glass: '/textures/yak1b_glass.png', bodyHalf: 0.5,
     seams: {
       smoothWing: true, rivetsTo: 0.1,
       // 引擎罩的兩圈、防火牆、背鰭起點

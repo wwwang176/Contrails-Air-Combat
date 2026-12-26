@@ -40,7 +40,7 @@ export const B17G_MODEL: GlbAircraft = {
   // 貼圖由 tools/livery/b17g.py 畫。低模 b17g_lod2 共用同一份版面與貼圖
   livery: { url: '/textures/b17g.png', scale: 32, planZ: 5.05, sideY: 2.20 },
   skin: {
-    ao: '/textures/b17g_ao.png', bodyHalf: 1.2,
+    ao: '/textures/b17g_ao.png', glass: '/textures/b17g_glass.png', bodyHalf: 1.2,
     seams: {
       bodyTop: 1.75,
       frames: [],

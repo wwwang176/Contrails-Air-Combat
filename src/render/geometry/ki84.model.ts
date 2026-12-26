@@ -38,7 +38,7 @@ export const KI84_MODEL: GlbAircraft = {
   // 貼圖由 tools/livery/ki84.py 畫
   livery: { url: '/textures/ki84.png', scale: 90, planZ: 2.15, sideY: 0.30 },
   skin: {
-    ao: '/textures/ki84_ao.png', bodyHalf: 0.6,
+    ao: '/textures/ki84_ao.png', glass: '/textures/ki84_glass.png', bodyHalf: 0.6,
     seams: {
       rivets: FLUSH_RIVETS,
       // 整流罩的環、散熱片後緣、防火牆、座艙後段、尾段

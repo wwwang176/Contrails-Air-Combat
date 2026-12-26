@@ -45,7 +45,7 @@ export const F6F5_MODEL: GlbAircraft = {
   // 貼圖由 tools/livery/f6f5.py 畫
   livery: { url: '/textures/f6f5.png', scale: 76, planZ: 2.13, sideY: 0.56 },
   skin: {
-    ao: '/textures/f6f5_ao.png', bodyHalf: 0.72,
+    ao: '/textures/f6f5_ao.png', glass: '/textures/f6f5_glass.png', bodyHalf: 0.72,
     seams: {
       // 整流罩前環與後緣、防火牆、座艙後緣；後機身是一圈一圈等距的蒙皮
       frames: [-2.03, -1.0, -0.06, 1.7],

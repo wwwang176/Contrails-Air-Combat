@@ -38,7 +38,7 @@ export const P51D_MODEL: GlbAircraft = {
   },
 
   skin: {
-    ao: '/textures/p51d_ao.png', bodyHalf: 0.5,
+    ao: '/textures/p51d_ao.png', glass: '/textures/p51d_glass.png', bodyHalf: 0.5,
     seams: {
       rivets: FLUSH_RIVETS,
       smoothWing: true,

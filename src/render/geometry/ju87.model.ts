@@ -52,7 +52,7 @@ export const JU87_MODEL: GlbAircraft = {
   frameVariants: { winter: 0xd8dcda },
   /** 兩種塗裝共用 */
   skin: {
-    ao: '/textures/ju87_ao.png', bodyHalf: 0.55,
+    ao: '/textures/ju87_ao.png', glass: '/textures/ju87_glass.png', bodyHalf: 0.55,
     seams: {
       // 引擎罩後緣、防火牆、座艙尾、後機身
       frames: [-1.57, -0.94, 2.45, 3.4, 4.4, 5.5],

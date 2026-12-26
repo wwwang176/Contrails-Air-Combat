@@ -48,7 +48,7 @@ export const BF109K4_MODEL: GlbAircraft = {
   frameVariants: { winter: 0xd8dcda },
 
   skin: {
-    ao: '/textures/bf109k4_ao.png', bodyHalf: 0.46,
+    ao: '/textures/bf109k4_ao.png', glass: '/textures/bf109k4_glass.png', bodyHalf: 0.46,
     seams: {
       rivets: FLUSH_RIVETS,
       // 整流罩、防火牆、座艙後緣；後機身是一段段環形的蒙皮接起來的，側面沒有縱向的接縫

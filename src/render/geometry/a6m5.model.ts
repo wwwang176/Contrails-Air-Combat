@@ -36,7 +36,7 @@ export const A6M5_MODEL: GlbAircraft = {
   // 貼圖由 tools/livery/a6m5.py 畫
   livery: { url: '/textures/a6m5.png', scale: 92, planZ: 2.15, sideY: 0.45 },
   skin: {
-    ao: '/textures/a6m5_ao.png', bodyHalf: 0.55,
+    ao: '/textures/a6m5_ao.png', glass: '/textures/a6m5_glass.png', bodyHalf: 0.55,
     seams: {
       rivets: FLUSH_RIVETS,
       // 防火牆；座艙後面是前後機身的接合處與後機身的蒙皮

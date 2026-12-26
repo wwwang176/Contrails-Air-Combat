@@ -28,7 +28,7 @@ export const HE111_MODEL: GlbAircraft = {
   // 貼圖由 tools/livery/he111.py 畫。低模 he111_lod2 共用同一份版面與貼圖
   livery: { url: '/textures/he111.png', scale: 44, planZ: 4.90, sideY: 0.70 },
   skin: {
-    ao: '/textures/he111_ao.png', bodyHalf: 0.95,
+    ao: '/textures/he111_ao.png', glass: '/textures/he111_glass.png', bodyHalf: 0.95,
     seams: {
       rivets: FLUSH_RIVETS,
       bodyTop: 1.6,

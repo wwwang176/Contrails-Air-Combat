@@ -52,7 +52,7 @@ export const FW190_MODEL: GlbAircraft = {
   livery: { url: '/textures/fw190.png', scale: 95, planZ: 2.15, sideY: 0.40 },
 
   skin: {
-    ao: '/textures/fw190_ao.png', bodyHalf: 0.55,
+    ao: '/textures/fw190_ao.png', glass: '/textures/fw190_glass.png', bodyHalf: 0.55,
     seams: {
       rivets: FLUSH_RIVETS,
       // 環形散熱器罩的後緣、整流罩與機身的接合處、後機身的加長段與尾段

@@ -59,7 +59,7 @@ export const F4F4_MODEL: GlbAircraft = {
   // 貼圖由 tools/livery/f4f4.py 畫
   livery: { url: '/textures/f4f4.png', scale: 86, planZ: 1.90, sideY: 0.50 },
   skin: {
-    ao: '/textures/f4f4_ao.png', bodyHalf: 0.5,
+    ao: '/textures/f4f4_ao.png', glass: '/textures/f4f4_glass.png', bodyHalf: 0.5,
     seams: {
       // 整流罩前環、散熱片前後緣、風擋前的環；座艙後面是一圈一圈等距的蒙皮
       frames: [-1.35, -0.92, -0.7, 0.05],
