@@ -217,6 +217,34 @@ export const T34_SKIN: GroundSkinSpec = {
   ],
 }
 
+/** ZiS-3 反坦克砲 */
+export const ZIS3_SKIN: GroundSkinSpec = {
+  paint: HUE.armyGreen,
+  used: 0.8, grubby: 0.95, rim: 0.25, rimPainted: true,
+  nodes: [
+    ['ZIS3_Hub_', SKIN.hub], ['ZIS3_ShieldBox', SKIN.paint], ['ZIS3_ShieldStay', SKIN.paint], ['ZIS3_Shield', SKIN.shield],
+    ['ZIS3_BarrelBrake', SKIN.brake], ['ZIS3_BreechGuard', SKIN.paint], ['ZIS3_Breech', SKIN.breech], ['ZIS3_Recuperator', SKIN.fuelTank],
+  ],
+  stains: [
+    // 砲口
+    stain([0, 0.98, -2.6], [0, 0.98, -2.5], 0.35, { grime: 0.6 }),
+    // 砲閂與裝填的地方：油污，砲彈推進去磨亮
+    stain([0, 0.98, 0.5], [0, 0.85, 0.85], 0.3, { grime: 0.75, wear: 0.8 }),
+    // 砲身在搖架上前後滑
+    stain([0, 0.93, -1.15], [0, 0.93, 0.1], 0.13, { grime: 0.7, wear: 0.4 }),
+    // 耳軸、俯仰與方向的手輪
+    ...pair([0.17, 0.95, 0], [0.17, 0.95, 0], 0.18, { grime: 0.6 }),
+    stain([-0.29, 0.86, 0.34], [-0.29, 0.72, 0.46], 0.18, { wear: 1 }),
+    // 架腳：鉸鏈的油、抬砲的把手、砲手踩的地方；駐鋤整個插進土裡
+    ...pair([0.33, 0.47, 0.33], [0.33, 0.47, 0.33], 0.2, { grime: 0.7 }),
+    ...pair([1.24, 0.6, 2.38], [1.36, 0.42, 2.7], 0.22, { wear: 1 }),
+    ...pair([0.7, 0.46, 1.1], [1.1, 0.4, 2.0], 0.2, { wear: 0.6 }),
+    ...pair([1.46, 0.15, 2.9], [1.46, 0.15, 2.9], 0.3, { wear: 0.9 }),
+    // 防盾下緣與輪子旁邊
+    ...pair([0.3, 0.6, 0.08], [0.7, 0.75, 0.15], 0.2, { wear: 0.5, grime: 0.3 }),
+  ],
+}
+
 /** 四號戰車 */
 export const PANZER4_SKIN: GroundSkinSpec = {
   paint: HUE.sandYellow,

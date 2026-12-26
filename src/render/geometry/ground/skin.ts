@@ -20,13 +20,14 @@ import { BufferAttribute, Vector3, type BufferGeometry } from 'three'
  * （輪軸都朝 x）、`scorched` 被排氣燒過的護罩、`can` 汽油桶、`ammo` 機槍的圓頂彈箱、`plate` 四邊一排螺栓的裝甲板、`bonnet` 前窄後寬的裝甲引擎蓋、`ridge` 中間一道脊與兩側蓋縫、下半截開散熱縫的引擎蓋、`lamp` 頭燈的玻璃、`spoked` 一根根肋條的輪子（大的外圈包膠）、
  * `fuelTank` 橫放的外掛油桶、`vents` 兩側斜面開進氣百葉的引擎室頂蓋、`cast` 鑄造的砲塔、`manhole` 一圈螺栓的圓蓋、`hatch` 砲塔頂的圓艙蓋、
  * `fender` 分成幾段的擋泥板（漆面與 `paint` 相同，但不當成凸塊）、
- * `cupola` 一圈觀察窗的指揮塔、`visor` 中間一道縫的觀察口，這幾種上漆；`wood` 沒上漆的木箱、`rubberTrack` 半履帶車的橡膠履帶、`winch` 纏著鋼索的絞盤、`mesh` 散熱網、`bars` 直條的水箱罩、`grate` 平躺在引擎蓋板上的格柵、`drum` 油桶、
+ * `cupola` 一圈觀察窗的指揮塔、`visor` 中間一道縫的觀察口、
+ * `shield` 鉚釘與瞄準窗的防盾、`brake` 兩側開方孔的砲口制退器、`breech` 有砲閂的砲尾，這幾種上漆；`wood` 沒上漆的木箱、`rubberTrack` 半履帶車的橡膠履帶、`winch` 纏著鋼索的絞盤、`mesh` 散熱網、`bars` 直條的水箱罩、`grate` 平躺在引擎蓋板上的格柵、`drum` 油桶、
  * `hub` 輪圈（輪軸朝 x；不刷白，冬季也是黑的）
  */
 export const SKIN = {
   paint: 0, roller: 1, steel: 2, track: 3, tire: 4, canvas: 5, glass: 6,
   boards: 7, planks: 8, louver: 9, wood: 10, mesh: 11, drum: 12, hub: 13, cab: 14, bars: 15, sprocket: 16, scorched: 17, grate: 18,
-  rubberTrack: 19, can: 20, ammo: 21, plate: 22, winch: 23, bonnet: 24, ridge: 25, lamp: 26, spoked: 27, fuelTank: 28, vents: 29, cast: 30, manhole: 31, hatch: 32, fender: 33, cupola: 34, visor: 35,
+  rubberTrack: 19, can: 20, ammo: 21, plate: 22, winch: 23, bonnet: 24, ridge: 25, lamp: 26, spoked: 27, fuelTank: 28, vents: 29, cast: 30, manhole: 31, hatch: 32, fender: 33, cupola: 34, visor: 35, shield: 36, brake: 37, breech: 38,
 } as const
 
 /** GLB 材質名 → 表面種類。表裡沒有的當烤漆 */
@@ -73,6 +74,8 @@ export interface GroundSkinSpec {
   readonly nodes?: readonly (readonly [prefix: string, kind: number])[]
   /** 整台用得多舊，0…2：稜邊掉漆、刮痕、鏽水、泥巴都跟著變多，超過 1 的部分是漏油與褪色（白漆底下的不算）。省略 = 0，只有 `stains` 那幾處有磨損 */
   readonly used?: number
+  /** 沒刷白漆的時候 `used` 再加多少。省略 = 0 */
+  readonly grubby?: number
   /** 車身兩側的白星（`plate`、`cab`、`cast` 那幾個零件上）：中心的 y、z 與半徑；`hood` 是引擎蓋上那一顆的 z（大三成），省略 = 沒有。m */
   readonly star?: {
     readonly y: number; readonly z: number; readonly r: number; readonly hood?: number

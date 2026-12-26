@@ -9,7 +9,7 @@ import { buildBombDump, buildFuelDump, buildSearchlight, FUEL_DUMP_LAYOUTS } fro
 import { bakeParkedAircraft } from './parked'
 import { buildInfantrySquad } from './infantry'
 import type { GroundSkinSpec } from './skin'
-import { BLITZ_SKIN, CCKW_SKIN, T34_SKIN, PANZER4_SKIN, F18_SKIN, M16_SKIN, TIGER_SKIN, F38_SKIN, ZIS5_SKIN } from './stains'
+import { BLITZ_SKIN, CCKW_SKIN, T34_SKIN, ZIS3_SKIN, PANZER4_SKIN, F18_SKIN, M16_SKIN, TIGER_SKIN, F38_SKIN, ZIS5_SKIN } from './stains'
 
 /**
  * 地面單位的幾何來源：GLB 的路徑，或程式化的建構函數。兩條路的產物相同（一顆
@@ -77,6 +77,11 @@ export const GROUND_MODELS: Readonly<Record<GroundUnitId, GroundModelSet>> = {
   atGun: {
     model: {
       glb: '/models/zis3.glb', barrelNodes: ['ZIS3_Barrel'],
+      turret: { traverse: 'ZIS3_Traverse', elevate: 'ZIS3_Elevate', yawLimit: 27 * DEG },
+    },
+    skin: ZIS3_SKIN,
+    lodModel: {
+      glb: '/models/zis3_lod2.glb', barrelNodes: ['ZIS3_Barrel'],
       turret: { traverse: 'ZIS3_Traverse', elevate: 'ZIS3_Elevate', yawLimit: 27 * DEG },
     },
   },

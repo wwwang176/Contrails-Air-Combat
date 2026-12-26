@@ -1,5 +1,5 @@
 import {
-  Color, Data3DTexture, DataTexture, FloatType, LinearFilter, RGBAFormat, UnsignedByteType, Vector3, Vector4, type MeshStandardMaterial,
+  Color, Data3DTexture, DataTexture, FloatType, LinearFilter, RGBAFormat, UnsignedByteType, Vector4, type MeshStandardMaterial,
 } from 'three'
 import { registerReflective } from './environment'
 import { groundSkinModels } from './geometry/ground/glb'
@@ -77,7 +77,7 @@ uniform highp sampler2DArray uDetail;
 uniform highp sampler3D uSkinVolume;
 uniform highp sampler2D uSkinLumps; // 每一列是一台：凸塊下緣的線段，兩格一條（起點、終點；第四個數 1 = 有）
 uniform vec4 uSkinCell[${SKIN_CELLS}];
-uniform vec3 uSkinMud[${SKIN_CELLS}]; // 泥巴濺多高、整台用得多舊、引擎蓋的星有沒有外圈
+uniform vec4 uSkinMud[${SKIN_CELLS}]; // 泥巴濺多高、整台用得多舊、引擎蓋的星有沒有外圈、沒刷白漆時再舊多少
 uniform vec4 uSkinRim[${SKIN_CELLS}]; // 輪圈半徑、車門的窗戶下緣、窗戶以上前緣往後斜的比例、輪圈漆不漆車身色
 uniform vec3 uSkinMark[${SKIN_CELLS}]; // 標誌的顏色
 uniform vec4 uSkinPane[${SKIN_CELLS}]; // 車門玻璃前後緣的 z、上下緣的 y
@@ -175,7 +175,8 @@ if (uGroundSkin > 0.5) {
   bool painted = ${is(SKIN.paint)} || boarded || louver || ${is(SKIN.cab)} || ${is(SKIN.roller)} || ${is(SKIN.sprocket)} || ${is(SKIN.scorched)}
     || ${is(SKIN.can)} || ${is(SKIN.ammo)} || ${is(SKIN.plate)} || ${is(SKIN.bonnet)}
     || ${is(SKIN.spoked)} || ${is(SKIN.fuelTank)} || ${is(SKIN.vents)} || ${is(SKIN.cast)} || ${is(SKIN.manhole)} || ${is(SKIN.hatch)} || ${is(SKIN.fender)}
-    || ${is(SKIN.cupola)} || ${is(SKIN.visor)};
+    || ${is(SKIN.cupola)} || ${is(SKIN.visor)}
+    || ${is(SKIN.shield)} || ${is(SKIN.brake)} || ${is(SKIN.breech)};
   float timber = boarded ? 1.0 : 0.0;
   // 細縫比像素還窄時淡掉
   float thinSeen = 1.0 - smoothstep(0.012, 0.05, px);
@@ -195,6 +196,7 @@ if (uGroundSkin > 0.5) {
   if (painted) {
     vec3 paint = uSkinPaint[int(vSkinKind.y + 0.5)];
     float white = smoothstep(0.35, 0.5, lum);
+    used += uSkinMud[int(vSkinKind.y + 0.5)].w * (1.0 - white);
     // 車門：離門邊多遠（門裡是正的），窗戶那一截是平的框，沒有板縫
     vec4 door = uSkinDoor[int(vSkinKind.y + 0.5)];
     float sill = uSkinRim[int(vSkinKind.y + 0.5)].y;
@@ -535,6 +537,41 @@ if (uGroundSkin > 0.5) {
       col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.003, 0.01 + px, abs(frame)));
       col = mix(col, vec3(0.008), thinSeen * (1.0 - smoothstep(0.0, 0.003 + px, slit)));
       col *= 1.0 - 0.5 * thinSeen * (1.0 - smoothstep(0.003, 0.008 + px, min(abs(vSkinPart.y - 0.22 * vSkinSize.y), abs(vSkinPart.y - 0.84 * vSkinSize.y))));
+    }
+    if (${is(SKIN.shield)} && W.z > 0.5) {
+      // 防盾：靠砲身的一側兩排鉚釘，其餘沿邊一排；左邊那片靠砲身處一個方形瞄準窗
+      vec2 on = vSkinPart.xy, size = vSkinSize.xy;
+      float fromGun = abs(at.x) - 0.14;
+      vec2 rivet = vec2(min(abs(fromGun - 0.04), abs(fromGun - 0.1)), (fract(at.y / 0.075) - 0.5) * 0.075);
+      vec2 rim2 = vec2((fract(at.x / 0.16) - 0.5) * 0.16, min(on.y, size.y - on.y) - 0.035);
+      float d = min(size.x > 0.4 ? length(rivet) : 1.0, length(rim2));
+      col *= 1.0 - 0.45 * thinSeen * (1.0 - smoothstep(0.008, 0.015 + px, d));
+      col = mix(col, col * 1.7 + 0.01, thinSeen * (1.0 - smoothstep(0.005, 0.008 + px, d)));
+      vec2 win = abs(at.xy - vec2(-0.37, 1.2)) - vec2(0.07, 0.06);
+      float frame = max(win.x, win.y);
+      col *= 1.0 - 0.55 * thinSeen * (1.0 - smoothstep(0.004, 0.012 + px, abs(frame - 0.018)));
+      col = mix(col, vec3(0.01), smoothstep(px, -px, frame));
+    }
+    if (${is(SKIN.brake)}) {
+      // 砲口制退器：左右各兩個方孔，正面是砲膛
+      float along = vSkinPart.z / vSkinSize.z;
+      vec2 port = abs(vec2((abs(along - 0.46) - 0.2) * vSkinSize.z, vSkinPart.y - 0.5 * vSkinSize.y)) - vec2(0.05, 0.036);
+      float hole = max(port.x, port.y);
+      if (N.z < -0.7) hole = length(vSkinPart.xy - 0.5 * vSkinSize.xy) - 0.042;
+      else if (W.x < 0.5 || N.z > 0.7) hole = 1.0;
+      col = mix(col, col * 1.5 + 0.02, 0.6 * thinSeen * (1.0 - smoothstep(0.004, 0.009 + px, abs(hole))));
+      col = mix(col, vec3(0.006), 1.0 - smoothstep(-0.004 - px, 0.002, hole));
+    }
+    if (${is(SKIN.breech)}) {
+      // 砲尾：後面是磨亮的砲閂與藥室口，上下兩道滑槽
+      vec2 c = vSkinPart.xy - 0.5 * vSkinSize.xy;
+      if (N.z > 0.7) {
+        float block = abs(c.x) - 0.06;
+        col = mix(col, vec3(0.2, 0.19, 0.17) * (1.0 + 0.3 * fine.w), 0.75 * thinSeen * (1.0 - smoothstep(-0.004, 0.0 + px, block)));
+        col *= 1.0 - 0.75 * thinSeen * (1.0 - smoothstep(0.002, 0.006 + px, min(abs(block), abs(length(c) - 0.05))));
+      } else {
+        col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.002, 0.007 + px, min(abs(vSkinPart.z - 0.42 * vSkinSize.z), abs(vSkinPart.z - 0.8 * vSkinSize.z))));
+      }
     }
     if (${is(SKIN.visor)} && N.z < -0.3) {
       vec2 slit = abs(vSkinPart.xy - 0.5 * vSkinSize.xy) - vec2(0.3 * vSkinSize.x, 0.012);
@@ -984,7 +1021,7 @@ reflectedLight.directDiffuse += directionalLights[0].color * BRDF_Lambert(materi
 #endif`
 
 /** 體積圖：已載入的每一支 GLB 一格。只在第一次編譯材質時算一次 */
-let volume: { texture: Data3DTexture; lumps: DataTexture; cells: Vector4[]; mud: Vector3[]; rim: Vector4[]; door: Vector4[]; pane: Vector4[]; star: Vector4[]; mark: Color[]; serial: Vector4[]; paint: Color[]; count: number } | null = null
+let volume: { texture: Data3DTexture; lumps: DataTexture; cells: Vector4[]; mud: Vector4[]; rim: Vector4[]; door: Vector4[]; pane: Vector4[]; star: Vector4[]; mark: Color[]; serial: Vector4[]; paint: Color[]; count: number } | null = null
 
 function skinUniforms(): NonNullable<typeof volume> {
   const models = groundSkinModels()
@@ -995,7 +1032,7 @@ function skinUniforms(): NonNullable<typeof volume> {
   const W = V.x * V.columns, H = V.y * V.rows
   const data = new Uint8Array(W * H * V.z * 4)
   const cells = Array.from({ length: SKIN_CELLS }, () => new Vector4(0, 0, 0, 1))
-  const mud = Array.from({ length: SKIN_CELLS }, () => new Vector3())
+  const mud = Array.from({ length: SKIN_CELLS }, () => new Vector4())
   const rim = Array.from({ length: SKIN_CELLS }, () => new Vector4())
   const paint = Array.from({ length: SKIN_CELLS }, () => new Color())
   const door = Array.from({ length: SKIN_CELLS }, () => new Vector4())
@@ -1016,7 +1053,7 @@ function skinUniforms(): NonNullable<typeof volume> {
       }
     }
     cells[layout.cell]!.set(...layout.origin, layout.step)
-    mud[layout.cell]!.set(layout.mud, layout.spec.used ?? 0, layout.spec.star?.ringed === true ? 1 : 0)
+    mud[layout.cell]!.set(layout.mud, layout.spec.used ?? 0, layout.spec.star?.ringed === true ? 1 : 0, layout.spec.grubby ?? 0)
     paint[layout.cell]!.set(layout.spec.paint)
     rim[layout.cell]!.set(layout.spec.rim ?? 0, layout.spec.door?.sill ?? 0, layout.spec.door?.rake ?? 0, layout.spec.rimPainted === true ? 1 : 0)
     const s = layout.spec.star, id = layout.spec.serial

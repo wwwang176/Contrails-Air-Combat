@@ -93,9 +93,9 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
   },
   {
     id: 'atGun', note: 'ZiS-3 76 mm 加農砲 — 德 M4 勒熱夫：蘇軍支援砲（第一段的目標）與德軍的反坦克砲共用',
-    // 寬是兩根架腳張開的跨距。盒子前緣 −0.41：防盾上角在 ±27° 射界內會伸到 −0.41
-    realLength: 5.56, realWidth: 3.36, realHeight: 1.37, vehicle: true,
-    hull: [groundBox([-1.68, 0.00, -0.41], [1.68, 1.37, 2.66])],
+    // 寬是兩根架腳張開的跨距。盒子前緣 −0.42 是輪子的前緣，後緣是駐鋤
+    realLength: 5.58, realWidth: 3.29, realHeight: 1.39, vehicle: true,
+    hull: [groundBox([-1.65, 0.00, -0.42], [1.65, 1.39, 3.03])],
   },
   {
     id: 'panzer4', note: '德軍 IV 號戰車 — 德 M4 勒熱夫',
