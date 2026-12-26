@@ -255,7 +255,8 @@ if (uSkinOn > 0.5) {
   // 窗框是一整件：接縫、一片片的深淺與別的鉚釘都停在窗緣那圈鉚釘外面，不穿過窗柱
   float glass = !plan && abs(vSkin.x) > uSkinHalf ? 1.0 : glassGap(vMapUv);
   float open = smoothstep(${n(GLASS_ROW.clear - 0.015)}, ${n(GLASS_ROW.clear)}, glass);
-  float drip = texture(uDetail, vec3(flow.x / 3.1, floor((flow.y - trail) * 4.0) * 0.137, ${G}), 1.0).b * 2.0 - 1.0;
+  // 加一點偏移：接縫的位置乘 4 剛好是整數時，捨入誤差會讓相鄰的像素各讀各的花紋，變成一片雜點
+  float drip = texture(uDetail, vec3(flow.x / 3.1, floor((flow.y - trail) * 4.0 + 0.02) * 0.137, ${G}), 1.0).b * 2.0 - 1.0;
   float stain = open * smoothstep(0.05, 0.6, drip) * exp(-trail / (0.1 + 0.45 * max(drip, 0.0))) * seen * (1.0 - 0.5 * smoothed);
   float tone = (fract(id * 3.17 + 0.5) - 0.5) * open;
   float sheen = (fract(id * 7.31 + 0.5) - 0.5) * open;

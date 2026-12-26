@@ -50,6 +50,23 @@ describe('法線平滑', () => {
     for (let i = 0; i < a.length; i++) expect(b[i]).toBeCloseTo(a[i]!, 5)
   })
 
+  it('有過渡帶時，稜的夾角在門檻上下飄一點，法線只跟著變一點', () => {
+    // 兩面相接，折 d 度；回傳平放那一面的角的法線歪了幾度
+    const tilt = (d: number, fade: number): number => {
+      const t = (d * Math.PI) / 180
+      const g0 = new BufferGeometry()
+      g0.setAttribute('position', new BufferAttribute(new Float32Array([
+        0, 0, 0, 1, 0, 0, 0, 0, -1, 1, 0, 0, 0, 0, 0, 0, -Math.sin(t), Math.cos(t),
+      ]), 3))
+      g0.computeVertexNormals()
+      return (normalAt(smoothNormals(g0, 50, fade), 0).angleTo(new Vector3(0, 1, 0)) * 180) / Math.PI
+    }
+    expect(tilt(49, 0) - tilt(51, 0)).toBeGreaterThan(20)
+    expect(Math.abs(tilt(49, 15) - tilt(51, 15))).toBeLessThan(3)
+    expect(tilt(20, 15)).toBeCloseTo(10, 3)
+    expect(tilt(80, 15)).toBeCloseTo(0, 3)
+  })
+
   it('依面積加權：大面旁邊的細長三角形不會把角拉歪', () => {
     // 兩個面在 (0,0,0)-(1,0,0) 這條邊相接，折 20°：大面 10 m 寬、細面 1 cm 寬
     const t = (20 * Math.PI) / 180

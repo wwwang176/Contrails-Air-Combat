@@ -79,6 +79,8 @@ export interface GlbAircraft {
    * 那幾塊（防眩、紅帶、標誌、辨識帶）照顏色判定維持霧面，見 `environment.ts` 的 `bareMetalMask`
    */
   bareMetal?: boolean
+  /** 法線平滑的門檻前後幾度之間逐漸變硬（`smoothNormals`）。機身有長稜的夾角剛好在門檻上下時給 */
+  creaseFade?: number
   /**
    * 光面漆。畫面效果開著時機身與窗框換成光面的粗糙度，漆面映出白亮的天空；見 `environment.ts`
    * 的 `GLOSS_FINISH`。與 `bareMetal` 不同時給
@@ -343,7 +345,7 @@ export async function parseGlbTemplate(
   // 畫面效果開著才關掉平面著色，見 `environment.ts`
   for (const m of hull.children as Mesh[]) {
     if (!m.isMesh || !SMOOTHED.has(m.material as Material)) continue
-    const smooth = smoothNormals(m.geometry, CREASE_DEG)
+    const smooth = smoothNormals(m.geometry, CREASE_DEG, def.creaseFade)
     m.geometry.dispose()
     owned.splice(owned.indexOf(m.geometry), 1, smooth)
     m.geometry = smooth

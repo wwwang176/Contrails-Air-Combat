@@ -15,14 +15,23 @@ const SAME_POINT = 1e-4
  * - **零面積的面**：沒有朝向。留檔案的法線，沒有就給朝上 —— 零向量在著色器裡正規化成
  *   NaN，經過光暈會把整個畫面抹黑
  *
+ * - **`fadeDeg`**：門檻前後這麼多度之間逐漸由平滑過渡到硬邊。一條長稜的夾角在門檻上下飄的話，
+ *   單一門檻會讓它一段平滑一段硬，交界的長三角形上拉出一片亮斑
+ *
  * 回傳新的幾何；輸入有索引的話回傳也有索引（屬性全同的頂點共用）。只在載入時跑
  */
-export function smoothNormals(g: BufferGeometry, creaseDeg: number): BufferGeometry {
+export function smoothNormals(g: BufferGeometry, creaseDeg: number, fadeDeg = 0): BufferGeometry {
   const flat = g.index !== null ? g.toNonIndexed() : g.clone()
   const pos = flat.getAttribute('position')
   const own = flat.getAttribute('normal') as BufferAttribute | undefined
   const faces = Math.floor(pos.count / 3)
-  const cos = Math.cos((creaseDeg * Math.PI) / 180)
+  const RAD = Math.PI / 180
+  /** 兩面夾角的餘弦 → 另一面計入多少 */
+  const share = (dot: number): number => {
+    if (fadeDeg <= 0) return dot < Math.cos(creaseDeg * RAD) ? 0 : 1
+    const t = Math.min(1, Math.max(0, (creaseDeg + fadeDeg - Math.acos(Math.min(1, Math.max(-1, dot))) / RAD) / (2 * fadeDeg)))
+    return t * t * (3 - 2 * t)
+  }
 
   // 每個面：面積加權的法線（長度是面積的兩倍）與單位法線
   const area = new Float64Array(faces * 3)
@@ -67,8 +76,9 @@ export function smoothNormals(g: BufferGeometry, creaseDeg: number): BufferGeome
       // 退化的細三角形可能有兩個角落在同一點：同一個面只算一次
       if (counted.has(h)) continue
       counted.add(h)
-      if (unit[f]! * unit[h]! + unit[f + 1]! * unit[h + 1]! + unit[f + 2]! * unit[h + 2]! < cos) continue
-      x += area[h]!; y += area[h + 1]!; z += area[h + 2]!
+      const w = share(unit[f]! * unit[h]! + unit[f + 1]! * unit[h + 1]! + unit[f + 2]! * unit[h + 2]!)
+      if (w === 0) continue
+      x += area[h]! * w; y += area[h + 1]! * w; z += area[h + 2]! * w
     }
     const l = Math.hypot(x, y, z)
     if (l > 1e-12) {
