@@ -19,21 +19,30 @@ YELLOW = (226, 168, 34)
 SPINNER = (112, 72, 46)
 
 SPINNER_END = -1.85
+# 上下分色在尾錐尖的位置（z, y）
+TAIL_TIP = (6.8, 0.045)
 
 
 def main(faces):
     L = Livery(faces)
     edges = L.wing_edges(['A6M5_Wing'], 0.7, 5.3)
     profile = L.fuselage_profile(['A6M5_Fuselage'])
-    L.countershade(GREEN, GRAY_GREEN, profile, 0.5)
-    L.panels(PLAN + SIDE, 0.5, 0.5, 3)
+    L.fill('top', GREEN)
+    L.fill('bottom', GRAY_GREEN)
+    # 分界在機身半高，過了機身後端直直接到尾錐尖
+    split = [(k / 10, sum(profile(k / 10)) / 2) for k in range(-30, 61)] + [TAIL_TIP]
+    for v in SIDE:
+        L.fill(v, GRAY_GREEN)
+        L.above_line(v, split, GREEN)
+    # 分片線與每一片的深淺由遊戲畫（a6m5.model.ts 的 skin.seams），不進貼圖
 
     L.edge_strip(PLAN, edges, 0.7, 2.5, 0.2, YELLOW)
     for v in PLAN:
         L.rect(v, -0.5, -3.0, 0.5, SPINNER_END, SPINNER)
     for v in SIDE:
         L.rect(v, -3.0, -0.5, SPINNER_END, 0.5, SPINNER)
-        L.hinomaru(v, 3.35, 0.2, 0.3, border=0.06)
+        # 圓心在機身半高：偏高的話上緣畫到機背的彎面上，從上面看會拉長
+        L.hinomaru(v, 3.35, 0.05, 0.3, border=0.06)
         L.text(v, 5.75, 0.95, '53-122', 0.26, WHITE)
     zc = sum(edges(3.8)) / 2
     for x in (-3.8, 3.8):

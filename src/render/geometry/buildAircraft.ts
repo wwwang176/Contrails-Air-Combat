@@ -17,6 +17,9 @@ import type { AircraftSpec } from '../../specs/types'
 
 export type { AircraftModel, HullMetrics } from './assembly'
 
+/** 低模的玻璃：接近正式模型隔著玻璃看到暗色座艙的樣子 */
+const LOD_GLASS = { color: 0x486061, opacity: 0.85 } as const
+
 /**
  * 機種 id → GLB 模型的 manifest。**每一個機種都要在這裡**，沒登記的 id 由
  * `buildAircraft` 直接拋錯。
@@ -40,6 +43,7 @@ export const GLB_MODELS: Record<string, GlbAircraft> = {
   b17g_lod2: {
     ...B17G_MODEL,
     url: '/models/b17g_lod2.glb',
+    glassTint: LOD_GLASS,
     /**
      * 【材質表要跟著縮】`parseGlbTemplate` 對表上的每一個材質都要求 GLB 裡
      * 真的有，找不到就丟「manifest 過期了」。低模沒有座艙、窗框與內裝，
@@ -53,18 +57,29 @@ export const GLB_MODELS: Record<string, GlbAircraft> = {
     },
   },
   /**
-   * He 111 的低模，與 `b17g_lod2` 同一種用法；12,658 → 1,438 個三角形。
+   * He 111 的低模，與 `b17g_lod2` 同一種用法；三角形約是正式模型的七分之一。
    *
-   * 【材質表要跟著縮】低模沒有座艙內裝、機首窗框與進氣口內壁 —— 那三種光是
-   * 三角形就佔 2,272 個，而它們由外面一個都看不到。
+   * 【材質表要跟著縮】低模只有這三種材質，沒有座艙內裝、窗框與進氣口內壁。
    */
   he111_lod2: {
     ...HE111_MODEL,
     url: '/models/he111_lod2.glb',
+    glassTint: LOD_GLASS,
     materials: {
       HE111_Body: 'body',
       HE111_Accent: 'accent',
       HE111_Glass: 'glass',
+    },
+  },
+  /** G4M 的低模，與 `he111_lod2` 同一種用法，材質表同樣縮成三種 */
+  g4m_lod2: {
+    ...G4M_MODEL,
+    url: '/models/g4m_lod2.glb',
+    glassTint: LOD_GLASS,
+    materials: {
+      G4M_Body: 'body',
+      G4M_Accent: 'accent',
+      G4M_Glass: 'glass',
     },
   },
   ki84: KI84_MODEL,
@@ -161,9 +176,10 @@ export function buildAircraft(spec: AircraftSpec, variant?: string): AircraftMod
  * 機種 id → 遠處用的低模 id。**沒列在這裡的機種就沒有 LOD**，`buildAircraftLod`
  * 回 `null`，呼叫端一路走正式模型。
  */
-const AIRCRAFT_LOD: Record<string, string> = {
+export const AIRCRAFT_LOD: Record<string, string> = {
   b17g: 'b17g_lod2',
   he111: 'he111_lod2',
+  g4m: 'g4m_lod2',
 }
 
 /**

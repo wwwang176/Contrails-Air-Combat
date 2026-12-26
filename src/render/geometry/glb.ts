@@ -11,6 +11,7 @@ import { assetUrl } from '../../core/asset'
 import { countBlades, createPropBlurMaterial } from '../propBlur'
 import { applyLiveryUv, liveryMoveFor, type LiveryLayout } from './livery'
 import { registerReflective } from '../environment'
+import { installCowlDirt, installFramePaint, installSkinDetail, type SkinDetail } from './skinDetail'
 import { smoothNormals } from './smoothNormals'
 
 /**
@@ -69,11 +70,22 @@ export interface GlbAircraft {
    * 任務卡用 `MissionBattle.liveries` 以機種 id 指名變體；沒指名的任務、遭遇戰與機庫用 `livery.url`。
    */
   liveryVariants?: Readonly<Record<string, string>>
+  /** 塗裝變體的窗框色：變體名 → 顏色。沒登記的用 `bodyColor` */
+  frameVariants?: Readonly<Record<string, number>>
+  /** 機身色的面畫蒙皮的接縫、鉚釘與深淺。要有 `livery`（用它的版面） */
+  skin?: SkinDetail
   /**
    * 金屬原色（沒上漆的鋁皮）。畫面效果開著時機身與窗框反射天空像金屬；塗裝裡漆上去的
    * 那幾塊（防眩、紅帶、標誌、辨識帶）照顏色判定維持霧面，見 `environment.ts` 的 `bareMetalMask`
    */
   bareMetal?: boolean
+  /** 法線平滑的門檻前後幾度之間逐漸變硬（`smoothNormals`）。機身有長稜的夾角剛好在門檻上下時給 */
+  creaseFade?: number
+  /**
+   * 玻璃的顏色與不透明度，不填就是共用的淺藍。給沒有座艙內裝的低模：玻璃後面直接是天空，
+   * 照共用的畫會比正式模型亮，切換時機首閃一下
+   */
+  glassTint?: { readonly color: number; readonly opacity: number }
   /**
    * 光面漆。畫面效果開著時機身與窗框換成光面的粗糙度，漆面映出白亮的天空；見 `environment.ts`
    * 的 `GLOSS_FINISH`。與 `bareMetal` 不同時給
@@ -149,11 +161,13 @@ async function fetchBuffer(url: string): Promise<ArrayBuffer> {
 export async function loadGlbTemplate(id: string, def: GlbAircraft, variant?: string): Promise<GlbTemplate> {
   const url = variant === undefined ? def.livery?.url : def.liveryVariants?.[variant]
   if (variant !== undefined && url === undefined) throw new Error(`機種 ${id} 沒有塗裝變體「${variant}」`)
-  const [buf, livery] = await Promise.all([
+  const [buf, livery, ao, glass] = await Promise.all([
     fetchBuffer(def.url),
     url === undefined ? null : loadLivery(url),
+    def.skin === undefined ? null : loadLivery(def.skin.ao, false),
+    def.skin === undefined ? null : loadLivery(def.skin.glass, false),
   ])
-  const t = await parseGlbTemplate(buf, def, livery)
+  const t = await parseGlbTemplate(buf, def, livery, ao, variant === undefined ? undefined : def.frameVariants?.[variant], glass)
   templates.set(templateKey(id, variant), t)
   return t
 }
@@ -174,12 +188,13 @@ export function registerGlbTemplate(id: string, t: GlbTemplate, variant?: string
  */
 const liveries = new Map<string, Promise<Texture>>()
 
-function loadLivery(url: string): Promise<Texture> {
+/** `color`：圖是顏色。接合處的暗部不是，照原值讀 */
+function loadLivery(url: string, color = true): Promise<Texture> {
   let t = liveries.get(url)
   if (t === undefined) {
     t = new TextureLoader().loadAsync(assetUrl(url)).then((tex) => {
       tex.flipY = false
-      tex.colorSpace = SRGBColorSpace
+      if (color) tex.colorSpace = SRGBColorSpace
       // 機翼常是斜著看的，沒有異向過濾的話標誌遠一點就糊成一團。three 會壓到顯卡的上限
       tex.anisotropy = 8
       return tex
@@ -196,10 +211,12 @@ export function liveryTexture(url: string): Promise<Texture> {
 
 /**
  * `livery` 是已經載好的塗裝貼圖。node 測試沒有圖可載，傳 null：UV 照留、
- * 材質維持單色。
+ * 材質維持單色。`ao` 是接合處的暗部（`def.skin`），`edges` 是
+ * 離窗緣多遠（`def.skin.glass`），都有才畫蒙皮的細節。
  */
 export async function parseGlbTemplate(
-  buf: ArrayBuffer, def: GlbAircraft, livery: Texture | null = null,
+  buf: ArrayBuffer, def: GlbAircraft, livery: Texture | null = null, ao: Texture | null = null,
+  frameColor: number = def.bodyColor, edges: Texture | null = null,
 ): Promise<GlbTemplate> {
   // 【`parse` 是非同步的】它的 onLoad 走 Promise，不是同步回呼。照
   // 「GLB 沒有外部資源就會同步完成」寫，拿到的是 null。
@@ -214,22 +231,26 @@ export async function parseGlbTemplate(
   const accent = new MeshStandardMaterial({
     color: def.accentColor, flatShading: true, roughness: 0.6,
   })
-  // 玻璃是所有機種共用的觀感
+  // 玻璃是所有機種共用的觀感；例外見 `glassTint`
   const glass = new MeshStandardMaterial({
-    color: 0x9fd4e8, flatShading: true, transparent: true, opacity: 0.45,
+    color: def.glassTint?.color ?? 0x9fd4e8, flatShading: true, transparent: true, opacity: def.glassTint?.opacity ?? 0.45,
     roughness: 0.2, depthWrite: false,
   })
   const cockpit = new MeshStandardMaterial({ color: 0x191d1a, roughness: 0.95 })
   // 見 GlbMaterialKind
   const frame = new MeshStandardMaterial({
-    color: def.bodyColor, flatShading: true, roughness: 0.75, side: DoubleSide,
+    color: frameColor, flatShading: true, roughness: 0.75, side: DoubleSide,
   })
   const inner = new MeshStandardMaterial({ color: 0x191d1a, roughness: 0.95, side: DoubleSide })
   // 外面看得到的漆面與玻璃反射天空；座艙內裝不反射
   const skin = def.bareMetal === true ? 'metal' : def.glossPaint === true ? 'gloss' : 'paint'
   registerReflective(body, skin)
+  if (def.skin !== undefined && livery !== null && ao !== null && edges !== null) installSkinDetail(body, def.skin, ao, edges, def.livery!.scale)
   registerReflective(accent, 'paint')
+  if (def.skin?.cowl !== undefined && ao !== null) installCowlDirt(accent, def.skin.cowl)
   registerReflective(frame, skin)
+  // 換了塗裝顏色的窗框（冬季白漆）磨掉露出原本的漆，其他的露出鋁色
+  if (def.skin !== undefined && ao !== null) installFramePaint(frame, frameColor === def.bodyColor ? 0x74767a : def.bodyColor)
   registerReflective(glass, 'glass')
   const mats = { body, accent, glass, cockpit, frame, inner }
   const owned: { dispose(): void }[] = [body, accent, glass, cockpit, frame, inner]
@@ -329,7 +350,7 @@ export async function parseGlbTemplate(
   // 畫面效果開著才關掉平面著色，見 `environment.ts`
   for (const m of hull.children as Mesh[]) {
     if (!m.isMesh || !SMOOTHED.has(m.material as Material)) continue
-    const smooth = smoothNormals(m.geometry, CREASE_DEG)
+    const smooth = smoothNormals(m.geometry, CREASE_DEG, def.creaseFade)
     m.geometry.dispose()
     owned.splice(owned.indexOf(m.geometry), 1, smooth)
     m.geometry = smooth

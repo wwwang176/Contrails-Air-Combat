@@ -26,7 +26,7 @@ function meshes(root: Object3D): Mesh[] {
 }
 
 const CASES = [
-  { spec: HE111, def: HE111_MODEL, wings: ['wing0', 'wing1', 'wing2'] },
+  { spec: HE111, def: HE111_MODEL, wings: ['wing0', 'wing2'] },
   { spec: B17G, def: B17G_MODEL, wings: ['wing0', 'wing1'] },
 ] as const
 

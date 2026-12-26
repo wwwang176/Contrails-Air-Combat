@@ -13,12 +13,12 @@ Ju 87 B-2：1940 年俯衝轟炸聯隊（StG 2）。
 
     尾翼**不畫**任何標記。
 
-    冬季版：在迷彩與蒙皮分片之後、標誌與代號之前，上面與側面（分界線以上）噴整片白漆，
+    冬季版：在迷彩之後、標誌與代號之前，上面與側面（分界線以上）噴整片白漆，
     漆薄的髒污處透出灰灰的底色，磨穿的小碎片（翼前緣最多）露出原本的迷彩；十字與代號畫在
     白漆上面，所以不被蓋掉。
 """
 import sys
-from paint import Livery, PLAN, SIDE, BLACK
+from paint import Livery, SIDE, BLACK
 
 RLM70 = (62, 72, 56)
 RLM71 = (86, 98, 72)
@@ -33,15 +33,21 @@ def main(faces, winter=False):
     L = Livery(faces, '_winter' if winter else '')
     edges = L.wing_edges(['JU87_Wing'], 1.0, 6.6)
     profile = L.fuselage_profile(['JU87_Fuselage'])
-    L.countershade(RLM70, RLM65, profile, 0.3)
-    L.splinter('top', (RLM70, RLM71), 12, seed=21)
-    L.splinter('left', (RLM70, RLM71), 8, seed=22, clip=L.side_above(profile, 0.3))
-    L.splinter('right', (RLM70, RLM71), 8, seed=23, clip=L.side_above(profile, 0.3))
-    L.panels(PLAN + SIDE, 0.8, 0.6, 2)
+    L.fill('bottom', RLM65)
+    L.splinter_around((RLM70, RLM71), 12, 21, ['JU87_Fuselage'], profile)
+    # 分片線與每一片的深淺由遊戲畫（ju87.model.ts 的 skin.seams），不進貼圖
     if winter:
-        L.whitewash(('top',), seed=61, dirt=0.35, flake=0.05, cell_m=1.2, edges=edges, edge_x=(1.0, 6.6))
-        L.whitewash(SIDE, seed=62, dirt=0.3, flake=0.06, cell_m=0.9, clip=L.side_above(profile, 0.3))
-        L.panels(('top',) + SIDE, 0.8, 0.6, 1, seed=71)
+        # 側面的雪漆從機背包下來，斑塊才會連過肩線。翼前緣的磨損只屬於機翼：
+        # 先畫一份沒有磨損的給側面用，再重畫上視
+        bare = L.im.copy()
+        wash = dict(seed=67, dirt=0.35, flake=0.05, cell_m=1.2)
+        L.whitewash(('top',), **wash)
+        L.wrap_sides(['JU87_Fuselage'], profile)
+        x0, y0, x1, y1 = (int(v) for v in L.view_box('top'))
+        L.im.paste(bare.crop((x0, y0, x1, y1)), (x0, y0))
+        L.whitewash(('top',), edges=edges, edge_x=(1.0, 6.6), **wash)
+    for v in SIDE:
+        L.below_line(v, L.height_line(profile, 0.3), RLM65)
 
     yb, yt = profile(CROSS_Z)
     yc = 0.5 * (yb + yt)

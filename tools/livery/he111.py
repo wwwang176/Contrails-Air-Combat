@@ -12,22 +12,27 @@ He 111 H：1940–42 年轟炸聯隊。
     尾翼**不畫**任何標記。
 """
 import sys
-from paint import Livery, PLAN, SIDE, BLACK
+from paint import Livery, SIDE, BLACK
 
 RLM70 = (62, 72, 56)
 RLM71 = (86, 98, 72)
 RLM65 = (150, 172, 186)
+
+# 上下分色（z, y）。前段兼管引擎艙：深色到排氣管的高度
+SPLIT = [(-3.3, 0.1), (-1.0, 0.1), (1.0, 0.16), (4.0, 0.1), (8.0, -0.02), (12.9, -0.12)]
+# 兩具引擎艙與機首：離中線多遠以內、z 從哪到哪
+NACELLES = (3.3, -3.3, -0.9)
 
 
 def main(faces):
     L = Livery(faces)
     edges = L.wing_edges(['Mesh_31'], 3.4, 11.0)
     profile = L.fuselage_profile(['Mesh_30'])
-    L.countershade(RLM70, RLM65, profile, 0.5)
-    L.splinter('top', (RLM70, RLM71), 12, seed=11)
-    L.splinter('left', (RLM70, RLM71), 8, seed=12, clip=L.side_above(profile, 0.5))
-    L.splinter('right', (RLM70, RLM71), 8, seed=13, clip=L.side_above(profile, 0.5))
-    L.panels(PLAN + SIDE, 1.0, 0.8, 2)
+    L.fill('bottom', RLM65)
+    L.splinter_around((RLM70, RLM71), 12, 16, ['Mesh_30'], profile, NACELLES)
+    for v in SIDE:
+        L.below_line(v, SPLIT, RLM65)
+    # 分片線與每一片的深淺由遊戲畫（he111.model.ts 的 skin.seams），不進貼圖
 
     for v in SIDE:
         L.balkenkreuz(v, 6.9, 0.3, 1.1)

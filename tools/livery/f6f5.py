@@ -13,7 +13,6 @@ import sys
 from paint import Livery, PLAN, SIDE, WHITE
 
 SEA_BLUE = (63, 82, 102)
-PANEL_LINE = (46, 60, 78)
 
 
 def main(faces):
@@ -21,16 +20,7 @@ def main(faces):
     edges = L.wing_edges(['F6F_Wing'], 0.9, 6.4)
     for v in PLAN + SIDE:
         L.fill(v, SEA_BLUE)
-    L.panels(PLAN, 0.6, 0.6, 3)
-    L.panels(SIDE, 0.6, 0.5, 3, seed=52)
-    for v in PLAN:
-        for side in (-1, 1):
-            for x in (1.9, 4.0):
-                le, te = edges(x)
-                L.line(v, side * x, le, side * x, te, PANEL_LINE)
-    for v in SIDE:
-        for z in (-0.8, 1.6, 3.0, 4.8):
-            L.line(v, z, -1.0, z, 1.4, PANEL_LINE)
+    # 分片線與每一片的深淺由遊戲畫（f6f5.model.ts 的 skin.seams），不進貼圖
 
     for v in SIDE:
         L.us_star(v, 3.95, 0.25, 0.32)

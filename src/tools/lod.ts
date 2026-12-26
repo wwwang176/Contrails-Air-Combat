@@ -77,6 +77,7 @@ interface Plane {
 const PLANES: readonly Plane[] = [
   { label: 'B-17G', id: 'b17g', lod: 'b17g_lod2', count: 24 },
   { label: 'He 111', id: 'he111', lod: 'he111_lod2', count: 8 },
+  { label: 'G4M', id: 'g4m', lod: 'g4m_lod2', count: 8 },
 ]
 
 const group = new Group()

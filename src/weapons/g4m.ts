@@ -110,17 +110,15 @@ export const G4M_BATTERY: Battery = {
  * （`turretPivot`），表裡的蒙皮點照「旋轉點該在哪」反推：蒙皮點 = 旋轉點 + 0.45 × axis。
  *
  * ```
- *   nose     `G4M_NoseGlass`  Y −0.65…0.50、Z −6.10…−5.35    旋轉點在玻璃鼻錐的中心
- *                              (0, −0.075, −5.72)
- *   dorsal   `G4M_Turret`     半橢球，底貼機背：Y 1.04…1.46、Z 2.35…3.35
- *                              旋轉點在球心 = 底面中心 (0, 1.04, 2.85)
- *   beamL/R  `G4M_BlisterL/R` 半橢球，底貼機身側面：X ±0.97…1.22、Y −0.43…0.13、
- *                              Z 4.55…5.95，旋轉點在球心 = 底面中心 (±0.97, −0.15, 5.25)
- *   tail     `G4M_TailGlass`  Y −0.70…0.50、Z 13.05…13.65   旋轉點在玻璃尾錐的中心
- *                              (0, −0.10, 13.35)
+ *   nose     `G4M_NoseGlass`  Y −0.87…0.40、Z −6.10…−5.40    旋轉點在玻璃鼻錐的中心
+ *                              (0, −0.23, −5.72)
+ *   dorsal   `G4M_Turret`     立在底環上的圓罩：Y 1.13…1.70、Z 2.07…3.13
+ *                              旋轉點在底環頂面的中心 (0, 1.20, 2.60)
+ *   beamL/R  `G4M_Waist`      機身側面的窗，左右錯開：左 Z 5.07…5.96、右 Z 6.02…6.91
+ *                              旋轉點在窗後 (−0.90, −0.08, 5.74)／(0.90, −0.08, 6.69)
+ *   tail     `G4M_TailGlass`  Y −0.33…0.69、Z 13.08…13.65   旋轉點在玻璃尾錐的中心
+ *                              (0, 0.22, 13.35)
  * ```
- *
- * 玻璃泡底面在機身上、往外凸一個半橢球，所以球心就是底面中心。
  *
  * 【半角與旋轉速率是設計值不是量測值】理由與 `weapons/he111.ts`、
  * `weapons/b17g.ts` 完全相同 —— 射界不規則而照片讀不出邊界，一個中心方向
@@ -133,7 +131,7 @@ export const G4M_TURRETS: readonly Turret[] = [
   {
     id: 'nose',
     weapon: TYPE92,
-    position: muzzleAt(new Vector3(0, -0.075, -6.17), new Vector3(0, 0, -1)),
+    position: muzzleAt(new Vector3(0, -0.23, -6.17), new Vector3(0, 0, -1)),
     axis: new Vector3(0, 0, -1),
     halfAngle: 45 * DEG, // 電動 360° 迴轉鼻錐，射界比 He 111 的球窩座好
     rotationRate: 90 * DEG,
@@ -142,7 +140,7 @@ export const G4M_TURRETS: readonly Turret[] = [
   {
     id: 'dorsal',
     weapon: TYPE99_1,
-    position: muzzleAt(new Vector3(0, 1.328, 3.196), new Vector3(0, 0.64, 0.77).normalize()),
+    position: muzzleAt(new Vector3(0, 1.49, 2.95), new Vector3(0, 0.64, 0.77).normalize()),
     axis: new Vector3(0, 0.64, 0.77).normalize(),
     halfAngle: 70 * DEG,
     rotationRate: 110 * DEG, // 唯一一座動力銃塔
@@ -151,7 +149,7 @@ export const G4M_TURRETS: readonly Turret[] = [
   {
     id: 'beamR',
     weapon: TYPE92,
-    position: muzzleAt(new Vector3(1.42, -0.15, 5.25), new Vector3(1, 0, 0)),
+    position: muzzleAt(new Vector3(1.35, -0.08, 6.69), new Vector3(1, 0, 0)),
     axis: new Vector3(1, 0, 0),
     halfAngle: 45 * DEG,
     rotationRate: 90 * DEG,
@@ -160,7 +158,7 @@ export const G4M_TURRETS: readonly Turret[] = [
   {
     id: 'beamL',
     weapon: TYPE92,
-    position: muzzleAt(new Vector3(-1.42, -0.15, 5.25), new Vector3(-1, 0, 0)),
+    position: muzzleAt(new Vector3(-1.35, -0.08, 5.74), new Vector3(-1, 0, 0)),
     axis: new Vector3(-1, 0, 0),
     halfAngle: 45 * DEG,
     rotationRate: 90 * DEG,
@@ -169,7 +167,7 @@ export const G4M_TURRETS: readonly Turret[] = [
   {
     id: 'tail',
     weapon: TYPE99_1,
-    position: muzzleAt(new Vector3(0, -0.10, 13.80), new Vector3(0, 0, 1)),
+    position: muzzleAt(new Vector3(0, 0.22, 13.80), new Vector3(0, 0, 1)),
     axis: new Vector3(0, 0, 1),
     halfAngle: 50 * DEG,
     rotationRate: 90 * DEG, // 滑軌座、手動

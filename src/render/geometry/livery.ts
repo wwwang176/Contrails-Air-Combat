@@ -40,6 +40,11 @@ export interface LiveryLayout {
    * 的塗裝跟著上另一邊。
    */
   moves?: readonly LiveryMove[]
+  /**
+   * 星形引擎罩的開口：軸心 x（左右對稱）與 y、半徑 `r` 以內而且比 `back` 前面的面（m）。朝著軸心的面是開口的內緣，
+   * 視圖與外面那一圈相反，照外面那一圈歸：不這樣，上緣的內側會讀到機腹的顏色
+   */
+  intake?: { readonly x: number; readonly y: number; readonly r: number; readonly back: number }
 }
 
 export interface LiveryMove {
@@ -143,10 +148,18 @@ export function applyLiveryUv(
     // 逆時針為正面，(b−a)×(c−a) 朝外
     const ux = bx - ax, uy = by - ay, uz = bz - az
     const vx = cx - ax, vy = cy - ay, vz = cz - az
-    const nx = uy * vz - uz * vy
-    const ny = uz * vx - ux * vz
-    const view = liveryView(nx, ny)
+    let nx = uy * vz - uz * vy
+    let ny = uz * vx - ux * vz
     const half = (ax + bx + cx) >= 0 ? 1 : -1
+    if (L.intake !== undefined && Math.max(az, bz, cz) < L.intake.back) {
+      const dx = (ax + bx + cx) / 3 - half * L.intake.x
+      const dy = (ay + by + cy) / 3 - L.intake.y
+      if (Math.hypot(dx, dy) < L.intake.r && dx * nx + dy * ny < 0) {
+        nx = -nx
+        ny = -ny
+      }
+    }
+    const view = liveryView(nx, ny)
     for (let k = 0; k < 3; k++) {
       const j = i + k
       liveryPixel(p, view, pos.getX(j), pos.getY(j), pos.getZ(j), L, move, half)

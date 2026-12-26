@@ -31,6 +31,7 @@ import type { HdrOptions } from './render/hdrFrame'
 import type { AutoExposureParams } from './render/autoExposure'
 import { hdrPeakStats } from './render/hdrProbe'
 import { GLOW_GAIN, syncGlowGains, type GlowKind } from './render/glowGain'
+import { SKIN_DETAIL } from './render/geometry/skinDetail'
 import {
   GLOSS_FINISH, METAL_FINISH, REFLECTION, enableReflection, reflectionState, refreshReflection,
 } from './render/environment'
@@ -2697,6 +2698,9 @@ if (initialRecoveryFailure !== null) {
   }
   return world.flares.count
 }
+
+/** 蒙皮的細節開關（**量測出口**）：同一個畫面拍前後對照 */
+;(window as unknown as Record<string, unknown>)['__skin'] = (on: boolean, soot = on) => { SKIN_DETAIL.on.value = on ? 1 : 0; SKIN_DETAIL.soot.value = soot ? 1 : 0 }
 
 /** 第一架活著的 `specId` 機種的位置（**量測出口**），沒有就回 null */
 ;(window as unknown as Record<string, unknown>)['__find'] = (specId: string) => {

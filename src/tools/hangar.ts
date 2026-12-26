@@ -5,19 +5,22 @@ import { selectShipArc, shipArcDescription, SHIP_ARC_LABELS } from './hangarShip
 import { SHIP_GUN_LAYOUTS } from '../specs/shipGunLayouts'
 import type { ShipClassId } from '../world/ships'
 import {
-  AmbientLight, AxesHelper, Box3, Color,
-  DirectionalLight, GridHelper, HemisphereLight,
+  AxesHelper, Box3, Color, DataTexture, GridHelper,
   Group, Mesh, MeshStandardMaterial,
   OrthographicCamera,
-  PerspectiveCamera,
-  PMREMGenerator, Scene, Vector3, WebGLRenderer,
+  PerspectiveCamera, SRGBColorSpace, Vector3, type Object3D, type Texture,
 } from 'three'
+import { createScene } from '../render/scene'
+import { enableReflection } from '../render/environment'
+import { SKIN_DETAIL } from '../render/geometry/skinDetail'
+import { applyLightPalette } from '../render/lighting'
+import { readQuality } from '../render/quality'
+import { DAY_PALETTES } from '../render/timeOfDay'
 import { createGltfLoader } from '../render/geometry/gltfLoader'
 import { dressShipModel } from '../render/shipAssets'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import {
-  buildAircraft, GLB_MODELS, preloadAircraftModels, preloadLiveryVariants, type AircraftModel,
+  AIRCRAFT_LOD, buildAircraft, buildAircraftLod, GLB_MODELS, preloadAircraftModels, preloadLiveryVariants, type AircraftModel,
 } from '../render/geometry/buildAircraft'
 import { SHIP_AA_ZONES } from '../world/shipAA'
 import { P51D } from '../specs/p51d'
@@ -45,25 +48,24 @@ import { assetUrl } from '../core/asset'
  * 【為什麼直接 import buildAircraft】這裡看到的必須是實際會飛的那架飛機。
  * 若另外複製一份，看到的就不是遊戲裡的東西，這個工具反而會製造錯誤的信心。
  *
- * 進入方式：`npm run dev` 之後開 /tools/hangar.html。加 `?livery=winter` 看任務卡的冬季塗裝。
+ * 進入方式：`npm run dev` 之後開 /tools/hangar.html。
  */
 
 const SPECS: AircraftSpec[] = [P51D, BF109K4, FW190, F6F5, F4F4, KI84, A6M5, HE111, JU87, B17G, G4M, YAK1B]
 
-/** 網址 `?livery=` 指定的塗裝變體；這個機種沒登記那個變體就是 `undefined`（預設塗裝） */
-function variantFor(spec: AircraftSpec): string | undefined {
-  const v = new URLSearchParams(location.search).get('livery')
-  return v !== null && GLB_MODELS[spec.id]?.liveryVariants?.[v] !== undefined ? v : undefined
-}
+/** 冬季開關。換到沒有冬季塗裝的機種時留著，換回來仍是冬季 */
+let winter = false
+const hasWinter = (spec: AircraftSpec): boolean => GLB_MODELS[spec.id]?.liveryVariants?.['winter'] !== undefined
+
+/** 低模開關：看遠處用的那一份。換到沒有低模的機種時留著。低模只有預設塗裝 */
+let low = false
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement
-// preserveDrawingBuffer：外部工具截圖時要讀得到畫面，
-// 否則讀到的是已經被清空的緩衝區。開發工具，效能無所謂。
-const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true })
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-
-const scene = new Scene()
-scene.background = new Color(0x0d1620)
+// 燈光、天空、環境反射、色調曲線都是遊戲那一套（正午），這裡看到的就是遊戲裡的樣子。
+// 畫面一律走 `ctx.draw`：直接呼叫 `renderer.render` 會跳過色調曲線，整張偏亮
+const ctx = createScene(canvas, 'noon', { effects: true })
+ctx.setQuality(readQuality())
+const { renderer, scene } = ctx
 
 const camera = new PerspectiveCamera(42, 1, 0.1, 500)
 camera.position.set(11, 5, 13)
@@ -79,54 +81,67 @@ const controls = new OrbitControls(camera, renderer.domElement)
 controls.enableDamping = true
 controls.dampingFactor = 0.08
 
-// 燈光刻意與遊戲場景（src/render/scene.ts）一致，這樣機庫看到的明暗
-// 就是遊戲裡的明暗，而不是一個打光更討喜的攝影棚。
-const sun = new DirectionalLight(0xfff2e0, 2.2)
-sun.position.set(14, 18, 10)
-scene.add(sun)
-const hemi = new HemisphereLight(0xbfd8ee, 0x2a3a48, 0.9)
-scene.add(hemi)
-const ambient = new AmbientLight(0xffffff, 0.15)
-scene.add(ambient)
-
-// 環境反射預設關閉：遊戲場景目前沒有它，開著會讓機庫比遊戲好看。
-// 按鈕可切換，用來評估「要不要把它加進遊戲」。
-const pmrem = new PMREMGenerator(renderer)
-const envTexture = pmrem.fromScene(new RoomEnvironment(), 0.05).texture
-
 const grid = new GridHelper(40, 40, 0x4f7ea8, 0x2b3f52)
 grid.position.y = -3
 grid.material.transparent = true
-grid.material.opacity = 0.35
+grid.material.opacity = 0.18
 scene.add(grid)
 
 /**
- * 亮／暗兩檔打光。**預設是暗的那一檔，而且那一檔才是「對」的。**
- *
- * 【為什麼不直接把機庫調亮】上面那行寫著「燈光刻意與遊戲場景一致，這樣機庫
- * 看到的明暗就是遊戲裡的明暗，而不是一個打光更討喜的攝影棚」。把預設調亮
- * 等於把那個約定作廢 —— 機庫從此會告訴你「這台飛機很好看」，而玩家在遊戲裡
- * 看到的是另一回事。
- *
- * 但**看細節**時暗的那一檔會擋路：場景只有 0.15 環境光加一盞半球光，而
- * 半球光的地面色是 0x2a3a48（暗藍灰）—— 機腹因此幾乎全黑，機腹吊艙的玻璃
- * 在畫面上看不出來。那不是模型的問題，是燈光的問題。
- *
- * 所以做成一個**明確要按的**開關：預設暗（＝遊戲的真相），要看細節時按亮。
- *
- * 【亮的那一檔動三個東西，都是為了照到機腹】
- *   背景        深藍 → 淺灰藍，剪影才分得出來
- *   半球光地面色 暗藍灰 → 淺灰，這一個才是真正照亮機腹的
- *   環境光      0.15 → 0.55，把最暗處拉離全黑
- * 太陽光不動 —— 它決定的是高光與陰影的方向，改了連形狀的讀法都會變。
+ * 補光：預設關（＝遊戲的明暗）。機腹在遊戲的光下偏暗，要看細節時打開 —— 半球光的
+ * 地面色與環境光調亮，太陽不動，高光與明暗的方向不變
  */
 let studio = false
 function syncLight(): void {
-  scene.background = new Color(studio ? 0x8ea6ba : 0x0d1620)
-  hemi.groundColor.set(studio ? 0xc4ced6 : 0x2a3a48)
-  hemi.intensity = studio ? 1.1 : 0.9
-  ambient.intensity = studio ? 0.55 : 0.15
-  grid.material.opacity = studio ? 0.18 : 0.35
+  applyLightPalette(ctx.lights, DAY_PALETTES.noon)
+  if (!studio) return
+  ctx.lights.hemi.groundColor.set(0xc4ced6)
+  ctx.lights.hemi.intensity = 1.1
+  ctx.lights.ambient.intensity = 0.55
+}
+
+/** 外觀的四個開關。全開就是遊戲裡的樣子 */
+const look = { smooth: true, reflect: true, livery: true, skin: true }
+
+/** 沒有塗裝時貼的圖。保留貼圖只換內容：蒙皮的著色器要讀貼圖座標，`map` 拿掉會編不過 */
+const BLANK = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+BLANK.colorSpace = SRGBColorSpace
+BLANK.needsUpdate = true
+
+/** 材質在遊戲裡的樣子，第一次見到時記下來，開關關掉再開時照它還原 */
+const originals = new WeakMap<MeshStandardMaterial, { flat: boolean; map: Texture | null; color: Color }>()
+
+/**
+ * 把四個開關套到畫面上的模型。機種的材質是共用的樣板，換機種、載完船之後都要再套一次
+ */
+function syncLook(): void {
+  SKIN_DETAIL.on.value = look.skin ? 1 : 0
+  SKIN_DETAIL.soot.value = look.skin ? 1 : 0
+  const materials = new Set<MeshStandardMaterial>()
+  const collect = (o: Object3D): void => {
+    const m = (o as Mesh).material
+    for (const one of Array.isArray(m) ? m : [m]) if (one instanceof MeshStandardMaterial) materials.add(one)
+  }
+  model?.group.traverse(collect)
+  shipGroup?.traverse(collect)
+  // 反射開著時的平面著色設定才是遊戲裡的，先開再記
+  enableReflection(true)
+  for (const m of materials) {
+    if (!originals.has(m)) originals.set(m, { flat: m.flatShading, map: m.map, color: m.color.clone() })
+  }
+  // 反射的開關會改寫平面著色，平滑要排在它後面
+  enableReflection(look.reflect)
+  const plain = model === null ? undefined : GLB_MODELS[SPECS[specIndex]!.id]?.bodyColor
+  for (const m of materials) {
+    const was = originals.get(m)!
+    m.flatShading = was.flat || !look.smooth
+    if (was.map !== null) {
+      m.map = look.livery ? was.map : BLANK
+      if (look.livery || plain === undefined) m.color.copy(was.color)
+      else m.color.setHex(plain)
+    }
+    m.needsUpdate = true
+  }
 }
 
 // 機體座標軸：X 紅（右翼）、Y 綠（座艙上方）、Z 藍（機尾，機首為 −Z）
@@ -142,6 +157,8 @@ let wireframe = false
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const stats = $<HTMLDivElement>('stats')
+const winterBtn = $<HTMLButtonElement>('winter')
+const lodBtn = $<HTMLButtonElement>('lod')
 
 function applyWireframe(m: AircraftModel, on: boolean): void {
   m.group.traverse((o) => {
@@ -190,7 +207,7 @@ shipMount.onchange = () => {
 mountFocus.onclick = () => {
   const mount = activeShipId ? SHIP_GUN_LAYOUTS[activeShipId]?.mounts[shipMount.value] : undefined
   if (!mount) return
-  orthoView = null; autoRotate = false
+  orthoView = null
   for (const id of ['vSide', 'vTop', 'vFront']) $(id).classList.remove('on')
   const radius = mount.tier === 'flak' ? 52 : mount.tier === 'autocannon' ? 38 : 28
   controls.target.copy(mount.pivot)
@@ -221,6 +238,10 @@ function clearShip(): void {
  */
 function rebuildShip(id: string): void {
   clearAircraft()
+  winterBtn.disabled = true
+  winterBtn.classList.remove('on')
+  lodBtn.disabled = true
+  lodBtn.classList.remove('on')
   clearShip()
   const cfg = SHIPS.find((sp) => sp.id === id)!
   camera.far = 4000; camera.near = 1; camera.updateProjectionMatrix()
@@ -261,6 +282,7 @@ function rebuildShip(id: string): void {
     }
     if (shipGroup !== g) { disposeHangarShip(gltf.scene); return }
     g.add(gltf.scene)
+    syncLook()
     const box = new Box3().setFromObject(gltf.scene)
     controls.target.copy(box.getCenter(new Vector3()))
     camera.position.copy(controls.target).add(new Vector3(cfg.loa * 0.55, cfg.loa * 0.35, cfg.loa * 0.7))
@@ -295,7 +317,13 @@ function rebuild(): void {
     barrels = null
   }
   const spec = SPECS[specIndex]!
-  model = buildAircraft(spec, variantFor(spec))
+  const far = low ? buildAircraftLod(spec.id) : null
+  const snowy = winter && hasWinter(spec) && far === null
+  model = far ?? buildAircraft(spec, snowy ? 'winter' : undefined)
+  winterBtn.disabled = !hasWinter(spec) || far !== null
+  winterBtn.classList.toggle('on', snowy)
+  lodBtn.disabled = AIRCRAFT_LOD[spec.id] === undefined
+  lodBtn.classList.toggle('on', far !== null)
   scene.add(model.group)
   barrels = buildBarrels(spec)
   scene.add(barrels)
@@ -303,6 +331,7 @@ function rebuild(): void {
   arcs.visible = arcsOn
   scene.add(arcs)
   applyWireframe(model, wireframe)
+  syncLook()
 
   const box = new Box3().setFromObject(model.group)
   const size = new Vector3()
@@ -315,7 +344,7 @@ function rebuild(): void {
   // 會立刻看得出來，不用等測試跑。
   const { tris, meshes } = countModelTriangles(model.group)
   stats.textContent =
-    `${spec.name}\n` +
+    `${spec.name}${far ? '（低模）' : ''}\n` +
     `三角形  ${tris}\n` +
     `mesh    ${meshes}\n` +
     `翼展    ${size.x.toFixed(2)} / 真機 ${spec.wing.span.toFixed(2)} m\n` +
@@ -414,7 +443,6 @@ function frameOrtho(): void {
 for (const [id, view] of [['vSide', 'side'], ['vTop', 'top'], ['vFront', 'front']] as const) {
   $<HTMLButtonElement>(id).onclick = () => {
     orthoView = orthoView === view ? null : view
-    autoRotate = false
     frameOrtho()
     for (const [bid, v] of [['vSide', 'side'], ['vTop', 'top'], ['vFront', 'front']] as const) {
       $<HTMLButtonElement>(bid).classList.toggle('on', orthoView === v)
@@ -427,10 +455,12 @@ $<HTMLButtonElement>('wire').onclick = (ev) => {
   if (model) applyWireframe(model, wireframe)
   ;(ev.currentTarget as HTMLElement).classList.toggle('on', wireframe)
 }
-$<HTMLButtonElement>('env').onclick = (ev) => {
-  const on = scene.environment === null
-  scene.environment = on ? envTexture : null
-  ;(ev.currentTarget as HTMLElement).classList.toggle('on', on)
+for (const key of ['smooth', 'reflect', 'livery', 'skin'] as const) {
+  $<HTMLButtonElement>(key).onclick = (ev) => {
+    look[key] = !look[key]
+    syncLook()
+    ;(ev.currentTarget as HTMLElement).classList.toggle('on', look[key])
+  }
 }
 const arcBtn = $<HTMLButtonElement>('arcs')
 arcBtn.onclick = () => {
@@ -451,9 +481,34 @@ litBtn.onclick = () => {
   syncLight()
   litBtn.classList.toggle('on', studio)
 }
+/** 重建會把飛機轉回正面；換塗裝與低模時留在原來的角度才好對照 */
+function rebuildInPlace(): void {
+  const turned = model?.group.rotation.y ?? 0
+  rebuild()
+  if (model && !orthoView) model.group.rotation.y = turned
+}
+winterBtn.onclick = () => {
+  winter = !winter
+  rebuildInPlace()
+}
+lodBtn.onclick = () => {
+  low = !low
+  rebuildInPlace()
+}
+const spinBtn = $<HTMLButtonElement>('spin')
+/** 自動旋轉。側／俯／前視時停在正面，回到透視視角照開關繼續轉 */
+function setSpin(on: boolean): void {
+  autoRotate = on
+  spinBtn.classList.toggle('on', on)
+}
+spinBtn.onclick = () => { setSpin(!autoRotate) }
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space') { autoRotate = !autoRotate; e.preventDefault() }
+  if (e.code !== 'Space') return
+  setSpin(!autoRotate)
+  // 焦點在按鈕上時空白鍵也會按下那顆按鈕
+  e.preventDefault()
 })
+window.addEventListener('keyup', (e) => { if (e.code === 'Space') e.preventDefault() })
 
 /**
  * 把掛在 scene 上的附件對齊機身的變換。
@@ -474,12 +529,8 @@ function syncToModel(g: Group | null): void {
 }
 
 function resize(): void {
-  const w = window.innerWidth
-  const h = window.innerHeight
-  // updateStyle 不能關——關掉之後 dpr>1 的螢幕上 canvas 會排版成視窗的
-  // dpr 倍大，只看得到左上角那一塊（見 render/scene.ts 的同一行）
-  renderer.setSize(w, h)
-  camera.aspect = w / h
+  // 畫布的尺寸由 `ctx` 自己跟著視窗換
+  camera.aspect = window.innerWidth / window.innerHeight
   camera.updateProjectionMatrix()
   frameOrtho()
 }
@@ -489,14 +540,8 @@ resize()
 // 【GLB 機種要先載完再 rebuild】`buildAircraft` 是同步的，遇到還沒載好的
 // 機種會直接拋。頂層 await 也順便擋住機種按鈕在載入完成前被按到。
 await preloadAircraftModels()
-// 【`?livery=winter` 看任務卡的塗裝變體】只給這個檢視台的網址參數；遊戲的機庫與遭遇戰沒有這個入口。
-// 沒登記那個變體的機種照舊用預設塗裝
-const liveryVariant = new URLSearchParams(location.search).get('livery') ?? undefined
-if (liveryVariant !== undefined) {
-  await preloadLiveryVariants(Object.fromEntries(
-    SPECS.filter((s) => variantFor(s) !== undefined).map((s) => [s.id, liveryVariant]),
-  ))
-}
+// 冬季塗裝先載好，開關才能同步切換
+await preloadLiveryVariants(Object.fromEntries(SPECS.filter(hasWinter).map((s) => [s.id, 'winter'])))
 rebuild()
 
 /**
@@ -511,7 +556,7 @@ rebuild()
  */
 ;(window as unknown as Record<string, unknown>)['__hangarCam'] =
     (x: number, y: number, z: number, tx = 0, ty = 0, tz = 0) => {
-      autoRotate = false
+      setSpin(false)
       orthoView = null
       if (model) model.group.rotation.y = 0
       camera.position.set(x, y, z)
@@ -590,7 +635,9 @@ function frame(now: number): void {
     syncToModel(arcs)
   }
   controls.update()
-  renderer.render(scene, orthoView ? orthoCam : camera)
+  // 這一頁不給動態模糊的來源；每幀清掉，設定頁開著動態模糊時轉視角才不會糊
+  ctx.hdr?.resetMotion()
+  ctx.draw(scene, orthoView ? orthoCam : camera)
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

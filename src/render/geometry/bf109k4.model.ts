@@ -1,13 +1,14 @@
 import { Vector3 } from 'three'
 import type { GlbAircraft } from './glb'
+import { FLUSH_RIVETS } from './skinDetail'
 
 /**
  * Bf 109（E-4 外型 + K-4 性能）的 GLB 外型。
  *
- * 網格：翼展 9.87、全機 1,123 個頂點、2,108 個三角形。翼根四分之一弦線在原點，
+ * 網格：翼展 9.87、全機 2,014 個頂點、3,644 個三角形。翼根四分之一弦線在原點，
  * 螺旋槳軸高 0.36。關鍵座標：
  *
- *   機身 z −2.17…5.80、方向舵尾端 6.32
+ *   機身 z −2.17…5.80、方向舵尾端 6.31
  *   整流罩尖端 z −2.578
  *   翼根前緣 −0.518、翼尖 x ±4.934
  *
@@ -15,7 +16,7 @@ import type { GlbAircraft } from './glb'
  * 2.05×（見 `specs/bf109k4.ts` 的 `hitBoxes`）。
  *
  * 材質約定（與 `bf109k4.glb` 的材質名一致，GLB 換了要跟著對）：`BF109_Body`、
- * `BF109_Accent`、`BF109_Glass`、`BF109_Cockpit`（玻璃與機身接觸面的黑色）。
+ * `BF109_Accent`、`BF109_Glass`、`BF109_Cockpit`（座艙內裝與進氣口的黑色）、`BF109_Frame`（窗框）。
  *
  * 節點約定：螺旋槳是 `BF109_Prop`。`BF109_Wing` 要帶 glTF extras
  * `part = 'wing0'` —— 少了它 `glb.ts` 標不出主翼，`geometry.test.ts` 的「四分之一
@@ -44,6 +45,37 @@ export const BF109K4_MODEL: GlbAircraft = {
   livery: { url: '/textures/bf109k4.png', scale: 100, planZ: 1.87, sideY: 0.70 },
   /** 冬季：白色水性漆蓋在原本的迷彩上（`tools/livery/bf109k4.py --winter`）；德 M4 的護航用 */
   liveryVariants: { winter: '/textures/bf109k4_winter.png' },
+  frameVariants: { winter: 0xd8dcda },
+
+  skin: {
+    ao: '/textures/bf109k4_ao.png', glass: '/textures/bf109k4_glass.png', bodyHalf: 0.46,
+    seams: {
+      rivets: FLUSH_RIVETS,
+      // 整流罩、防火牆、座艙後緣；後機身是一段段環形的蒙皮接起來的，側面沒有縱向的接縫
+      frames: [-1.45, -0.55, 1.6, 2.1, 2.6, 3.1, 3.6, 4.1, 4.6],
+      plan: {
+        panels: [
+          // 襟翼與副翼的鉸鏈線、前緣縫翼的後緣、翼尖
+          [0.46, 1.2, 2.7, 0.9], [2.7, 0.9, 4.72, 0.6], [0.46, -0.32, 4.72, -0.15],
+          [4.72, -0.4, 4.72, 0.9], [2.7, -0.5, 2.7, 1.3],
+          // 平尾：升降舵
+          [0.1, 5.6, 1.65, 5.6],
+        ],
+        // 翼肋
+        lines: [
+          [0.8, -0.31, 0.8, 1.15], [1.25, -0.29, 1.25, 1.09], [1.8, -0.27, 1.8, 1.02], [2.25, -0.25, 2.25, 0.96],
+          [3.1, -0.21, 3.1, 0.84], [3.5, -0.2, 3.5, 0.78], [3.9, -0.18, 3.9, 0.72], [4.3, -0.17, 4.3, 0.66],
+        ],
+      },
+      side: {
+        panels: [[5.78, 0.1, 5.78, 1.45]],
+        // 整流罩在排氣管上下各一條
+        lines: [[-2.09, 0.28, -0.55, 0.28], [-2.09, 0.03, -0.55, 0.03]],
+      },
+    },
+    exhaust: { front: -1.77, back: -0.65, y: 0.15, length: 1.8, drift: -0.05 },
+    walk: { inner: 0.4, outer: 0.92, front: 0.2, back: 1.75 },
+  },
 
   /** GLB 材質名 → 遊戲材質 */
   materials: {
@@ -51,6 +83,7 @@ export const BF109K4_MODEL: GlbAircraft = {
     BF109_Accent: 'accent',
     BF109_Glass: 'glass',
     BF109_Cockpit: 'cockpit',
+    BF109_Frame: 'frame',
   },
 
   /**

@@ -3,18 +3,18 @@ import type { GlbAircraft } from './glb'
 
 /**
  * Yak-1B（低模）。**只當德 M4 的蘇軍對手用**（關卡物件，玩家不能選），所以刻意做得比其他
- * 戰鬥機簡單、**尚未精細化**：約 1,700 個三角形（F6F-5 約 3,000），沒有起落架、天線、座艙內裝與
- * 舵面分縫；螺旋槳是三根薄長方體。
+ * 戰鬥機簡單、**尚未精細化**：約 2,300 個三角形（F6F-5 約 3,400），沒有起落架、天線與舵面分縫，
+ * 座艙是一個深色的空艙、沒有內裝；螺旋槳是三根薄長方體。
  *
- * `yak1b.glb` 的節點：`YAK_Fuselage`、`YAK_Spinner`、`YAK_Canopy`、
+ * `yak1b.glb` 的節點：`YAK_Fuselage`、`YAK_Spinner`、`YAK_Canopy`、`YAK_Frames`、
  * `YAK_WingR/L`、`YAK_TailR/L`、`YAK_Fin`、`YAK_Prop`。
  *
  * 【GLB 的座標系就是機體座標】X 對稱於 0（翼展 10.0 m）、Y 0 是推力線（槳轂中心）、
  * Z 的原點在**主翼翼根四分之一弦線**（距機鼻 2.618 m），機鼻朝 −Z：
  *
- *     X −5.000 … 5.000   Y −1.285 … 1.540   Z −2.618 … 5.862
+ *     X −5.000 … 5.000   Y −0.910 … 1.540   Z −2.618 … 5.842
  *
- * 全長 8.48 m（機鼻尖端到方向舵後緣）。
+ * 全長 8.46 m（機鼻尖端到方向舵後緣）。
  */
 export const YAK1B_MODEL: GlbAircraft = {
   url: '/models/yak1b.glb',
@@ -44,11 +44,41 @@ export const YAK1B_MODEL: GlbAircraft = {
   livery: { url: '/textures/yak1b.png', scale: 100, planZ: 1.86, sideY: 0.32 },
   /** 冬季：白色水洗漆蓋在原本的迷彩上（`tools/livery/yak1b.py --winter`） */
   liveryVariants: { winter: '/textures/yak1b_winter.png' },
+  frameVariants: { winter: 0xd8dcda },
+  /**
+   * 兩種塗裝共用。機翼與尾翼是膠合板、後機身蒙布，只有機鼻是鋁板：鉚釘只畫到防火牆，翼根也不畫露出鋁色的掉漆
+   */
+  skin: {
+    ao: '/textures/yak1b_ao.png', glass: '/textures/yak1b_glass.png', bodyHalf: 0.5,
+    seams: {
+      smoothWing: true, rivetsTo: 0.1,
+      // 引擎罩的兩圈、防火牆、背鰭起點
+      frames: [-1.75, -0.45, 0.1, 4.2],
+      plan: {
+        panels: [
+          // 襟翼與副翼的鉸鏈線、兩者之間、副翼外端
+          [0.5, 1.5, 2.6, 1.08], [2.6, 1.08, 4.65, 0.68], [2.6, 1.08, 2.6, 1.45], [4.65, 0.68, 4.65, 0.95],
+          // 平尾：升降舵
+          [0.1, 5.0, 1.72, 5.0],
+        ],
+        // 油箱蓋
+        lines: [[0.95, 0.15, 1.6, 0.15], [0.95, 0.8, 1.6, 0.8], [0.95, 0.15, 0.95, 0.8], [1.6, 0.15, 1.6, 0.8]],
+      },
+      side: {
+        // 方向舵
+        panels: [[5.24, -0.2, 5.24, 1.55]],
+        // 引擎罩上下蓋板、座艙後面的背脊
+        lines: [[-2.12, 0.18, 0.1, 0.22], [-2.12, -0.28, 0.1, -0.3], [2.1, 0.32, 4.2, 0.34]],
+      },
+    },
+    exhaust: { front: -1.6, back: -0.5, y: 0.08, length: 1.5, drift: -0.06 },
+  },
 
   materials: {
     YAK_Body: 'body',
     YAK_Accent: 'accent',
     YAK_Glass: 'glass',
+    YAK_Frame: 'frame',
   },
 
   /** 螺旋槳：三葉、直徑 2.57 m（半徑 1.285），槳盤距機鼻 0.485 → z −2.133 */
