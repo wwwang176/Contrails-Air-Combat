@@ -182,7 +182,7 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
     // 停放高度不含起落架，命中盒各邊對烘好的模型保留不到 5 cm。
     id: 'parkedB17', note: '停在停機坪上的轟炸機 — 德 M2',
     realLength: 22.44, realWidth: 31.62, realHeight: 5.41,
-    hull: [groundBox([-15.85, 0.00, -11.25], [15.85, 5.45, 11.25])],
+    hull: [groundBox([-15.85, 0.00, -11.20], [15.85, 5.50, 11.20])],
   },
   {
     // 四種擺法共用這一個盒子，量的是第 0 種；其餘三種貼著它的邊排（`ground-units.test.ts`）

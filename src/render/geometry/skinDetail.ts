@@ -327,6 +327,8 @@ if (uSkinOn > 0.5) {
   }
 
   skinAo = texture(uSkinAo, vMapUv).r;
+  // 引擎艙的側面與機身側面共用同一塊像素，那裡的暗部是機身翼根的
+  if (uPodSize.z > 0.0 && !plan && abs(vSkin.x) > uSkinHalf) skinAo = 1.0;
   diffuseColor.rgb = max(col, vec3(0.0)) * mix(0.25, 1.0, skinAo);
   // 光面漆的反光很集中，粗糙度差一點就碎成雲塊：越光滑起伏越小
   float matte = mix(smoothstep(0.2, 0.55, roughnessFactor), 1.0, metal);

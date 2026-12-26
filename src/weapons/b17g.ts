@@ -33,7 +33,7 @@ export const B17G_BATTERY: Battery = {
  *
  * ── `position` 是槍口，不是樞軸 ────────────────────────────
  *
- * 真機的槍管本來就伸出蒙皮之外，所以尾砲塔的槍口（z 16.4）落在 `tail`
+ * 真機的槍管本來就伸出蒙皮之外，所以尾砲塔的槍口（z 16.3）落在 `tail`
  * 命中盒（止於 15.30）**之外**，那是對的。護欄因此不是「槍口在盒內」，
  * 而是「沿 −axis 回走 `TURRET_MOUNT_REACH` 會碰到機體」，判準用
  * `!== NO_HIT`（`segmentBox` 起點在盒內時回傳 `0`）。
@@ -49,19 +49,15 @@ export const B17G_BATTERY: Battery = {
  *
  * ```
  *   chin／top／ball  動力砲塔：旋轉點在砲塔球的球心（`B17_ChinTurret`
- *                    (0, −0.55, −4.98)、`B17_TopTurret` (0, 1.95, −1.28)、
+ *                    (0, −0.55, −4.98)、`B17_TopTurret` (0, 1.925, −0.955)、
  *                    `B17_BallTurret` (0, −0.68, 5.12)），蒙皮點 = 球心 + 0.45 × axis
- *   cheek            手持槍：蒙皮點在頰槍窗的玻璃中心，左右錯開 ——
- *                    左 `B17_PaneNavFL` (−1.03, 0.56, −4.34)、右 `B17_PaneNavAR`
- *                    (0.85, 0.53, −5.18)；槍管從玻璃中間伸出去
+ *   cheek            手持槍：蒙皮點在機首兩側凸出的槍窗中心，左右錯開 ——
+ *                    左 (−0.87, 0.72, −5.39)、右 (1.07, 0.72, −4.71)；
+ *                    槍管從玻璃中間伸出去
  *   waist            手持槍：蒙皮點在腰窗的玻璃中心，左右錯開 ——
- *                    右 `B17_PaneWaistFR` (1.07, 0.98, 6.28)、左 `B17_PaneWaistAL`
- *                    (−0.96, 0.98, 7.84)
- *   tail             槍管機體 z 16.4…17.14、y ≈ 1.0、x ±0.14（backlog §2.15）
+ *                    右 (1.07, 0.98, 6.28)、左 (−0.96, 0.98, 7.84)
+ *   tail             槍管機體 z 16.3 起、y ≈ 0.98、x ±0.14（backlog §2.15）
  * ```
- *
- * 窗的位置量法：玻璃那一面的包圍盒中心（`B17_Pane*` 是有厚度的玻璃塊，朝外那面
- * 是玻璃）。
  *
  * ── 半角與旋轉速率都是設計值 ───────────────────────────────
  *
@@ -79,15 +75,15 @@ export const B17G_TURRETS: readonly Turret[] = [
       new Vector3(0, -0.34, -0.94).normalize()),
     axis: new Vector3(0, -0.34, -0.94).normalize(),
     halfAngle: 45 * DEG, rotationRate: 60 * DEG, guns: 2 },
-  { id: 'cheekL', weapon: M2_BROWNING, position: muzzleAt(new Vector3(-1.03, 0.56, -4.34),
+  { id: 'cheekL', weapon: M2_BROWNING, position: muzzleAt(new Vector3(-0.87, 0.72, -5.39),
       new Vector3(-0.57, 0, -0.82).normalize()),
     axis: new Vector3(-0.57, 0, -0.82).normalize(),
     halfAngle: 35 * DEG, rotationRate: 90 * DEG, guns: 1 },
-  { id: 'cheekR', weapon: M2_BROWNING, position: muzzleAt(new Vector3(0.85, 0.53, -5.18),
+  { id: 'cheekR', weapon: M2_BROWNING, position: muzzleAt(new Vector3(1.07, 0.72, -4.71),
       new Vector3(0.57, 0, -0.82).normalize()),
     axis: new Vector3(0.57, 0, -0.82).normalize(),
     halfAngle: 35 * DEG, rotationRate: 90 * DEG, guns: 1 },
-  { id: 'top', weapon: M2_BROWNING, position: muzzleAt(new Vector3(0, 2.40, -1.28),
+  { id: 'top', weapon: M2_BROWNING, position: muzzleAt(new Vector3(0, 2.375, -0.955),
       new Vector3(0, 1, 0)),
     axis: new Vector3(0, 1, 0), rest: new Vector3(0, 0.5, -Math.sqrt(3) / 2),
     halfAngle: 80 * DEG, rotationRate: 60 * DEG, guns: 2 },
@@ -103,7 +99,7 @@ export const B17G_TURRETS: readonly Turret[] = [
       new Vector3(-1, 0, 0)),
     axis: new Vector3(-1, 0, 0),
     halfAngle: 60 * DEG, rotationRate: 90 * DEG, guns: 1 },
-  { id: 'tail', weapon: M2_BROWNING, position: muzzleAt(new Vector3(0, 1.0, 16.4),
+  { id: 'tail', weapon: M2_BROWNING, position: muzzleAt(new Vector3(0, 0.98, 16.3),
       new Vector3(0, 0.09, 1).normalize()),
     axis: new Vector3(0, 0.09, 1).normalize(),
     halfAngle: 30 * DEG, rotationRate: 90 * DEG, guns: 2 },
