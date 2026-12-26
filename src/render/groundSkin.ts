@@ -1,5 +1,5 @@
 import {
-  Color, Data3DTexture, LinearFilter, RGBAFormat, UnsignedByteType, Vector2, Vector4, type MeshStandardMaterial,
+  Color, Data3DTexture, LinearFilter, RGBAFormat, UnsignedByteType, Vector3, Vector4, type MeshStandardMaterial,
 } from 'three'
 import { registerReflective } from './environment'
 import { groundSkinModels } from './geometry/ground/glb'
@@ -76,7 +76,7 @@ flat varying mat3 vSkinTurn;
 uniform highp sampler2DArray uDetail;
 uniform highp sampler3D uSkinVolume;
 uniform vec4 uSkinCell[${SKIN_CELLS}];
-uniform vec2 uSkinMud[${SKIN_CELLS}]; // 泥巴濺多高、整台用得多舊
+uniform vec3 uSkinMud[${SKIN_CELLS}]; // 泥巴濺多高、整台用得多舊、引擎蓋的星有沒有外圈
 uniform vec4 uSkinRim[${SKIN_CELLS}]; // 輪圈半徑、車門的窗戶下緣、窗戶以上前緣往後斜的比例、輪圈漆不漆車身色
 uniform vec4 uSkinPane[${SKIN_CELLS}]; // 車門玻璃前後緣的 z、上下緣的 y
 uniform vec4 uSkinDoor[${SKIN_CELLS}]; // 車門前後緣的 z、上下緣的 y
@@ -168,7 +168,8 @@ if (uGroundSkin > 0.5) {
   vec3 col = diffuseColor.rgb;
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   bool boarded = ${is(SKIN.boards)} || ${is(SKIN.planks)};
-  bool louver = ${is(SKIN.louver)};
+  bool ridge = ${is(SKIN.ridge)};
+  bool louver = ridge || ${is(SKIN.louver)};
   bool painted = ${is(SKIN.paint)} || boarded || louver || ${is(SKIN.cab)} || ${is(SKIN.roller)} || ${is(SKIN.sprocket)} || ${is(SKIN.scorched)}
     || ${is(SKIN.can)} || ${is(SKIN.ammo)} || ${is(SKIN.plate)} || ${is(SKIN.bonnet)};
   float timber = boarded ? 1.0 : 0.0;
@@ -203,8 +204,8 @@ if (uGroundSkin > 0.5) {
       float mark = 0.0;
       if (W.x > 0.5 && N.x * at.x > 0.0) {
         float w = px / star.z;
-        // 車斗裡面的零件也朝外，只漆在最外側的板子上
-        if (abs(at.x) > 0.85) mark = 1.0 - smoothstep(-w, w, skinStar((at.zy - star.yx) / star.z));
+        // 車斗裡面的零件也朝外，只漆在車身的板子上
+        if (${is(SKIN.plate)} || ${is(SKIN.cab)}) mark = 1.0 - smoothstep(-w, w, skinStar((at.zy - star.yx) / star.z));
         float unit = serial.z / 7.0;
         vec2 p = vec2(-sign(at.x) * (at.z - serial.y), at.y - serial.x) / max(unit, 1.0e-4);
         if (abs(p.x) < 21.0 && abs(p.y) < 8.0) {
@@ -228,7 +229,12 @@ if (uGroundSkin > 0.5) {
         }
       } else if (N.y > 0.7) {
         float r = star.z * 1.3;
-        mark = 1.0 - smoothstep(-px / r, px / r, skinStar(vec2(at.x, star.w - at.z) / r));
+        vec2 c = vec2(at.x, star.w - at.z) / r;
+        mark = 1.0 - smoothstep(-px / r, px / r, skinStar(c));
+        if (uSkinMud[int(vSkinKind.y + 0.5)].z > 0.5) mark = max(mark, 1.0 - smoothstep(-px / r, px / r, abs(length(c) - 1.2) - 0.09));
+      } else if (N.z < -0.7 && vSkinSize.x > 1.7 && vSkinSize.y < 0.4 && uSkinMud[int(vSkinKind.y + 0.5)].z > 0.5) {
+        // 保險桿中間一顆小的
+        mark = 1.0 - smoothstep(-px / 0.09, px / 0.09, skinStar((vSkinPart.xy - 0.5 * vSkinSize.xy) / 0.09));
       }
       col = mix(col, vec3(0.5, 0.49, 0.45), mark * (0.9 - 0.45 * smoothstep(0.1, 0.6, mid.w + 0.6 * fine.w)));
     }
@@ -247,10 +253,16 @@ if (uGroundSkin > 0.5) {
       // 引擎蓋兩側一排直的散熱縫
       float slotU = (fract(vSkinPart.z / 0.055) - 0.5) * 0.055;
       float high = vSkinPart.y / vSkinSize.y, along = vSkinPart.z / vSkinSize.z;
-      float row = side * step(0.5, W.x) * smoothstep(0.42, 0.44, high) * (1.0 - smoothstep(0.7, 0.72, high))
+      float low = ridge ? 0.12 : 0.42, tall = ridge ? 0.5 : 0.7;
+      float row = side * step(0.5, W.x) * smoothstep(low, low + 0.02, high) * (1.0 - smoothstep(tall, tall + 0.02, high))
         * smoothstep(0.16, 0.17, along) * (1.0 - smoothstep(0.83, 0.84, along)) * thinSeen;
       col *= 1.0 - 0.75 * row * (1.0 - smoothstep(0.006, 0.01 + px, abs(slotU + 0.008)));
       skinSlope.z += row * 0.45 * smoothstep(0.0, 0.02, slotU);
+      if (ridge) {
+        // 蓋子中間一道脊，兩側與側板交接的蓋縫
+        float seam = max(1.0 - smoothstep(0.003, 0.007 + px, abs(at.x)), W.x > 0.5 ? 1.0 - smoothstep(0.003, 0.007 + px, abs(at.y - 1.0 - 0.43 - 0.045 * along)) : 0.0);
+        col *= 1.0 - 0.55 * seam * thinSeen;
+      }
     }
     // 順著車身往下的水痕：同一個高度讀不同欄
     float across = W.x > W.z ? at.z : at.x;
@@ -507,7 +519,7 @@ if (uGroundSkin > 0.5) {
     grit = 1.0;
   } else if (${is(SKIN.winch)}) {
     // 絞盤：兩側的圓擋盤夾著一圈圈的鋼索，每一股斜著絞。低模連著平台，捲筒畫在平台的頂面
-    bool merged = vSkinSize.x > 0.7;
+    bool merged = vSkinSize.x > 0.7 && vSkinSize.z > 0.4;
     float off = merged ? at.x + 0.04 : vSkinPart.x - 0.5 * vSkinSize.x;
     float halfway = merged ? 0.25 : 0.5 * vSkinSize.x;
     float body = merged ? step(0.5, W.y) * step(abs(off), halfway) * step(abs(vSkinPart.z - 0.34), 0.15) : 1.0;
@@ -702,6 +714,16 @@ if (uGroundSkin > 0.5) {
     col = mix(col, vec3(0.1, 0.085, 0.06), wire * 0.6 * (1.0 - smoothstep(0.003, 0.009, px)) * (1.0 - max(rimmed, solid)));
     rough = 0.75;
     dust *= 0.6 * lit;
+  } else if (${is(SKIN.lamp)}) {
+    // 頭燈：直紋的玻璃後面是銀色的反光碗，中間一顆燈泡，外圍一圈暗邊
+    vec2 c = (vSkinPart.xy / vSkinSize.xy - 0.5) * 2.0;
+    float r = length(c);
+    col = mix(vec3(0.3, 0.3, 0.27), vec3(0.11, 0.115, 0.11), smoothstep(0.1, 0.75, r)) * (1.0 + 0.12 * sin(vSkinPart.x * 520.0) * thinSeen);
+    col = mix(col, vec3(0.42, 0.41, 0.36), 1.0 - smoothstep(0.1, 0.2, r));
+    col *= 1.0 - 0.7 * smoothstep(0.8, 0.95, r);
+    rough = 0.22;
+    dust *= 0.6;
+    mud *= 0.4;
   } else if (${is(SKIN.bars)}) {
     // 直條的水箱罩：深色的水箱前面一根根直條，中間一道橫的
     float slat = abs(fract(vSkinPart.x / 0.046) - 0.5) * 0.046;
@@ -755,7 +777,7 @@ reflectedLight.directDiffuse += directionalLights[0].color * BRDF_Lambert(materi
 #endif`
 
 /** 體積圖：已載入的每一支 GLB 一格。只在第一次編譯材質時算一次 */
-let volume: { texture: Data3DTexture; cells: Vector4[]; mud: Vector2[]; rim: Vector4[]; door: Vector4[]; pane: Vector4[]; star: Vector4[]; serial: Vector4[]; paint: Color[]; count: number } | null = null
+let volume: { texture: Data3DTexture; cells: Vector4[]; mud: Vector3[]; rim: Vector4[]; door: Vector4[]; pane: Vector4[]; star: Vector4[]; serial: Vector4[]; paint: Color[]; count: number } | null = null
 
 function skinUniforms(): NonNullable<typeof volume> {
   const models = groundSkinModels()
@@ -764,7 +786,7 @@ function skinUniforms(): NonNullable<typeof volume> {
   const W = V.x * V.columns, H = V.y * V.rows
   const data = new Uint8Array(W * H * V.z * 4)
   const cells = Array.from({ length: SKIN_CELLS }, () => new Vector4(0, 0, 0, 1))
-  const mud = Array.from({ length: SKIN_CELLS }, () => new Vector2())
+  const mud = Array.from({ length: SKIN_CELLS }, () => new Vector3())
   const rim = Array.from({ length: SKIN_CELLS }, () => new Vector4())
   const paint = Array.from({ length: SKIN_CELLS }, () => new Color())
   const door = Array.from({ length: SKIN_CELLS }, () => new Vector4())
@@ -781,7 +803,7 @@ function skinUniforms(): NonNullable<typeof volume> {
       }
     }
     cells[layout.cell]!.set(...layout.origin, layout.step)
-    mud[layout.cell]!.set(layout.mud, layout.spec.used ?? 0)
+    mud[layout.cell]!.set(layout.mud, layout.spec.used ?? 0, layout.spec.star?.ringed === true ? 1 : 0)
     paint[layout.cell]!.set(layout.spec.paint)
     rim[layout.cell]!.set(layout.spec.rim ?? 0, layout.spec.door?.sill ?? 0, layout.spec.door?.rake ?? 0, layout.spec.rimPainted === true ? 1 : 0)
     const s = layout.spec.star, id = layout.spec.serial

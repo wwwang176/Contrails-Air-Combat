@@ -133,6 +133,44 @@ export const BLITZ_SKIN: GroundSkinSpec = {
   ],
 }
 
+/** 兩噸半卡車 */
+export const CCKW_SKIN: GroundSkinSpec = {
+  paint: HUE.armyGreen,
+  used: 0.4,
+  rim: 0.23,
+  rimPainted: true,
+  star: { y: 0.98, z: -0.76, r: 0.17, hood: -1.95, ringed: true },
+  serial: { y: 1.52, z: -1.9, height: 0.068, number: 4149106 },
+  nodes: [
+    ['CK_BedSide', SKIN.boards], ['CK_BedHead', SKIN.boards], ['CK_BedTail', SKIN.boards], ['CK_BedFloor', SKIN.boards],
+    ['CK_CabSide', SKIN.cab], ['CK_Hood', SKIN.ridge], ['CK_Grille', SKIN.bars], ['CK_Hub', SKIN.hub],
+    ['CK_Crate', SKIN.wood], ['CK_Drum', SKIN.drum], ['CK_JerryCan', SKIN.can],
+    ['CK_WinchGear', SKIN.paint], ['CK_Winch', SKIN.winch], ['CK_LampBar', SKIN.paint], ['CK_LampGuard', SKIN.paint], ['CK_LampGlass', SKIN.lamp],
+  ],
+  stains: [
+    // 引擎室的油煙從散熱縫與底下冒出來
+    ...pair([0.55, 1.15, -2.4], [0.62, 1.15, -1.7], 0.26, { grime: 0.5 }),
+    ...pair([0.45, 0.8, -2.5], [0.5, 0.8, -1.6], 0.35, { grime: 0.7 }),
+    // 上下車踩的踏板、手扶的門框
+    ...pair([0.86, 0.67, -1.2], [0.86, 0.67, -0.6], 0.3, { wear: 1 }),
+    ...pair([0.74, 1.7, -1.2], [0.74, 1.4, -0.45], 0.2, { grime: 0.3, wear: 0.9 }),
+    // 擋泥板上緣與保險桿
+    ...pair([0.75, 1.18, -2.6], [0.8, 1.15, -2.0], 0.3, { wear: 0.8 }),
+    ...pair([0.6, 0.88, -3.48], [0.9, 0.88, -3.48], 0.2, { wear: 0.6 }),
+    // 絞盤與齒輪箱的油
+    stain([-0.3, 0.9, -3.16], [0.35, 0.9, -3.16], 0.2, { grime: 0.6 }),
+    // 裝卸貨磨到的尾板與側板上緣
+    stain([-1, 1.67, 3.35], [1, 1.67, 3.35], 0.22, { wear: 0.9 }),
+    stain([-1, 1.22, 3.38], [1, 1.22, 3.38], 0.2, { wear: 0.7 }),
+    // 油箱蓋、輪軸的黃油、差速器
+    stain([0.95, 1.16, 0.3], [1.0, 0.95, 0.3], 0.22, { grime: 0.8 }),
+    ...pair([0.93, 0.46, -2.34], [0.93, 0.46, -2.34], 0.22, { grime: 0.8 }),
+    ...pair([1.04, 0.46, 1.27], [1.04, 0.46, 1.27], 0.22, { grime: 0.8 }),
+    ...pair([1.04, 0.46, 2.4], [1.04, 0.46, 2.4], 0.22, { grime: 0.8 }),
+    stain([0, 0.46, 1.27], [0, 0.46, 2.4], 0.35, { grime: 0.9 }),
+  ],
+}
+
 /** 虎式戰車 */
 export const TIGER_SKIN: GroundSkinSpec = {
   paint: HUE.sandYellow,

@@ -17,9 +17,7 @@ import { createRoofGunParts, SHERMAN_ROOF_GUN } from './geometry/ground/roofGun'
 import { createContactShade, footprint, FOOTPRINT_STRIDE, type ContactShade } from './contactShade'
 import { installStructureDetail, markStructures } from './structureDetail'
 import { PLANT_BUILDERS } from './geometry/ground/plant'
-import { applyGroundDust, groundGrimeTexture } from './groundGrime'
-import { installGroundSkin } from './groundSkin'
-import { SKIN_LAYOUT_KEY } from './geometry/ground/skin'
+import { createGroundVehicleMaterials } from './groundVehicleMaterial'
 import {
   GUN_PITCH_MAX, GUN_PITCH_MIN, TANK_PITCH_MAX, TANK_PITCH_MIN, TANK_TRAVERSE_RATE, aimAngles, slewYaw,
 } from './gunAim'
@@ -122,17 +120,9 @@ export function createGroundModels(
   const wreck = new MeshStandardMaterial({
     color: 0x2a2421, flatShading: true, roughness: 1.0,
   })
-  // 【車輛與地面砲（GLB 那幾台）蓋髒污】白底圖集乘上頂點色，冬季塗裝照樣換（`groundGrime.ts`）；
-  // 登記了 `skin` 的那幾種改用 `groundSkin.ts` 的表面。
-  // 合批的只有它們，所以這一份只給合批用；程序化的步兵、火車、廠房、停放的飛機維持 `live`
-  const grime = groundGrimeTexture()
-  const grimed = grime === null ? live : live.clone()
-  if (grime !== null) {
-    grimed.map = grime
-    applyGroundDust(grimed)
-  }
-  const skinned = live.clone()
-  installGroundSkin(skinned)
+  // 【車輛與地面砲（GLB 那幾台）有自己的表面】合批的只有它們，所以這一份只給合批用；
+  // 程序化的步兵、火車、廠房、停放的飛機維持 `live`
+  const vehicleMaterials = createGroundVehicleMaterials(live)
   /** 廠房、儲槽、煙囪：與佈景的廠區同一種表面 */
   const structure = live.clone()
   installStructureDetail(structure, 'ground-target')
@@ -159,7 +149,7 @@ export function createGroundModels(
   const paintedMaterials = new Map<Texture, MeshStandardMaterial[]>()
 
   /**
-   * @param plain 沒有停放塗裝時存活的那一份。合批的（GLB）給 `grimed` 或 `skinned`：每一幀照存活換回它，
+   * @param plain 沒有停放塗裝時存活的那一份。合批的（GLB）給 `vehicleMaterials` 的：每一幀照存活換回它，
    *   換成別的那一池就對不上材質、整批藏起來
    */
   function prepareMaterial(geometry: BufferGeometry, plain: MeshStandardMaterial = live): void {
@@ -180,8 +170,7 @@ export function createGroundModels(
   }
   /** 這份幾何存活時的材質。程序化的（沒有合批）是 `live` */
   function vehicleMaterial(geometry: BufferGeometry, batch: object | null): MeshStandardMaterial {
-    if (batch === null) return live
-    return geometry.userData[SKIN_LAYOUT_KEY] === undefined ? grimed : skinned
+    return batch === null ? live : vehicleMaterials.of(geometry)
   }
   /** GLB 的幾何換成這一場的塗裝；預設配色回原物 */
   function paintedGeometry(base: BufferGeometry): BufferGeometry {
@@ -481,9 +470,7 @@ export function createGroundModels(
       // 貼圖由飛行模型快取持有；只釋放這裡建立的材質。
       for (const materials of paintedMaterials.values()) materials[1]!.dispose()
       live.dispose()
-      // 髒污圖集是共用的（`groundGrimeTexture`），只釋放材質
-      if (grimed !== live) grimed.dispose()
-      skinned.dispose()
+      vehicleMaterials.dispose()
       wreck.dispose()
     },
   }

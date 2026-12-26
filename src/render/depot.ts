@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, Color } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GROUND_UNITS } from '../specs/ground'
 import { groundGeometry } from './geometry/ground'
+import { PARKED_VEHICLES_KEY, type PlacedVehicle } from './parkedVehicles'
 import { footprint, FOOTPRINTS_KEY } from './contactShade'
 import { markStructures, STRUCTURE } from './structureDetail'
 import type { CrateField, ParkedVehicle } from '../world/depot'
@@ -9,7 +10,7 @@ import type { CrateField, ParkedVehicle } from '../world/depot'
 /**
  * # 補給場的佈景
  *
- * 木箱堆與停著不動的車，**合併成一顆網格、一個 draw call、沒有命中盒** ——
+ * 木箱堆與停著不動的車，**沒有命中盒**，木箱合併成一顆網格 ——
  * 與洛伊納廠區的佈景同一個性質：子彈與炸彈穿過去落到地面。雷伊泰的灘頭與
  * Y-29 的營區共用。
  *
@@ -18,8 +19,9 @@ import type { CrateField, ParkedVehicle } from '../world/depot'
  * 幾種木箱色裡挑、每一箱再深淺抖一點 —— 從空中看是一片斑駁的補給場，不是
  * 一塊色塊。
  *
- * 【車子用地面單位的幾何】`groundGeometry` 的樣板（開場已載），轉向、平移到
- * 位置上再併進來。**樣板要先載** —— 與地面目標同一個前提。
+ * 【車子不併進來】併成一顆就沒辦法各自照距離換高低模。這裡只把擺位記在 `userData`，
+ * 由 `createStaticScenery` 交給 `parkedVehicles.ts` 畫；腳下的暗影仍在這裡算，要讀車身的
+ * 大小。**樣板要先載** —— 與地面目標同一個前提。
  */
 
 /** 木箱的格距，m */
@@ -126,7 +128,7 @@ function crates(
 }
 
 /**
- * 木箱堆、停著的車，加上呼叫端自己的零件，併成一顆網格。**每次建一份新的** ——
+ * 木箱堆加上呼叫端自己的零件，併成一顆網格；停著的車只記擺位。**每次建一份新的** ——
  * 呼叫端 dispose 的是它自己的那份。
  *
  * @param heightAt 地面高度（畫出來的那一份，與撞地同一個高度場）
@@ -149,22 +151,17 @@ export function buildDepot(
   markStructures(boxes, STRUCTURE.crate)
 
   const parts: BufferGeometry[] = [boxes]
+  const placed: PlacedVehicle[] = []
   for (const v of vehicles) {
     const unit = GROUND_UNITS.find((u) => u.id === v.unit)!
-    const g = groundGeometry(unit).clone()
-    for (const name of Object.keys(g.attributes)) {
-      if (name !== 'position' && name !== 'color' && name !== 'normal') g.deleteAttribute(name)
-    }
-    g.computeBoundingBox()
+    const g = groundGeometry(unit)
+    if (g.boundingBox === null) g.computeBoundingBox()
     const b = g.boundingBox!
-    markStructures(g, STRUCTURE.plain)
-    g.rotateY(v.heading)
     const y = heightAt(v.x, v.z)
-    g.translate(v.x, y, v.z)
+    placed.push({ unit: v.unit, x: v.x, y, z: v.z, heading: v.heading })
     footprint(marks, {
       x: v.x, y, z: v.z, yaw: v.heading, halfX: (b.max.x - b.min.x) / 2, halfZ: (b.max.z - b.min.z) / 2, height: b.max.y,
     }, heightAt)
-    parts.push(g)
   }
   for (const g of extra) {
     // 每一件自己的最低點就是地面
@@ -175,6 +172,7 @@ export function buildDepot(
   if (merged === null) throw new Error('補給場佈景合併失敗 —— 屬性不一致')
   for (const p of parts) p.dispose()
   merged.userData[FOOTPRINTS_KEY] = marks
+  merged.userData[PARKED_VEHICLES_KEY] = placed
   merged.computeBoundingSphere()
   return merged
 }

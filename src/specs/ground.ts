@@ -145,7 +145,7 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
   {
     id: 'usTruck', note: '美軍兩噸半卡車 — 日 M2 雷伊泰車隊',
     realLength: 6.93, realWidth: 2.24, realHeight: 2.79, vehicle: true,
-    hull: [groundBox([-1.10, 0.00, -3.52], [1.10, 2.86, 3.29])],
+    hull: [groundBox([-1.10, 0.00, -3.52], [1.10, 2.80, 3.38])],
   },
   {
     id: 'usFlakTrack', note: '美軍四聯 .50 防空半履帶車 — 日 M2 雷伊泰車隊與灘頭',

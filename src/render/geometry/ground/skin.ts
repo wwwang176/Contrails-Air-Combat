@@ -17,13 +17,13 @@ import { BufferAttribute, type BufferGeometry, type Vector3 } from 'three'
  *
  * 後面幾種 GLB 的材質分不出來，照節點名指定（`GroundSkinSpec.nodes`）：`boards` 橫釘的木板、`planks` 直釘的木板、
  * `louver` 側面有散熱縫的引擎蓋、`cab` 鈑金駕駛室、`roller` 外圈包膠的負重輪、`sprocket` 全鋼的主動輪與惰輪
- * （輪軸都朝 x）、`scorched` 被排氣燒過的護罩、`can` 汽油桶、`ammo` 機槍的圓頂彈箱、`plate` 四邊一排螺栓的裝甲板、`bonnet` 前窄後寬的裝甲引擎蓋，這幾種上漆；`wood` 沒上漆的木箱、`rubberTrack` 半履帶車的橡膠履帶、`winch` 纏著鋼索的絞盤、`mesh` 散熱網、`bars` 直條的水箱罩、`grate` 平躺在引擎蓋板上的格柵、`drum` 油桶、
+ * （輪軸都朝 x）、`scorched` 被排氣燒過的護罩、`can` 汽油桶、`ammo` 機槍的圓頂彈箱、`plate` 四邊一排螺栓的裝甲板、`bonnet` 前窄後寬的裝甲引擎蓋、`ridge` 中間一道脊與兩側蓋縫、下半截開散熱縫的引擎蓋、`lamp` 頭燈的玻璃，這幾種上漆；`wood` 沒上漆的木箱、`rubberTrack` 半履帶車的橡膠履帶、`winch` 纏著鋼索的絞盤、`mesh` 散熱網、`bars` 直條的水箱罩、`grate` 平躺在引擎蓋板上的格柵、`drum` 油桶、
  * `hub` 輪圈（輪軸朝 x；不刷白，冬季也是黑的）
  */
 export const SKIN = {
   paint: 0, roller: 1, steel: 2, track: 3, tire: 4, canvas: 5, glass: 6,
   boards: 7, planks: 8, louver: 9, wood: 10, mesh: 11, drum: 12, hub: 13, cab: 14, bars: 15, sprocket: 16, scorched: 17, grate: 18,
-  rubberTrack: 19, can: 20, ammo: 21, plate: 22, winch: 23, bonnet: 24,
+  rubberTrack: 19, can: 20, ammo: 21, plate: 22, winch: 23, bonnet: 24, ridge: 25, lamp: 26,
 } as const
 
 /** GLB 材質名 → 表面種類。表裡沒有的當烤漆 */
@@ -70,8 +70,12 @@ export interface GroundSkinSpec {
   readonly nodes?: readonly (readonly [prefix: string, kind: number])[]
   /** 整台用得多舊，0…1：稜邊掉漆、刮痕、鏽水、泥巴都跟著變多。省略 = 0，只有 `stains` 那幾處有磨損 */
   readonly used?: number
-  /** 車身兩側的白星：中心的 y、z 與半徑；`hood` 是引擎蓋上那一顆的 z（大三成）。m */
-  readonly star?: { readonly y: number; readonly z: number; readonly r: number; readonly hood: number }
+  /** 車身兩側的白星（`plate`、`cab` 那幾個零件上）：中心的 y、z 與半徑；`hood` 是引擎蓋上那一顆的 z（大三成）。m */
+  readonly star?: {
+    readonly y: number; readonly z: number; readonly r: number; readonly hood: number
+    /** 引擎蓋那一顆外面加一圈，保險桿中間多一顆小的 */
+    readonly ringed?: boolean
+  }
   /** 引擎蓋兩側的車號：上面一行 USA、下面七位數。中心的 y、z 與字高，m */
   readonly serial?: { readonly y: number; readonly z: number; readonly height: number; readonly number: number }
   /** 輪圈的半徑，m：輪胎側面與 `hub` 零件在這以內畫成輪圈，以外是橡膠。省略 = 不畫 */

@@ -29,10 +29,13 @@ export function createGroundVehicleBatch(root: Group) {
     bindings: { part: GroundModelPart; id: number; pose: Pose; uploaded: Matrix4; drawn: BufferGeometry }[]
   }[] = []
   return {
-    /** @param low 遠處換上的低模，先收進池子裡；之後把 `part.geometry` 換成它就會畫它。頂點格式要相同 */
-    part(geometry: BufferGeometry, material: Material, wreck: Material, low: BufferGeometry | null = null): GroundModelPart {
+    /**
+     * @param wreck 被摧毀時換上的材質；不會被摧毀的（佈景）給 null
+     * @param low 遠處換上的低模，先收進池子裡；之後把 `part.geometry` 換成它就會畫它。頂點格式要相同
+     */
+    part(geometry: BufferGeometry, material: Material, wreck: Material | null, low: BufferGeometry | null = null): GroundModelPart {
       const part = Object.assign(new Group(), { geometry, material })
-      sources.push({ part, materials: [material, wreck], low })
+      sources.push({ part, materials: wreck === null ? [material] : [material, wreck], low })
       return part
     },
     /** 所有關節掛好後呼叫一次；同材質、同頂點格式共用一池，幾何依參照去重。 */
