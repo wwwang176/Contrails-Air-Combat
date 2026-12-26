@@ -168,3 +168,53 @@ export const TIGER_SKIN: GroundSkinSpec = {
     ...pair([1.68, 0.73, -2.66], [1.68, 0.73, -2.66], 0.25, { grime: 0.7 }),
   ],
 }
+
+/** M16 防空半履帶車 */
+export const M16_SKIN: GroundSkinSpec = {
+  paint: HUE.armyGreen,
+  used: 0.6,
+  rim: 0.23,
+  rimPainted: true,
+  door: { z: [-0.62, -0.05], y: [0.9, 1.7], sill: 1.54 },
+  star: { y: 1.26, z: 2.05, r: 0.2, hood: -1.45 },
+  serial: { y: 1.27, z: -1.7, height: 0.09, number: 4062718 },
+  nodes: [
+    ['M16_Track_', SKIN.rubberTrack], ['M16_WheelF', SKIN.tire], ['M16_Wheel_', SKIN.roller],
+    ['M16_Sprocket', SKIN.sprocket], ['M16_Idler_', SKIN.sprocket], ['M16_HubF', SKIN.hub],
+    ['M16_AmmoBox', SKIN.wood], ['M16_Seat', SKIN.canvas], ['M16_WinchArm', SKIN.paint], ['M16_WinchCross', SKIN.paint], ['M16_WinchFrame', SKIN.paint], ['M16_WinchGear', SKIN.paint], ['M16_Winch', SKIN.winch], ['M16_Frame', SKIN.paint], ['M16_M45Seat', SKIN.canvas], ['M16_JerryCan', SKIN.can], ['M16_M45Ammo', SKIN.ammo],
+    ['M16_Hood', SKIN.bonnet], ['M16_CabWallDoor', SKIN.cab], ['M16_CabWallLow', SKIN.plate], ['M16_BedWall', SKIN.plate], ['M16_BedTail', SKIN.plate],
+  ],
+  stains: [
+    // 四個槍口、機匣與拋殼口
+    ...pair([0.6, 1.96, 0.56], [0.6, 1.96, 0.8], 0.4, { grime: 1 }),
+    ...pair([0.47, 2.19, 0.56], [0.47, 2.19, 0.8], 0.4, { grime: 1 }),
+    ...pair([0.6, 1.96, 1.8], [0.6, 1.96, 2.5], 0.2, { grime: 0.8, wear: 0.8 }),
+    ...pair([0.47, 2.19, 1.6], [0.47, 2.19, 2.2], 0.2, { grime: 0.8, wear: 0.8 }),
+    // 彈箱一直換，上緣與外側磨亮
+    ...pair([0.67, 2.5, 1.64], [0.81, 2.27, 1.9], 0.22, { wear: 0.9 }),
+    // 槍座的轉盤與傳動
+    stain([0, 1.32, 1.5], [0, 1.32, 2.3], 0.5, { grime: 0.6, wear: 0.5 }),
+    // 裝填手站的車斗、掉滿彈殼的地板
+    stain([-0.7, 1.12, 0.9], [0.7, 1.12, 0.9], 0.5, { wear: 1 }),
+    ...pair([0.8, 1.12, 1.4], [0.8, 1.12, 2.7], 0.35, { wear: 1 }),
+    // 車斗上緣、車尾踏板與梯子
+    ...pair([1.0, 1.56, 0.3], [1.0, 1.56, 2.8], 0.16, { wear: 0.8 }),
+    stain([-0.9, 1.55, 2.9], [0.9, 1.55, 2.9], 0.2, { wear: 0.8 }),
+    stain([0, 0.66, 3], [0, 0.66, 3], 0.4, { wear: 1 }),
+    // 車門：把手與上緣
+    ...pair([0.96, 1.4, -0.15], [0.94, 1.54, -0.5], 0.24, { grime: 0.25, wear: 0.9 }),
+    // 引擎：水箱百葉、底下的油
+    stain([-0.4, 1.0, -2.45], [0.4, 1.0, -2.45], 0.35, { grime: 0.5 }),
+    stain([0, 0.6, -2.3], [0, 0.6, -1.0], 0.45, { grime: 0.8 }),
+    // 擋泥板踩踏、保險桿與絞盤
+    ...pair([0.8, 1.1, -2.2], [0.85, 0.95, -1.4], 0.32, { wear: 0.8 }),
+    stain([-0.9, 0.8, -3.38], [0.9, 0.8, -3.38], 0.24, { wear: 1 }),
+    // 絞盤的油滴在平台上
+    stain([-0.35, 0.8, -2.75], [0.3, 0.8, -2.75], 0.22, { grime: 0.7, wear: 0.5 }),
+    // 輪軸的黃油
+    ...pair([0.98, 0.47, -2.17], [0.98, 0.47, -2.17], 0.2, { grime: 0.7 }),
+    ...pair([0.95, 0.59, 0.26], [0.95, 0.59, 0.26], 0.2, { grime: 0.6 }),
+    ...pair([0.95, 0.57, 2.25], [0.95, 0.57, 2.25], 0.2, { grime: 0.6 }),
+    ...pair([0.95, 0.4, 1.28], [0.95, 0.4, 1.28], 0.3, { grime: 0.6 }),
+  ],
+}

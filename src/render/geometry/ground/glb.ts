@@ -75,8 +75,8 @@ export function bakeGroundScene(
     if (!mesh.isMesh) return
     const name = (mesh.material as Material).name
     const kind = nodes.find(([prefix]) => mesh.name.startsWith(prefix))?.[1] ?? SKIN_OF_MATERIAL[name] ?? SKIN.paint
-    // 格柵的材質是鋼，實際漆成車身的顏色
-    const bodied = SKIN_OF_MATERIAL[name] === SKIN.paint || kind === SKIN.grate
+    // 材質是鋼、實際漆成車身顏色的零件：格柵，與登記成烤漆的
+    const bodied = SKIN_OF_MATERIAL[name] === SKIN.paint || kind === SKIN.grate || kind === SKIN.paint
     const known = GLB_MATERIALS[name] ?? PLANT_MATERIALS[name]
     const hex = known !== undefined && spec !== undefined && bodied ? spec.paint : known
     if (hex === undefined) throw new Error(`GLB 材質 ${name} 沒有對應的遊戲顏色`)
@@ -92,7 +92,7 @@ export function bakeGroundScene(
     const n = g.getAttribute('position').count
     g.setAttribute('color', new BufferAttribute(solid(hex, n), 3))
     // 冬季那一份與預設同一個頂點順序，合併之後搬進 `userData`（`WINTER_COLOR_KEY`）
-    g.setAttribute(WINTER_ATTR, new BufferAttribute(solid(kind === SKIN.grate ? HUE.winterWhite : WINTER_PAINT[name] ?? hex, n), 3))
+    g.setAttribute(WINTER_ATTR, new BufferAttribute(solid(spec !== undefined && bodied ? HUE.winterWhite : WINTER_PAINT[name] ?? hex, n), 3))
     if (skin === undefined) {
       g.setAttribute('dustWeight', new BufferAttribute(new Float32Array(n).fill(GROUND_DUST_WEIGHT[name] ?? 1), 1))
     }

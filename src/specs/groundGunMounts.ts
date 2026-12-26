@@ -13,9 +13,9 @@ export const GROUND_GUN_MOUNTS: Readonly<Partial<Record<GroundUnitId, GunMount>>
       new Vector3(-0.38, 0.21, -1.67), new Vector3(0.38, 0.21, -1.67)],
   },
   usFlakTrack: {
-    tier: 'autocannon', pivot: new Vector3(0, 1.62, 1.88), elevationPivot: new Vector3(0, 0.46, 0),
-    muzzles: [new Vector3(-0.66, -0.06, -1.6), new Vector3(0.66, -0.06, -1.6),
-      new Vector3(-0.52, 0.18, -1.6), new Vector3(0.52, 0.18, -1.6)],
+    tier: 'autocannon', pivot: new Vector3(0, 1.3, 1.88), elevationPivot: new Vector3(0, 0.78, 0),
+    muzzles: [new Vector3(-0.6, -0.12, -1.32), new Vector3(0.6, -0.12, -1.32),
+      new Vector3(-0.47, 0.11, -1.32), new Vector3(0.47, 0.11, -1.32)],
   },
   usTank: {
     tier: 'mg', pivot: new Vector3(SHERMAN_ROOF_GUN.x, SHERMAN_ROOF_GUN.y, SHERMAN_ROOF_GUN.z),

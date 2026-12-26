@@ -9,7 +9,7 @@ import { buildBombDump, buildFuelDump, buildSearchlight, FUEL_DUMP_LAYOUTS } fro
 import { bakeParkedAircraft } from './parked'
 import { buildInfantrySquad } from './infantry'
 import type { GroundSkinSpec } from './skin'
-import { BLITZ_SKIN, F18_SKIN, TIGER_SKIN, F38_SKIN, ZIS5_SKIN } from './stains'
+import { BLITZ_SKIN, F18_SKIN, M16_SKIN, TIGER_SKIN, F38_SKIN, ZIS5_SKIN } from './stains'
 
 /**
  * 地面單位的幾何來源：GLB 的路徑，或程式化的建構函數。兩條路的產物相同（一顆
@@ -108,9 +108,11 @@ export const GROUND_MODELS: Readonly<Record<GroundUnitId, GroundModelSet>> = {
   usTruck: { model: { glb: '/models/cckw.glb', barrelNodes: [] } },
   usFlakTrack: {
     model: {
-      glb: '/models/m16.glb', barrelNodes: ['M16_Barrel_', 'M16_M45Shield_'],
+      glb: '/models/m16.glb', barrelNodes: ['M16_Barrel_'],
       turret: { traverse: 'M16_Traverse', elevate: 'M16_Elevate' },
     },
+    skin: M16_SKIN,
+    lodModel: { glb: '/models/m16_lod2.glb', barrelNodes: ['M16_Barrel_'], turret: { traverse: 'M16_Traverse', elevate: 'M16_Elevate' } },
   },
   usFlakHeavy: {
     model: { glb: '/models/m1_90mm.glb', barrelNodes: ['M1_Barrel_'], turret: { traverse: 'M1_Traverse', elevate: 'M1_Elevate' } },
