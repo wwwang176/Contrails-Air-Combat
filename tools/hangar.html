@@ -37,6 +37,7 @@
       }
       button:hover { background: #1e364c; }
       button.on { background: #2d5a86; border-color: #4f8ec0; }
+      button:disabled { opacity: .4; cursor: default; background: #16283a; }
       .row.chk { gap: 6px; }
       .row.chk label { flex: none; color: #cfe0ef; cursor: pointer; }
       .row.chk input { cursor: pointer; }
@@ -65,6 +66,7 @@
         <button id="reflect" class="on">反射</button>
         <button id="livery" class="on">塗裝</button>
         <button id="skin" class="on">蒙皮細節</button>
+        <button id="winter" disabled>冬季</button>
       </div>
       <div class="row">
         <button id="wire">線框</button>

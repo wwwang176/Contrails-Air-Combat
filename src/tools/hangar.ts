@@ -48,16 +48,14 @@ import { assetUrl } from '../core/asset'
  * 【為什麼直接 import buildAircraft】這裡看到的必須是實際會飛的那架飛機。
  * 若另外複製一份，看到的就不是遊戲裡的東西，這個工具反而會製造錯誤的信心。
  *
- * 進入方式：`npm run dev` 之後開 /tools/hangar.html。加 `?livery=winter` 看任務卡的冬季塗裝。
+ * 進入方式：`npm run dev` 之後開 /tools/hangar.html。
  */
 
 const SPECS: AircraftSpec[] = [P51D, BF109K4, FW190, F6F5, F4F4, KI84, A6M5, HE111, JU87, B17G, G4M, YAK1B]
 
-/** 網址 `?livery=` 指定的塗裝變體；這個機種沒登記那個變體就是 `undefined`（預設塗裝） */
-function variantFor(spec: AircraftSpec): string | undefined {
-  const v = new URLSearchParams(location.search).get('livery')
-  return v !== null && GLB_MODELS[spec.id]?.liveryVariants?.[v] !== undefined ? v : undefined
-}
+/** 冬季開關。換到沒有冬季塗裝的機種時留著，換回來仍是冬季 */
+let winter = false
+const hasWinter = (spec: AircraftSpec): boolean => GLB_MODELS[spec.id]?.liveryVariants?.['winter'] !== undefined
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement
 // 燈光、天空、環境反射、色調曲線都是遊戲那一套（正午），這裡看到的就是遊戲裡的樣子。
@@ -156,6 +154,7 @@ let wireframe = false
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const stats = $<HTMLDivElement>('stats')
+const winterBtn = $<HTMLButtonElement>('winter')
 
 function applyWireframe(m: AircraftModel, on: boolean): void {
   m.group.traverse((o) => {
@@ -235,6 +234,8 @@ function clearShip(): void {
  */
 function rebuildShip(id: string): void {
   clearAircraft()
+  winterBtn.disabled = true
+  winterBtn.classList.remove('on')
   clearShip()
   const cfg = SHIPS.find((sp) => sp.id === id)!
   camera.far = 4000; camera.near = 1; camera.updateProjectionMatrix()
@@ -310,7 +311,9 @@ function rebuild(): void {
     barrels = null
   }
   const spec = SPECS[specIndex]!
-  model = buildAircraft(spec, variantFor(spec))
+  model = buildAircraft(spec, winter && hasWinter(spec) ? 'winter' : undefined)
+  winterBtn.disabled = !hasWinter(spec)
+  winterBtn.classList.toggle('on', winter && hasWinter(spec))
   scene.add(model.group)
   barrels = buildBarrels(spec)
   scene.add(barrels)
@@ -468,6 +471,13 @@ litBtn.onclick = () => {
   syncLight()
   litBtn.classList.toggle('on', studio)
 }
+winterBtn.onclick = () => {
+  winter = !winter
+  // 重建會把飛機轉回正面；換塗裝時留在原來的角度才好對照
+  const turned = model?.group.rotation.y ?? 0
+  rebuild()
+  if (model && !orthoView) model.group.rotation.y = turned
+}
 const spinBtn = $<HTMLButtonElement>('spin')
 /** 自動旋轉。側／俯／前視時停在正面，回到透視視角照開關繼續轉 */
 function setSpin(on: boolean): void {
@@ -513,14 +523,8 @@ resize()
 // 【GLB 機種要先載完再 rebuild】`buildAircraft` 是同步的，遇到還沒載好的
 // 機種會直接拋。頂層 await 也順便擋住機種按鈕在載入完成前被按到。
 await preloadAircraftModels()
-// 【`?livery=winter` 看任務卡的塗裝變體】只給這個檢視台的網址參數；遊戲的機庫與遭遇戰沒有這個入口。
-// 沒登記那個變體的機種照舊用預設塗裝
-const liveryVariant = new URLSearchParams(location.search).get('livery') ?? undefined
-if (liveryVariant !== undefined) {
-  await preloadLiveryVariants(Object.fromEntries(
-    SPECS.filter((s) => variantFor(s) !== undefined).map((s) => [s.id, liveryVariant]),
-  ))
-}
+// 冬季塗裝先載好，開關才能同步切換
+await preloadLiveryVariants(Object.fromEntries(SPECS.filter(hasWinter).map((s) => [s.id, 'winter'])))
 rebuild()
 
 /**
