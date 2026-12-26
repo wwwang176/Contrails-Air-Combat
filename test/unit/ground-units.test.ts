@@ -239,7 +239,7 @@ describe('地面單位', () => {
   for (const u of GROUND_UNITS) {
     describe(u.id, () => {
       const { model } = GROUND_MODELS[u.id]
-      if (['infantry', 'mortar', 'locomotive', 'tender', 'boxcar', 'flatcar', 'fuelDump', 'bombDump', 'searchlight'].includes(u.id)) {
+      if (['infantry', 'mortar', 'locomotive', 'tender', 'boxcar', 'flatcar', 'fuelDump', 'bombDump'].includes(u.id)) {
         it('實測命中盒與程序化模型的精確邊界一致', () => {
           const bounds = boundsOf(u)
           expect(u.hull).toHaveLength(1)

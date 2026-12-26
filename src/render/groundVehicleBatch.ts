@@ -31,11 +31,12 @@ export function createGroundVehicleBatch(root: Group) {
   return {
     /**
      * @param wreck 被摧毀時換上的材質；不會被摧毀的（佈景）給 null
+     * @param lit 開著燈時換上的材質（探照燈的燈筒）；沒有的省略
      * @param low 遠處換上的低模，先收進池子裡；之後把 `part.geometry` 換成它就會畫它。頂點格式要相同
      */
-    part(geometry: BufferGeometry, material: Material, wreck: Material | null, low: BufferGeometry | null = null): GroundModelPart {
+    part(geometry: BufferGeometry, material: Material, wreck: Material | null, low: BufferGeometry | null = null, lit: Material | null = null): GroundModelPart {
       const part = Object.assign(new Group(), { geometry, material })
-      sources.push({ part, materials: wreck === null ? [material] : [material, wreck], low })
+      sources.push({ part, materials: [material, wreck, lit].filter((m) => m !== null), low })
       return part
     },
     /** 所有關節掛好後呼叫一次；同材質、同頂點格式共用一池，幾何依參照去重。 */

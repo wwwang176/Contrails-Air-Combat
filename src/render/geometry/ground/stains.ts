@@ -445,3 +445,29 @@ export const M16_SKIN: GroundSkinSpec = {
     ...pair([0.95, 0.4, 1.28], [0.95, 0.4, 1.28], 0.3, { grime: 0.6 }),
   ],
 }
+
+/** Z-15-4 探照燈 */
+export const Z15_SKIN: GroundSkinSpec = {
+  paint: HUE.armyGreen,
+  used: 0.6, grubby: 0.4,
+  nodes: [
+    ['Z15_DrumShell', SKIN.drumShell], ['Z15_DrumLens', SKIN.searchGlass], ['Z15_DrumVent', SKIN.ventHood], ['Z15_Wheel_', SKIN.diskWheel],
+    ['Z15_JunctionBox', SKIN.socketBox], ['Z15_YokeGear', SKIN.cast], ['Z15_YokeMotor', SKIN.cast], ['Z15_YokeBox', SKIN.paint],
+    ['Z15_Yoke', SKIN.yoke], ['Z15_Turntable', SKIN.swivel],
+  ],
+  stains: [
+    // 通風罩排出來的熱煙
+    stain([0, 2.6, 0.0], [0, 2.5, 0.35], 0.32, { grime: 0.8 }),
+    // 兩側的耳軸與傳動
+    ...pair([1.0, 1.6, 0], [1.0, 1.6, 0.15], 0.26, { grime: 0.7, wear: 0.4 }),
+    // 轉座滲出來的油
+    ...pair([0.42, 0.5, -0.3], [0.42, 0.5, 0.3], 0.26, { grime: 0.7 }),
+    // 接線箱常開
+    stain([-0.31, 0.64, -0.7], [0.31, 0.64, -0.7], 0.2, { wear: 0.8 }),
+    // 車架踩踏的地方
+    ...pair([0.48, 0.36, -0.5], [0.48, 0.36, 0.7], 0.2, { wear: 0.8 }),
+    // 輪軸的黃油
+    ...pair([0.74, 0.28, -0.87], [0.74, 0.28, -0.87], 0.14, { grime: 0.8 }),
+    ...pair([0.74, 0.28, 0.87], [0.74, 0.28, 0.87], 0.14, { grime: 0.8 }),
+  ],
+}

@@ -204,8 +204,9 @@ function place(unit: GroundUnit, x: number, z: number, ry: number): Entry {
     turret = {
       trav, elev,
       yawLimit: (() => { const m = GROUND_MODELS[unit.id].model; return 'glb' in m ? m.turret?.yawLimit ?? Infinity : Infinity })(),
-      pitchMin: aa ? GUN_PITCH_MIN : TANK_PITCH_MIN,
-      pitchMax: aa ? GUN_PITCH_MAX : TANK_PITCH_MAX,
+      // 探照燈從水平照到正上方
+      pitchMin: unit.id === 'searchlight' ? 0 : aa ? GUN_PITCH_MIN : TANK_PITCH_MIN,
+      pitchMax: unit.id === 'searchlight' ? Math.PI / 2 : aa ? GUN_PITCH_MAX : TANK_PITCH_MAX,
     }
     tri += (gt.traverse.getAttribute('position').count + gt.elevate.getAttribute('position').count) / 3
   }
@@ -238,7 +239,7 @@ function place(unit: GroundUnit, x: number, z: number, ry: number): Entry {
  * 擺一輩子都看不出錯。接起來之後，任何一節對不上都是肉眼可見的錯位。
  */
 const VEHICLE_ROW: GroundUnitId[] = [
-  'tank', 'panzer4', 'tiger', 'atGun', 'truck', 'deTruck', 'flakHeavy', 'flakLight', 'usTank', 'usTruck', 'usFlakTrack', 'usFlakHeavy',
+  'tank', 'panzer4', 'tiger', 'atGun', 'truck', 'deTruck', 'flakHeavy', 'flakLight', 'usTank', 'usTruck', 'usFlakTrack', 'usFlakHeavy', 'searchlight',
 ]
 const ROW_GAP = 4.0
 /**

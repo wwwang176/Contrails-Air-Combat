@@ -34,7 +34,7 @@ function fixture() {
     createShipWakes: vi.fn(() => ({ ...model('wakes'), bindOcean: vi.fn(), step: vi.fn() })),
     shipFoamTexture: vi.fn(() => foam),
     createGroundModels: vi.fn(() => ({ ...model('ground'), muzzle: vi.fn(() => true), lodState: () => ({ withLod: 0, far: 0 }), resetTurrets: vi.fn() })),
-    createSearchlights: vi.fn(() => model('searchlights')),
+    createSearchlights: vi.fn(() => ({ ...model('searchlights'), beamDir: () => null, beamOn: () => false })),
     createGroundBattle: vi.fn<BattleSceneryBuilders['createGroundBattle']>(() => {
       const m = model('theater')
       return {

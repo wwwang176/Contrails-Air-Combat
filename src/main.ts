@@ -2560,8 +2560,9 @@ if (initialRecoveryFailure !== null) {
   // 【一定要排乾】少了它，定格拍到的是還在補格的植被 —— 而且每次拍到的
   // 進度都不一樣，`pixel-identical` 會變成隨機紅
   terrain.settle?.()
-  // 暫停時地面單位不更新，近處會停在低模
-  battleScenery.groundModels?.update(world.groundTargets, ctx.camera.position)
+  // 暫停時地面單位與探照燈不更新：近處會停在低模，眩光與白紗會照著定格之前的鏡頭位置
+  battleScenery.searchlights?.update(elapsed, world.combatants, ctx.camera.position)
+  battleScenery.groundModels?.update(world.groundTargets, ctx.camera.position, 0, null, battleScenery.searchlights)
   // 自動曝光從這一個畫面重來、停住：倍率剛好是 1，跟前面拍過哪些姿勢、等了多久無關
   ctx.hdr?.exposure.snap()
   ctx.hdr?.exposure.hold(true)

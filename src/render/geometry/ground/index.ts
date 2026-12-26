@@ -5,11 +5,11 @@ import type { GroundTurretNodes } from './turret'
 import { DEG } from '../../../core/math'
 import { buildBoxcar, buildFlatcar, buildLocomotive, buildTender } from './train'
 import { PLANT_BUILDERS } from './plant'
-import { buildBombDump, buildFuelDump, buildSearchlight, FUEL_DUMP_LAYOUTS } from './dump'
+import { buildBombDump, buildFuelDump, FUEL_DUMP_LAYOUTS } from './dump'
 import { bakeParkedAircraft } from './parked'
 import { buildInfantrySquad } from './infantry'
 import type { GroundSkinSpec } from './skin'
-import { BLITZ_SKIN, CCKW_SKIN, T34_SKIN, M4A3_SKIN, M1_SKIN, ZIS3_SKIN, PANZER4_SKIN, F18_SKIN, M16_SKIN, TIGER_SKIN, F38_SKIN, ZIS5_SKIN } from './stains'
+import { BLITZ_SKIN, CCKW_SKIN, T34_SKIN, M4A3_SKIN, M1_SKIN, ZIS3_SKIN, PANZER4_SKIN, F18_SKIN, M16_SKIN, TIGER_SKIN, F38_SKIN, ZIS5_SKIN, Z15_SKIN } from './stains'
 
 /**
  * 地面單位的幾何來源：GLB 的路徑，或程式化的建構函數。兩條路的產物相同（一顆
@@ -159,7 +159,12 @@ export const GROUND_MODELS: Readonly<Record<GroundUnitId, GroundModelSet>> = {
   },
   fuelDump: { model: { build: buildFuelDump, variants: FUEL_DUMP_LAYOUTS.length } },
   bombDump: { model: { build: buildBombDump } },
-  searchlight: { model: { build: buildSearchlight } },
+  // 光束在 `render/searchlights.ts`，燈筒跟著它轉
+  searchlight: {
+    model: { glb: '/models/z15_4.glb', barrelNodes: [], turret: { traverse: 'Z15_Traverse', elevate: 'Z15_Elevate' } },
+    skin: Z15_SKIN,
+    lodModel: { glb: '/models/z15_4_lod2.glb', barrelNodes: [], turret: { traverse: 'Z15_Traverse', elevate: 'Z15_Elevate' } },
+  },
   // 槳葉獨立，停機線暖機時可慢轉。
   parkedP51: { model: { build: () => bakeParkedAircraft('p51d', true) } },
 }

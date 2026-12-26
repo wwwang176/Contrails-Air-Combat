@@ -86,6 +86,7 @@ uniform vec3 uSkinPaint[${SKIN_CELLS}];
 uniform vec4 uSkinStar[${SKIN_CELLS}]; // 側面白星的 y、z、半徑，引擎蓋那顆的 z
 uniform vec4 uSkinSerial[${SKIN_CELLS}]; // 車號的 y、z、字高、號碼
 uniform float uGroundSkin;
+uniform float uSkinLit; // 探照燈的鏡面亮不亮
 float skinAo = 1.0;
 float skinThrough = 0.0;
 vec3 skinSlope = vec3(0.0);
@@ -178,7 +179,8 @@ if (uGroundSkin > 0.5) {
     || ${is(SKIN.cupola)} || ${is(SKIN.visor)}
     || ${is(SKIN.shield)} || ${is(SKIN.brake)} || ${is(SKIN.breech)}
     || ${is(SKIN.glacis)} || ${is(SKIN.nose)} || ${is(SKIN.turret)} || ${is(SKIN.mantlet)} || ${is(SKIN.bogie)}
-    || ${is(SKIN.deck)} || ${is(SKIN.outrigger)} || ${is(SKIN.tray)} || ${is(SKIN.hood)} || ${is(SKIN.cheek)} || ${is(SKIN.sight)} || ${is(SKIN.turntable)} || ${is(SKIN.tube)} || ${is(SKIN.fuzer)} || ${is(SKIN.handwheel)};
+    || ${is(SKIN.deck)} || ${is(SKIN.outrigger)} || ${is(SKIN.tray)} || ${is(SKIN.hood)} || ${is(SKIN.cheek)} || ${is(SKIN.sight)} || ${is(SKIN.turntable)} || ${is(SKIN.tube)} || ${is(SKIN.fuzer)} || ${is(SKIN.handwheel)}
+    || ${is(SKIN.drumShell)} || ${is(SKIN.diskWheel)} || ${is(SKIN.ventHood)} || ${is(SKIN.socketBox)} || ${is(SKIN.yoke)} || ${is(SKIN.swivel)};
   float timber = boarded ? 1.0 : 0.0;
   // 細縫比像素還窄時淡掉
   float thinSeen = 1.0 - smoothstep(0.012, 0.05, px);
@@ -837,6 +839,89 @@ if (uGroundSkin > 0.5) {
       metal = 0.3 * (1.0 - gap);
       rough = 0.5 + 0.4 * gap;
     }
+    if (${is(SKIN.drumShell)}) {
+      // 燈筒：前緣一圈框、筒身兩道箍、箍邊一排鉚釘、側面的檢修蓋；背面一片圓蓋
+      vec2 c = at.xy - vec2(0.0, 1.62);
+      float r = length(c), ang = atan(c.x, c.y);
+      float barrel = 1.0 - smoothstep(0.45, 0.7, abs(N.z));
+      float hoop = min(abs(at.z + 0.13), abs(at.z - 0.27));
+      float rim = abs(at.z + 0.44);
+      col *= 1.0 - 0.5 * barrel * thinSeen * (1.0 - smoothstep(0.002, 0.01 + px, min(abs(hoop - 0.026), rim)));
+      col = mix(col, col * 1.18 + 0.004, barrel * thinSeen * (1.0 - smoothstep(0.018, 0.021 + px, hoop)));
+      float turn = (fract(ang / 6.2831853 * 40.0) - 0.5) * 0.1570796;
+      float rivet = length(vec2(turn * r, hoop - 0.06));
+      vec2 lid = abs(vec2((abs(ang) - 0.95) * 0.85, at.z + 0.3)) - vec2(0.13, 0.055);
+      float lidEdge = max(lid.x, lid.y);
+      col *= 1.0 - 0.6 * barrel * thinSeen * (1.0 - smoothstep(0.002, 0.009 + px, abs(lidEdge)));
+      col = mix(col, col * 1.2 + 0.006, barrel * thinSeen * (1.0 - smoothstep(-0.004, px, lidEdge)));
+      if (N.z > 0.3) {
+        float back = min(abs(r - 0.56), abs(r - 0.2));
+        col *= 1.0 - 0.55 * thinSeen * (1.0 - smoothstep(0.004, 0.014 + px, back));
+        rivet = length(vec2((fract(ang / 6.2831853 * 16.0) - 0.5) * 0.3926991 * r, r - 0.6));
+      } else if (N.z < -0.6) {
+        rivet = length(vec2((fract(ang / 6.2831853 * 24.0) - 0.5) * 0.2617994 * r, r - 0.822));
+      }
+      col *= 1.0 - 0.45 * thinSeen * (1.0 - smoothstep(0.01, 0.018 + px, rivet));
+      col = mix(col, vec3(0.13, 0.122, 0.1), 0.6 * thinSeen * (1.0 - smoothstep(0.007, 0.01 + px, rivet)));
+    }
+    if (${is(SKIN.diskWheel)}) {
+      // 整片的輪盤，六根凸起的肋、中間圓頂的輪轂；外圈包一圈黑膠
+      vec2 c = vSkinPart.zy - 0.5 * vSkinSize.zy;
+      float R = 0.5 * vSkinSize.y, s = length(c) / R, w = px / R;
+      float turn = (fract(atan(c.x, c.y) / 6.2831853 * 6.0) - 0.5) * 1.0471976;
+      float face = step(0.5, W.x), detail = 1.0 - smoothstep(0.012, 0.05, px);
+      float rib = abs(s * sin(turn)) - mix(0.065, 0.035, s), web = face * smoothstep(0.23, 0.26, s) * (1.0 - smoothstep(0.76, 0.79, s));
+      float sunk = web * smoothstep(0.0, 0.02 + w, rib);
+      col *= 1.0 - 0.3 * sunk;
+      col *= 1.0 - 0.5 * detail * web * smoothstep(-0.01, 0.0, rib) * (1.0 - smoothstep(0.02, 0.08 + w, rib));
+      col *= 1.0 - 0.5 * detail * face * (1.0 - smoothstep(0.01, 0.035 + w, min(abs(s - 0.245), abs(s - 0.775))));
+      col = mix(col, vec3(0.03, 0.027, 0.022), 0.8 * face * (1.0 - smoothstep(0.08, 0.1 + w, s)));
+      float rubber = max(1.0 - face, smoothstep(0.885, 0.895 + w, s));
+      col = mix(col, vec3(0.036, 0.034, 0.031) * (1.0 + 0.3 * mid.w + 0.3 * fine.w), rubber);
+      col *= 1.0 - 0.55 * face * (1.0 - smoothstep(0.008, 0.024 + w, abs(s - 0.885)));
+      metal *= 1.0 - rubber;
+      rough = mix(rough, 0.92, rubber);
+      mud *= 0.55;
+      dust *= 1.0 - 0.5 * rubber;
+    }
+    if (${is(SKIN.ventHood)} && W.x > 0.5) {
+      // 通風罩兩側的開口
+      vec2 q = abs(vSkinPart.zy - vec2(0.5, 0.55) * vSkinSize.zy) - vec2(0.27, 0.24) * vSkinSize.zy;
+      float hole = max(q.x, q.y);
+      col = mix(col, col * 1.4 + 0.01, thinSeen * (1.0 - smoothstep(0.012, 0.015 + px, hole)));
+      col = mix(col, vec3(0.008), 1.0 - smoothstep(-0.003, 0.002 + px, hole));
+    }
+    if (${is(SKIN.socketBox)}) {
+      // 接線箱：上蓋的縫，前面一片小蓋與兩個插座
+      float lid = abs(vSkinSize.y - vSkinPart.y - 0.05);
+      col *= 1.0 - 0.6 * side * thinSeen * (1.0 - smoothstep(0.003, 0.009 + px, lid));
+      if (W.z > 0.5) {
+        vec2 q = vec2(at.x, at.y - 0.47);
+        float plug = min(length(q - vec2(-0.2, 0.0)), length(q - vec2(-0.08, 0.0)));
+        col = mix(col, vec3(0.13, 0.122, 0.1), 0.6 * thinSeen * (1.0 - smoothstep(0.036, 0.039 + px, plug)));
+        col = mix(col, vec3(0.01), 1.0 - smoothstep(0.026, 0.028 + px, plug));
+        vec2 cover = abs(q - vec2(0.13, 0.01)) - vec2(0.09, 0.055);
+        col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.003, 0.012 + px, abs(max(cover.x, cover.y))));
+      }
+    }
+    if (${is(SKIN.yoke)}) {
+      // 弧形托架：外側一段段長孔，前後面沿著邊緣的折邊
+      vec2 c = at.xy - vec2(0.0, 1.62);
+      float r = length(c), along = atan(c.x, -c.y) * r / 0.34;
+      vec2 q = vec2(max(abs(fract(along) - 0.5) * 0.34 - 0.075, 0.0), at.z);
+      float slot = length(q) - 0.022;
+      float outer = (1.0 - smoothstep(0.4, 0.6, W.z)) * step(0.9, r);
+      col *= 1.0 - 0.45 * outer * thinSeen * (1.0 - smoothstep(0.003, 0.014 + px, slot));
+      col = mix(col, vec3(0.012), 0.9 * outer * (1.0 - smoothstep(-0.003, 0.002 + px, slot)));
+    }
+    if (${is(SKIN.swivel)}) {
+      // 轉座：一圈圈的接縫，頂面靠邊一圈螺栓
+      float ring = min(min(abs(at.y - 0.42), abs(at.y - 0.49)), abs(at.y - 0.55));
+      col *= 1.0 - 0.6 * side * thinSeen * (1.0 - smoothstep(0.004, 0.012 + px, ring));
+      float r = length(at.xz), turn = (fract(atan(at.z, at.x) / 6.2831853 * 16.0) - 0.5) * 0.3926991;
+      float bolt = length(r * vec2(cos(turn), sin(turn)) - vec2(0.33, 0.0));
+      col = mix(col, vec3(0.13, 0.122, 0.1), 0.65 * step(0.7, N.y) * thinSeen * (1.0 - smoothstep(0.01, 0.014 + px, bolt)));
+    }
     if (${is(SKIN.visor)} && N.z < -0.3) {
       vec2 slit = abs(vSkinPart.xy - 0.5 * vSkinSize.xy) - vec2(0.3 * vSkinSize.x, 0.012);
       col = mix(col, vec3(0.008), thinSeen * (1.0 - smoothstep(0.0, 0.004 + px, max(slit.x, slit.y))));
@@ -1236,6 +1321,43 @@ if (uGroundSkin > 0.5) {
       col = diffuseColor.rgb * (0.9 + 0.2 * mid.w);
       rough = 0.75;
     }
+  } else if (${is(SKIN.searchGlass)}) {
+    // 探照燈的鏡面：玻璃上的細鋼條與中心圓蓋，後面看進去是燈架、反射鏡與筒壁。後面的東西照視線往裡推，
+    // 走動時會跟著錯開
+    vec2 c = at.xy - vec2(0.0, 1.62);
+    vec3 eye = transpose(vSkinTurn) * normalize(vViewPosition);
+    vec2 slant = -eye.xy / max(-eye.z, 0.3);
+    vec2 lampAt = c + slant * 0.3, mirrorAt = c + slant * 0.62;
+    float r = length(c), glass = step(0.5, W.z) * step(N.z, 0.0);
+    float turn = (fract(atan(c.x, c.y) / 6.2831853 * 12.0) - 0.5) * 0.5235988;
+    float wire = 1.0 - smoothstep(0.003, 0.004 + px, abs(r * sin(turn)));
+    wire *= min(1.0, 0.007 / px);
+    float hubCap = 1.0 - smoothstep(0.055, 0.058 + px, r);
+    // 凹面鏡裡的倒影上下顛倒：下半映著天、上半映著地
+    float bowl = 1.0 - smoothstep(0.6, 0.605 + px, length(mirrorAt));
+    vec3 sheen = mix(vec3(0.5, 0.52, 0.52), vec3(0.1, 0.1, 0.085), smoothstep(-0.32, 0.22, mirrorAt.y + 0.12 * mirrorAt.x + 0.1 * big.w));
+    vec3 wall = vec3(0.1, 0.102, 0.095) * (0.75 + 0.35 * smoothstep(0.3, -0.7, c.y));
+    vec3 inner = mix(wall, sheen, bowl);
+    inner *= 1.0 - 0.6 * (1.0 - smoothstep(0.004, 0.03 + px, abs(length(mirrorAt) - 0.61)));
+    // 燈架：上窄下寬的四腳架，中間幾道橫檔；頂上是弧光燈頭
+    float leg = 0.05 + 0.09 * smoothstep(0.0, -0.7, lampAt.y);
+    float below = step(lampAt.y, -0.02);
+    float stand = below * max(1.0 - smoothstep(0.007, 0.01 + px, abs(abs(lampAt.x) - leg)),
+      step(abs(lampAt.x), leg) * (1.0 - smoothstep(0.005, 0.008 + px, abs(fract(lampAt.y / 0.16) - 0.5) * 0.16)));
+    vec2 head = abs(lampAt - vec2(0.0, 0.0)) - vec2(0.06, 0.05);
+    stand = max(stand, 1.0 - smoothstep(0.0, 0.004 + px, max(head.x, head.y)));
+    inner = mix(inner, vec3(0.022, 0.022, 0.02), 0.85 * stand);
+    col = mix(vec3(0.03, 0.032, 0.03), inner, glass);
+    vec3 fitting = mix(vec3(0.05, 0.052, 0.045), uSkinPaint[int(vSkinKind.y + 0.5)], hubCap);
+    float front = glass * max(wire, hubCap);
+    col = mix(col, fitting, front);
+    // 玻璃上的灰與雨痕
+    col = mix(col, vec3(0.15, 0.14, 0.12), glass * (0.1 + 0.12 * smoothstep(0.0, 0.8, mid.w + 0.4 * big.w)));
+    rough = mix(0.1 + 0.12 * smoothstep(0.0, 0.8, mid.w), 0.7, hubCap);
+    dust *= 0.4;
+    mud = 0.0;
+    // 開著燈：整面反射鏡都是光，只剩鋼條與燈架的影子
+    totalEmissiveRadiance += uSkinLit * glass * vec3(0.75, 0.82, 1.0) * mix(7.0, 3.0, smoothstep(0.2, 0.78, r)) * (1.0 - 0.75 * front) * (1.0 - 0.4 * stand);
   } else if (${is(SKIN.bars)}) {
     // 直條的水箱罩：深色的水箱前面一根根直條，中間一道橫的
     float slat = abs(fract(vSkinPart.x / 0.046) - 0.5) * 0.046;
@@ -1349,8 +1471,8 @@ function skinUniforms(): NonNullable<typeof volume> {
   return volume
 }
 
-/** 替車輛與地面砲的材質裝上表面。材質不能已經有 `onBeforeCompile`；幾何要有 `skinAt`、`skinKind`（`glb.ts`） */
-export function installGroundSkin(m: MeshStandardMaterial): void {
+/** 替車輛與地面砲的材質裝上表面。材質不能已經有 `onBeforeCompile`；幾何要有 `skinAt`、`skinKind`（`glb.ts`）。`lit` = 探照燈的鏡面發亮 */
+export function installGroundSkin(m: MeshStandardMaterial, lit = false): void {
   registerReflective(m, 'paint')
   const compile = m.onBeforeCompile
   const key = m.customProgramCacheKey.bind(m)
@@ -1370,6 +1492,7 @@ export function installGroundSkin(m: MeshStandardMaterial): void {
     shader.uniforms['uSkinSerial'] = { value: v.serial }
     shader.uniforms['uSkinPaint'] = { value: v.paint }
     shader.uniforms['uGroundSkin'] = GROUND_SKIN.on
+    shader.uniforms['uSkinLit'] = { value: lit ? 1 : 0 }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>${VERTEX_PARS}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX}`)

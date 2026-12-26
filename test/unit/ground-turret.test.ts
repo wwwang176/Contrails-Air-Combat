@@ -103,9 +103,9 @@ describe('拆塊：遊戲裡的 GLB', () => {
     return 'glb' in m && m.turret !== undefined
   })
 
-  it('六種模型、十個單位登記了砲塔', () => {
+  it('有砲塔的單位都登記了', () => {
     expect(turreted.map((u) => u.id).sort()).toEqual(
-      ['atGun', 'flakHeavy', 'flakLight', 'panzer4', 'tank', 'tankDug', 'tiger', 'usFlakHeavy', 'usFlakTrack', 'usTank'],
+      ['atGun', 'flakHeavy', 'flakLight', 'panzer4', 'searchlight', 'tank', 'tankDug', 'tiger', 'usFlakHeavy', 'usFlakTrack', 'usTank'],
     )
   })
 

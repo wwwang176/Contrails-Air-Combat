@@ -207,8 +207,9 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
   },
   {
     id: 'searchlight', note: '防空探照燈 — 德 M2。光束由渲染層畫',
-    realLength: 3, realWidth: 3, realHeight: 2,
-    hull: [measuredBox([0, 1, 0], [1.5, 1, 1.5])],
+    realLength: 2.31, realWidth: 2.34, realHeight: 2.71,
+    // 燈轉一圈都在盒子裡
+    hull: [groundBox([-1.19, 0.00, -1.19], [1.19, 2.71, 1.19])],
   },
   {
     id: 'parkedP51', note: '停在停機墊上的戰鬥機 — 德 M3 Y-29',
