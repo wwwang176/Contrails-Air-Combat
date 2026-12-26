@@ -34,12 +34,10 @@ def main(faces):
     profile = L.fuselage_profile(['FW190_Fuselage'])
 
     L.fill('bottom', RLM76)
-    L.splinter('top', (RLM81, RLM82), 9, seed=11)
-    for v in SIDE:
-        L.fill(v, RLM76)
+    L.splinter_around((RLM81, RLM82), 9, 11, ['FW190_Fuselage'], profile)
     spine = L.side_above(profile, 0.80)
-    L.splinter('left', (RLM81, RLM82), 6, seed=12, clip=spine)
-    L.splinter('right', (RLM81, RLM82), 6, seed=13, clip=spine)
+    for v in SIDE:
+        L.below_line(v, L.height_line(profile, 0.80), RLM76)
     # 垂尾側面回到 76 底加斑點；碎片迷彩只留在機背
     fin = Image.new('L', L.im.size, 0)
     for v in SIDE:

@@ -297,33 +297,103 @@ class Livery:
                                       Image.merge('RGB', (down,) * 3))
         self.d = ImageDraw.Draw(self.im)
 
+    def _splinter_lines(self, view, n_lines, seed, keep=None):
+        """隨機直線（畫布座標的點與方向）。`keep` 是畫布上的框（x0, y0, x1, y1），線不穿過它"""
+        rnd = random.Random(seed)
+        x0, y0, x1, y1 = self.view_box(view)
+        lines = []
+        while len(lines) < n_lines:
+            t = rnd.uniform(0, math.pi)
+            c, s = math.cos(t), math.sin(t)
+            px, py = x0 + rnd.uniform(0, int(x1 - x0)), y0 + rnd.uniform(0, int(y1 - y0))
+            if keep is not None:
+                d = [(a - px) * s - (b - py) * c for a in keep[::2] for b in keep[1::2]]
+                if min(d) < 0 < max(d):
+                    continue
+            lines.append((px, py, c, s))
+        return lines
+
+    def _splinter_color(self, lines, colors, x, y):
+        """越過幾條線的奇偶上兩色；離線一個貼圖像素以內是兩色的混合，邊緣才不會一格一格"""
+        k = np.ones(np.broadcast(x, y).shape)
+        for px, py, c, s in lines:
+            k = k * np.clip(((x - px) * s - (y - py) * c) / SS, -1, 1)
+        k = ((k + 1) / 2)[..., None]
+        return (np.array(colors[0]) * k + np.array(colors[1]) * (1 - k)).round().astype(np.uint8)
+
     def splinter(self, view, colors, n_lines, seed, clip=None):
         """碎片迷彩：畫幾條隨機直線，用「越過幾條線」的奇偶上兩色 —— 直線切出來的
         區塊一定能這樣兩色塗開，塊與塊的邊都是直的。`clip` 是只蓋這一塊的遮罩"""
-        rnd = random.Random(seed)
-        x0, y0, x1, y1 = self.view_box(view)
-        w, h = int(x1 - x0), int(y1 - y0)
-        lines = []
-        for _ in range(n_lines):
-            t = rnd.uniform(0, math.pi)
-            c = (rnd.uniform(0, w), rnd.uniform(0, h))
-            lines.append((math.cos(t), math.sin(t), c))
-        layer = Image.new('RGB', (w, h))
-        lp = layer.load()
-        # 每 4 px 算一次再放大，省時間；塊很大，看不出差別
-        step = 4
-        small = Image.new('RGB', (w // step + 1, h // step + 1))
-        sp = small.load()
-        for j in range(h // step + 1):
-            for i in range(w // step + 1):
-                x, y = i * step, j * step
-                k = sum(1 for (cx, cy, c) in lines if (x - c[0]) * -cy + (y - c[1]) * cx > 0)
-                sp[i, j] = colors[k % 2]
-        layer = small.resize((w, h), Image.NEAREST)
-        if clip is None:
-            self.im.paste(layer, (int(x0), int(y0)))
-        else:
-            self.im.paste(layer, (int(x0), int(y0)), clip.crop((int(x0), int(y0), int(x0) + w, int(y0) + h)))
+        x0, y0, x1, y1 = (int(v) for v in self.view_box(view))
+        x = np.arange(x0, x1) + 0.5
+        y = np.arange(y0, y1) + 0.5
+        layer = Image.fromarray(self._splinter_color(self._splinter_lines(view, n_lines, seed), colors, x[None, :], y[:, None]))
+        self.im.paste(layer, (x0, y0), None if clip is None else clip.crop((x0, y0, x1, y1)))
+
+    def splinter_around(self, colors, n_lines, seed, nodes, profile, keep=None):
+        """碎片迷彩，一份圖案從機背包到兩側：上視同 `splinter`，側視從機身改用側視的那條邊接下去。
+        機背與側面各畫各的話，機身在兩個視圖的交界處顏色對不上。
+
+        `keep`（離中線多遠以內、z 從哪到哪）裡面沒有顏色交界：引擎艙側面與機首側面在貼圖上共用
+        同一塊像素，這一段只能是同一色"""
+        box = None if keep is None else (*self.px('top', -keep[0], keep[1]), *self.px('top', keep[0], keep[2]))
+        lines = self._splinter_lines('top', n_lines, seed, box)
+        im = np.asarray(self.im).copy()
+        x0, y0, x1, y1 = (int(v) for v in self.view_box('top'))
+        im[y0:y1, x0:x1] = self._splinter_color(lines, colors, np.arange(x0, x1)[None, :] + 0.5, np.arange(y0, y1)[:, None] + 0.5)
+
+        for (x0, y0, x1, y1), tx, ty in self._around(nodes, profile):
+            im[y0:y1, x0:x1] = self._splinter_color(lines, colors, tx, ty)
+        self.im = Image.fromarray(im)
+        self.d = ImageDraw.Draw(self.im)
+
+    def _around(self, nodes, profile):
+        """側視的每個像素順著機身包上去，對到上視的哪裡（畫布座標）。逐個側視給出（框, x, y）"""
+        # 機身在上視裡有多寬：三角形的邊前後交錯，沿 z 平滑
+        own = np.asarray(self.mask('top', nodes)) > 0
+        rows = [r for r in range(own.shape[0]) if own[r, :1024].any()]
+        wide = [np.ptp(np.nonzero(own[r, :1024])[0]) / 2 / self.scale for r in rows]
+        half = max(1, round(0.4 * self.scale))
+        wide = np.convolve(np.pad(wide, half, mode='edge'), np.ones(2 * half + 1) / (2 * half + 1), mode='valid')
+        at = [(r + 0.5 - ORIGIN['top'][1]) / self.scale + self.planZ for r in rows]
+        for view in SIDE:
+            out = -1 if view == 'left' else 1
+            x0, y0, x1, y1 = (int(v) for v in self.view_box(view))
+            z = ((np.arange(x0, x1) + 0.5) / SS - ORIGIN[view][0]) / self.scale * -out + self.planZ
+            y = -((np.arange(y0, y1) + 0.5) / SS - ORIGIN[view][1]) / self.scale + self.sideY
+            top = np.array([profile(a)[1] for a in z])
+            # 交界處的面斜度是 1.4（`livery.ts` 分視圖的門檻）：側視往下 1 m，等於上視往外 1.4 m
+            tx, ty = self.px('top', out * (np.interp(z, at, wide)[None, :] + 1.4 * (top[None, :] - y[:, None])), z[None, :])
+            yield (x0, y0, x1, y1), tx, np.broadcast_to(ty, tx.shape)
+
+    def wrap_sides(self, nodes, profile):
+        """側視整面換成從上視包下來的圖案。上視先畫好，標誌與代號之後再畫"""
+        im = np.asarray(self.im).copy()
+        x0, y0, x1, y1 = (int(v) for v in self.view_box('top'))
+        top = im[y0:y1, x0:x1].copy()
+        for (a, b, c, d), tx, ty in self._around(nodes, profile):
+            im[b:d, a:c] = top[np.clip(ty - y0, 0, y1 - y0 - 1).astype(int), np.clip(tx - x0, 0, x1 - x0 - 1).astype(int)]
+        self.im = Image.fromarray(im)
+        self.d = ImageDraw.Draw(self.im)
+
+    def below_line(self, view, line, color):
+        """側視裡塗滿一條線以下的部分，`line` 同 `above_line`"""
+        x0, y0, x1, y1 = (int(v) for v in self.view_box(view))
+        sign = 1 if view == 'left' else -1
+        z = ((np.arange(x0, x1) + 0.5) / SS - ORIGIN[view][0]) / self.scale * sign + self.planZ
+        y = -((np.arange(y0, y1) + 0.5) / SS - ORIGIN[view][1]) / self.scale + self.sideY
+        edge = np.interp(z, [p[0] for p in line], [p[1] for p in line])
+        cover = np.clip((edge[None, :] - y[:, None]) * self.scale / 1.5 + 0.5, 0, 1)
+        self.im.paste(color, (x0, y0), Image.fromarray((cover * 255).astype(np.uint8)))
+
+    def height_line(self, profile, frac):
+        """機身輪廓 `frac` 高度的線，給 `above_line`、`below_line` 用"""
+        z0, z1, _, _ = self.side_extent()
+        line = []
+        for z in np.arange(z0, z1 + 0.05, 0.05):
+            yb, yt = profile(z)
+            line.append((z, yb + frac * (yt - yb)))
+        return line
 
     def side_above(self, profile, frac):
         """側視裡分界線以上的遮罩（畫布解析度），給碎片迷彩、斑點裁切用"""
