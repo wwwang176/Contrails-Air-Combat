@@ -100,7 +100,7 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
   {
     id: 'panzer4', note: '德軍 IV 號戰車 — 德 M4 勒熱夫',
     realLength: 6.68, realWidth: 2.92, realHeight: 2.56, vehicle: true,
-    hull: [groundBox([-1.46, 0.00, -2.95], [1.46, 2.56, 3.21])],
+    hull: [groundBox([-1.46, 0.00, -2.90], [1.46, 2.66, 2.98])],
   },
   {
     id: 'tiger', note: '德軍虎式戰車 — 目前沒有任務使用',

@@ -174,7 +174,8 @@ if (uGroundSkin > 0.5) {
   bool louver = ridge || ${is(SKIN.louver)};
   bool painted = ${is(SKIN.paint)} || boarded || louver || ${is(SKIN.cab)} || ${is(SKIN.roller)} || ${is(SKIN.sprocket)} || ${is(SKIN.scorched)}
     || ${is(SKIN.can)} || ${is(SKIN.ammo)} || ${is(SKIN.plate)} || ${is(SKIN.bonnet)}
-    || ${is(SKIN.spoked)} || ${is(SKIN.fuelTank)} || ${is(SKIN.vents)} || ${is(SKIN.cast)} || ${is(SKIN.manhole)} || ${is(SKIN.hatch)} || ${is(SKIN.fender)};
+    || ${is(SKIN.spoked)} || ${is(SKIN.fuelTank)} || ${is(SKIN.vents)} || ${is(SKIN.cast)} || ${is(SKIN.manhole)} || ${is(SKIN.hatch)} || ${is(SKIN.fender)}
+    || ${is(SKIN.cupola)} || ${is(SKIN.visor)};
   float timber = boarded ? 1.0 : 0.0;
   // 細縫比像素還窄時淡掉
   float thinSeen = 1.0 - smoothstep(0.012, 0.05, px);
@@ -203,6 +204,14 @@ if (uGroundSkin > 0.5) {
     float inDoor = min(min(at.z - door.x, door.y - at.z), min(at.y - door.z, door.w - at.y));
     float smoothPart = onDoor * max(step(at.z, door.x), step(0.0, inDoor) * step(sill - 0.09, at.y));
     vec4 star = uSkinStar[int(vSkinKind.y + 0.5)], serial = uSkinSerial[int(vSkinKind.y + 0.5)];
+    // 半徑是負的：黑底白邊的十字
+    if (star.z < 0.0 && ${is(SKIN.cab)} && W.x > 0.5 && N.x * at.x > 0.0) {
+      vec2 q = abs(at.zy - star.yx) / -star.z;
+      float w = px / -star.z, arm = min(q.x, q.y), reach2 = 1.0 - smoothstep(1.0 - w, 1.0 + w, max(q.x, q.y));
+      float worn2 = 0.9 - 0.5 * smoothstep(0.1, 0.6, mid.w + 0.6 * fine.w);
+      col = mix(col, vec3(0.5, 0.49, 0.45), worn2 * reach2 * (1.0 - smoothstep(0.4 - w, 0.4 + w, arm)));
+      col = mix(col, vec3(0.012), worn2 * reach2 * (1.0 - smoothstep(0.25 - w, 0.25 + w, arm)));
+    }
     if (star.z > 0.0) {
       // 白漆的標誌，跟底下的漆一起磨損
       float mark = 0.0;
@@ -309,7 +318,7 @@ if (uGroundSkin > 0.5) {
       col = mix(col, vec3(0.019, 0.016, 0.011), 0.85 * oil);
       dust *= 1.0 - 0.85 * oil;
     }
-    bool lump = (${is(SKIN.paint)} || ${is(SKIN.cast)} || ${is(SKIN.manhole)}) && used >= 1.0
+    bool lump = (${is(SKIN.paint)} || ${is(SKIN.cast)} || ${is(SKIN.manhole)} || ${is(SKIN.visor)}) && used >= 1.0
       && max(vSkinSize.x, max(vSkinSize.y, vSkinSize.z)) < 1.25 && min(vSkinSize.x, min(vSkinSize.y, vSkinSize.z)) > 0.05 && at.y - vSkinPart.y > 0.5;
     if (lump) {
       // 貼在車身上的小凸塊：下緣積一道髒，上緣磨淡。角度正的時候只靠這兩道才看得出它是凸的
@@ -516,6 +525,20 @@ if (uGroundSkin > 0.5) {
       float raised = min(max(hinge.x, hinge.y), max(grip.x, grip.y));
       col *= 1.0 - 0.75 * thinSeen * (1.0 - smoothstep(0.02, 0.07 + w, raised));
       col = mix(col, vec3(0.15, 0.14, 0.115) * (1.0 + 0.4 * fine.w), 0.75 * thinSeen * (1.0 - smoothstep(0.0, 0.02 + w, raised)));
+    }
+    if (${is(SKIN.cupola)} && side > 0.5) {
+      // 指揮塔：一圈五個觀察窗，每個一塊凸起的護框加一道黑縫；上下各一道環縫
+      vec2 c = vSkinPart.xz - 0.5 * vSkinSize.xz;
+      float turn = (fract(atan(c.x, -c.y) / 6.2831853 * 5.0 + 0.5) - 0.5) * 1.2566371 * 0.5 * vSkinSize.x;
+      vec2 win = abs(vec2(turn, vSkinPart.y - 0.52 * vSkinSize.y));
+      float frame = max(win.x - 0.1, win.y - 0.05), slit = max(win.x - 0.07, win.y - 0.012);
+      col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.003, 0.01 + px, abs(frame)));
+      col = mix(col, vec3(0.008), thinSeen * (1.0 - smoothstep(0.0, 0.003 + px, slit)));
+      col *= 1.0 - 0.5 * thinSeen * (1.0 - smoothstep(0.003, 0.008 + px, min(abs(vSkinPart.y - 0.22 * vSkinSize.y), abs(vSkinPart.y - 0.84 * vSkinSize.y))));
+    }
+    if (${is(SKIN.visor)} && N.z < -0.3) {
+      vec2 slit = abs(vSkinPart.xy - 0.5 * vSkinSize.xy) - vec2(0.3 * vSkinSize.x, 0.012);
+      col = mix(col, vec3(0.008), thinSeen * (1.0 - smoothstep(0.0, 0.004 + px, max(slit.x, slit.y))));
     }
     if (${is(SKIN.manhole)}) {
       // 斜著裝的圓蓋：量到中心的距離，與傾斜無關
@@ -997,7 +1020,7 @@ function skinUniforms(): NonNullable<typeof volume> {
     paint[layout.cell]!.set(layout.spec.paint)
     rim[layout.cell]!.set(layout.spec.rim ?? 0, layout.spec.door?.sill ?? 0, layout.spec.door?.rake ?? 0, layout.spec.rimPainted === true ? 1 : 0)
     const s = layout.spec.star, id = layout.spec.serial
-    if (s !== undefined) star[layout.cell]!.set(s.y, s.z, s.r, s.hood ?? 1e3)
+    if (s !== undefined) star[layout.cell]!.set(s.y, s.z, s.cross === true ? -s.r : s.r, s.hood ?? 1e3)
     if (s?.color !== undefined) mark[layout.cell]!.set(s.color)
     if (id !== undefined) serial[layout.cell]!.set(id.y, id.z, id.height, id.number)
     const glass = layout.spec.door?.pane

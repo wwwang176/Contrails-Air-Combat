@@ -174,7 +174,7 @@ export const CCKW_SKIN: GroundSkinSpec = {
 /** T-34-76 */
 export const T34_SKIN: GroundSkinSpec = {
   paint: HUE.armyGreen,
-  used: 1.6,
+  used: 1.2,
   star: { y: 2.1, z: 0.52, r: 0.17, color: 0x9e2a1c },
   nodes: [
     ['T34_Wheel_', SKIN.spoked], ['T34_Idler', SKIN.spoked], ['T34_Sprocket', SKIN.sprocket],
@@ -217,10 +217,47 @@ export const T34_SKIN: GroundSkinSpec = {
   ],
 }
 
+/** 四號戰車 */
+export const PANZER4_SKIN: GroundSkinSpec = {
+  paint: HUE.sandYellow,
+  used: 1.12,
+  star: { y: 1.48, z: -1.0, r: 0.17, cross: true },
+  nodes: [
+    ['PZ4_Wheel_', SKIN.roller], ['PZ4_SpareWheel', SKIN.roller], ['PZ4_Return', SKIN.roller],
+    ['PZ4_Sprocket', SKIN.sprocket], ['PZ4_Idler', SKIN.spoked],
+    ['PZ4_Grille', SKIN.grate], ['PZ4_Engine', SKIN.louver], ['PZ4_Cupola', SKIN.cupola], ['PZ4_DriverVisor', SKIN.visor],
+    ['PZ4_HullMGBall', SKIN.cast], ['PZ4_Super', SKIN.cab], ['PZ4_LampGlass', SKIN.lamp],
+  ],
+  stains: [
+    // 砲口制退器；同軸機槍與車頭機槍
+    stain([0, 1.99, -3.6], [0, 1.99, -3.3], 0.7, { grime: 1 }),
+    stain([0.27, 1.99, -0.95], [0.27, 1.99, -0.85], 0.22, { grime: 0.7 }),
+    stain([0.52, 1.45, -1.95], [0.52, 1.45, -1.7], 0.24, { grime: 0.7 }),
+    // 車尾橫放的消音器：燒過的鏽與煙灰
+    stain([-0.2, 1.05, 2.75], [0.7, 1.05, 2.75], 0.4, { grime: 0.8 }),
+    stain([-0.52, 1.0, 2.65], [-0.52, 1.0, 2.65], 0.3, { grime: 0.7 }),
+    // 引擎室頂板：油污、檢修踩踏
+    stain([0, 1.7, 1.3], [0, 1.66, 2.2], 0.4, { grime: 0.6, wear: 0.7 }),
+    ...pair([0.62, 1.67, 1.4], [0.62, 1.66, 1.9], 0.35, { grime: 0.45 }),
+    // 艙口、側門與指揮塔：進出踩踏、手抓
+    ...pair([0.58, 1.72, -1.02], [0.58, 1.72, -1.02], 0.4, { wear: 1 }),
+    ...pair([0.82, 1.9, 0.27], [0.8, 2.1, 0.27], 0.35, { wear: 0.8, grime: 0.35 }),
+    stain([0, 2.62, 0.86], [0, 2.62, 0.86], 0.45, { wear: 0.9 }),
+    stain([-0.3, 2.35, 0.3], [0.3, 2.35, 0.3], 0.3, { grime: 0.6 }),
+    // 上車踩的地方：車頭斜板、擋泥板
+    stain([-0.7, 1.2, -2.0], [0.7, 1.2, -2.0], 0.4, { wear: 0.8 }),
+    ...pair([1.3, 1.2, -2.0], [1.3, 1.2, 2.2], 0.25, { wear: 0.7 }),
+    // 輪轂滲出來的黃油
+    ...[-1.76, -1.25, -0.75, -0.25, 0.25, 0.75, 1.25, 1.76].flatMap((z) => pair([1.38, 0.3, z], [1.38, 0.3, z], 0.12, { grime: 0.7 })),
+    ...pair([1.38, 0.76, -2.28], [1.38, 0.76, -2.28], 0.2, { grime: 0.7 }),
+    ...pair([1.38, 0.56, 2.44], [1.38, 0.56, 2.44], 0.17, { grime: 0.6 }),
+  ],
+}
+
 /** 虎式戰車 */
 export const TIGER_SKIN: GroundSkinSpec = {
   paint: HUE.sandYellow,
-  used: 1,
+  used: 1.25,
   nodes: [
     ['TIG_Wheel_', SKIN.roller], ['TIG_Sprocket', SKIN.sprocket], ['TIG_Idler', SKIN.sprocket],
     ['TIG_Grille', SKIN.grate], ['TIG_ExhaustGuard', SKIN.scorched],

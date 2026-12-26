@@ -19,13 +19,14 @@ import { BufferAttribute, Vector3, type BufferGeometry } from 'three'
  * `louver` 側面有散熱縫的引擎蓋、`cab` 鈑金駕駛室、`roller` 外圈包膠的負重輪、`sprocket` 全鋼的主動輪與惰輪
  * （輪軸都朝 x）、`scorched` 被排氣燒過的護罩、`can` 汽油桶、`ammo` 機槍的圓頂彈箱、`plate` 四邊一排螺栓的裝甲板、`bonnet` 前窄後寬的裝甲引擎蓋、`ridge` 中間一道脊與兩側蓋縫、下半截開散熱縫的引擎蓋、`lamp` 頭燈的玻璃、`spoked` 一根根肋條的輪子（大的外圈包膠）、
  * `fuelTank` 橫放的外掛油桶、`vents` 兩側斜面開進氣百葉的引擎室頂蓋、`cast` 鑄造的砲塔、`manhole` 一圈螺栓的圓蓋、`hatch` 砲塔頂的圓艙蓋、
- * `fender` 分成幾段的擋泥板（漆面與 `paint` 相同，但不當成凸塊），這幾種上漆；`wood` 沒上漆的木箱、`rubberTrack` 半履帶車的橡膠履帶、`winch` 纏著鋼索的絞盤、`mesh` 散熱網、`bars` 直條的水箱罩、`grate` 平躺在引擎蓋板上的格柵、`drum` 油桶、
+ * `fender` 分成幾段的擋泥板（漆面與 `paint` 相同，但不當成凸塊）、
+ * `cupola` 一圈觀察窗的指揮塔、`visor` 中間一道縫的觀察口，這幾種上漆；`wood` 沒上漆的木箱、`rubberTrack` 半履帶車的橡膠履帶、`winch` 纏著鋼索的絞盤、`mesh` 散熱網、`bars` 直條的水箱罩、`grate` 平躺在引擎蓋板上的格柵、`drum` 油桶、
  * `hub` 輪圈（輪軸朝 x；不刷白，冬季也是黑的）
  */
 export const SKIN = {
   paint: 0, roller: 1, steel: 2, track: 3, tire: 4, canvas: 5, glass: 6,
   boards: 7, planks: 8, louver: 9, wood: 10, mesh: 11, drum: 12, hub: 13, cab: 14, bars: 15, sprocket: 16, scorched: 17, grate: 18,
-  rubberTrack: 19, can: 20, ammo: 21, plate: 22, winch: 23, bonnet: 24, ridge: 25, lamp: 26, spoked: 27, fuelTank: 28, vents: 29, cast: 30, manhole: 31, hatch: 32, fender: 33,
+  rubberTrack: 19, can: 20, ammo: 21, plate: 22, winch: 23, bonnet: 24, ridge: 25, lamp: 26, spoked: 27, fuelTank: 28, vents: 29, cast: 30, manhole: 31, hatch: 32, fender: 33, cupola: 34, visor: 35,
 } as const
 
 /** GLB 材質名 → 表面種類。表裡沒有的當烤漆 */
@@ -77,6 +78,8 @@ export interface GroundSkinSpec {
     readonly y: number; readonly z: number; readonly r: number; readonly hood?: number
     /** 顏色（sRGB）。省略 = 灰白 */
     readonly color?: number
+    /** 畫成黑底白邊的十字，不是星星 */
+    readonly cross?: boolean
     /** 引擎蓋那一顆外面加一圈，保險桿中間多一顆小的 */
     readonly ringed?: boolean
   }
@@ -166,7 +169,7 @@ const LUMP = { long: 1.25, thin: 0.05, above: 0.5 }
 /** 一台最多幾塊凸塊；多的不畫 */
 export const SKIN_LUMPS = 32
 /** 會被當成凸塊的種類。著色器在凸塊自己的下緣畫髒的也是這幾種（`render/groundSkin.ts`） */
-const LUMP_KINDS: ReadonlySet<number> = new Set([SKIN.paint, SKIN.cast, SKIN.manhole])
+const LUMP_KINDS: ReadonlySet<number> = new Set([SKIN.paint, SKIN.cast, SKIN.manhole, SKIN.visor])
 
 /**
  * 貼在車身上的小凸塊（艙門、護蓋、鉤座、工具箱）下緣積的髒：每一塊沿著最低的那一邊一條。
