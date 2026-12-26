@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   burstTimesBetween, BURN_EVERY, BURNS, createGroundBattle, INFANTRY_BURST_PERIOD, INFANTRY_BURST_SECONDS,
-  INFANTRY_ROUNDS_PER_SECOND, MORTAR_ELEVATION, MORTAR_OPENING, MORTAR_RANGE_MAX, MORTAR_RANGE_MIN,
+  INFANTRY_ROUNDS_PER_SECOND, RIFLE_MUZZLES, MORTAR_ELEVATION, MORTAR_OPENING, MORTAR_RANGE_MAX, MORTAR_RANGE_MIN,
   MORTAR_ROUND_GAP, MORTAR_SCATTER, MORTAR_VOLLEY_PERIOD, MORTAR_VOLLEY_ROUNDS, nearestEnemy, shotTimesBetween, SHOT_JITTER, WRECK_SMOKE_SECONDS,
 } from '../../src/render/groundBattle'
 import { solveArc, type ArcShot } from '../../src/render/arc'
@@ -588,7 +588,7 @@ describe('砲口聲的通報', () => {
     gb.dispose()
   })
 
-  it('步兵每開一槍通報一次，砲口在人的高度', () => {
+  it('步兵每開一槍通報一次，砲口在趴著的那幾支槍的槍口', () => {
     const { gb, shots } = battle(['infantry'], 0.5)
     const a = createGroundTarget(0, 'infantry', 'blue', 0, 0, 0)
     const b = createGroundTarget(1, 'infantry', 'red', 300, 0, 0)
@@ -597,8 +597,9 @@ describe('砲口聲的通報', () => {
     expect(shots).toHaveLength(gb.shots)
     expect(new Set(shots.map((s) => s.unit))).toEqual(new Set(['infantry']))
     for (const s of shots) {
-      expect(s.y).toBeGreaterThan(1)
-      expect(s.y).toBeLessThan(2)
+      const origin = [a, b].map((t) => t.position.x)
+      expect(RIFLE_MUZZLES.some((m) => origin.some((x) =>
+        Math.hypot(s.x - x - m.x, s.y - m.y, s.z - m.z) < 1e-6))).toBe(true)
     }
     gb.dispose()
   })

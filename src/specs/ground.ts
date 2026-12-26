@@ -54,7 +54,7 @@ export interface GroundUnit {
   /** 真車全高，m。 */
   realHeight: number
   /**
-   * 這一種是人。**人死了不爆炸、不起火、不冒煙**：呈現上只是人不見了。
+   * 這一種是人：隨地面傾斜。**人死了不爆炸、不起火、不冒煙**：呈現上只是人不見了。
    * 擊毀事件照推（計數與通報照常），只有畫面與音效略過。
    */
   personnel?: true
@@ -108,14 +108,14 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
     hull: [groundBox([-1.78, 0.00, -3.20], [1.78, 2.93, 3.10])],
   },
   {
-    id: 'infantry', note: '步兵一個班（五根圓柱）— 德 M4 勒熱夫，兩邊都有',
-    realLength: 2.4, realWidth: 6.4, realHeight: 1.4, personnel: true,
-    hull: [measuredBox([0, 0.6999999940395356, -0.19999998807907104], [3.1732051372528076, 0.6999999821186065, 1.199999988079071])],
+    id: 'infantry', note: '步兵一個班，趴著射擊的五個人 — 德 M4 勒熱夫，兩邊都有',
+    realLength: 3.77, realWidth: 6.42, realHeight: 0.44, personnel: true,
+    hull: [groundBox([-3.21, 0.00, -2.27], [3.21, 0.44, 1.50])],
   },
   {
-    id: 'mortar', note: '迫擊砲班（用步兵班的模型）— 德 M4 勒熱夫，兩邊都有',
-    realLength: 2.4, realWidth: 6.4, realHeight: 1.4, personnel: true,
-    hull: [measuredBox([0, 0.6999999940395356, -0.19999998807907104], [3.1732051372528076, 0.6999999821186065, 1.199999988079071])],
+    id: 'mortar', note: '迫擊砲班，一門砲與蹲著的三個人 — 德 M4 勒熱夫，兩邊都有',
+    realLength: 1.96, realWidth: 2.15, realHeight: 1.13, personnel: true,
+    hull: [groundBox([-1.23, 0.00, -0.48], [0.92, 1.13, 1.48])],
   },
   {
     id: 'truck', note: '蘇軍 3 噸卡車 ZIS-5',

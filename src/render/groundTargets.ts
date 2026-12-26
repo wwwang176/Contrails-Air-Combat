@@ -8,7 +8,7 @@ import {
 } from './geometry/ground/parked'
 import { useAircraftLod } from './geometry/buildAircraft'
 import { GUN_TURRET_KEY, type GunTurretParts } from './geometry/ground/turret'
-import { disposeLivery, liveryGeometry } from './geometry/ground/livery'
+import { disposeLivery, liveryGeometry, uniformGeometry } from './geometry/ground/livery'
 import { createGroundGunShots, groundGunMuzzleOf, readGroundGunMuzzle, type GroundGunSource } from './groundGunShots'
 import { createGroundMuzzles } from './groundMuzzles'
 import { createGroundVehicleBatch, type GroundModelPart } from './groundVehicleBatch'
@@ -218,7 +218,8 @@ export function createGroundModels(
     const nth = placedCount.get(t.unit.id) ?? 0
     placedCount.set(t.unit.id, nth + 1)
     const variant = nth % groundVariants(t.unit)
-    const key = `${t.unit.id}#${variant}`
+    const man = t.unit.personnel === true
+    const key = `${t.unit.id}#${variant}${man ? t.team : ''}`
     let pair = byId.get(key)
     if (pair === undefined) {
       const { model, lodModel } = GROUND_MODELS[t.unit.id]
@@ -226,10 +227,12 @@ export function createGroundModels(
       if ('build' in model) {
         owned.push(hi)
         if (t.unit.id in PLANT_BUILDERS) markStructures(hi)
-      } else hi = paintedGeometry(hi)
+      } else if (man) owned.push(hi = uniformGeometry(hi, t.team))
+      else hi = paintedGeometry(hi)
       let lo = groundLodGeometry(t.unit)
       if (lo !== null && lodModel !== undefined) {
-        if ('build' in lodModel) owned.push(lo)
+        if (man) owned.push(lo = uniformGeometry(lo, t.team))
+        else if ('build' in lodModel) owned.push(lo)
         else lo = paintedGeometry(lo)
       }
       pair = { hi, lo }

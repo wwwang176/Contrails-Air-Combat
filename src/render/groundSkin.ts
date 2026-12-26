@@ -1358,6 +1358,93 @@ if (uGroundSkin > 0.5) {
     mud = 0.0;
     // 開著燈：整面反射鏡都是光，只剩鋼條與燈架的影子
     totalEmissiveRadiance += uSkinLit * glass * vec3(0.75, 0.82, 1.0) * mix(7.0, 3.0, smoothstep(0.2, 0.78, r)) * (1.0 - 0.75 * front) * (1.0 - 0.4 * stand);
+  } else if (${is(SKIN.uniform)} || ${is(SKIN.helmet)}) {
+    // 人。趴著的朝 −z，蹲著的朝砲管（模型原點）；零件的外框是斜的，所以前後都從外框中心量
+    bool crouch = vSkinSize.y > 0.45 || at.y > 0.5;
+    vec3 c = vSkinPart - 0.5 * vSkinSize;
+    vec2 fwd = crouch ? -normalize(at.xz - c.xz + vec2(1.0e-4)) : vec2(0.0, -1.0);
+    float ahead2 = dot(c.xz, fwd), sideways = dot(c.xz, vec2(-fwd.y, fwd.x));
+    float facing = dot(N.xz, fwd);
+    vec3 leather = vec3(0.026, 0.02, 0.015), flesh = vec3(0.36, 0.2, 0.135);
+    if (${is(SKIN.helmet)}) {
+      // 盔緣以下：前面是臉，兩側與後面是頭髮與衣領
+      float high = vSkinPart.y / vSkinSize.y;
+      col *= 1.0 + 0.2 * mid.w + 0.15 * big.w;
+      col = mix(col, col * 1.5 + 0.01, 0.4 * smoothstep(0.75, 1.0, high));
+      float below = 1.0 - smoothstep(0.42, 0.44 + px / vSkinSize.y, high);
+      vec3 head = mix(vec3(0.05, 0.036, 0.024), flesh, smoothstep(0.15, 0.4, facing));
+      // 眉眼的影子
+      head *= 1.0 - 0.45 * smoothstep(0.15, 0.4, facing) * smoothstep(0.24, 0.4, high);
+      col = mix(col, head, below);
+      col *= 1.0 - 0.5 * (1.0 - smoothstep(0.02, 0.05 + px / vSkinSize.y, abs(high - 0.43)));
+      rough = mix(0.72, 0.85, below);
+    } else {
+      float crease = texture(uDetail, vec3(at.xz / 0.9 + at.y / 1.3 + shift.xy, ${G}), 0.0).b * 2.0 - 1.0;
+      col *= 1.0 + 0.3 * crease * seen + 0.16 * mid.w + 0.1 * big.w;
+      float boot, belt = 0.0, pack = 0.0, hand = 0.0, strap = 0.0, split = 0.0;
+      if (crouch) {
+        boot = 1.0 - smoothstep(0.13, 0.14 + px, at.y);
+        belt = vSkinSize.y > 0.6 ? 1.0 - smoothstep(0.022, 0.026 + px, abs(at.y - 0.42)) : 0.0;
+        vec2 q = abs(vec2(sideways, at.y - 0.64)) - vec2(0.13, 0.13);
+        pack = step(facing, -0.4) * (1.0 - smoothstep(0.0, 0.004 + px, max(q.x, q.y)));
+        // 垂在兩側的手臂
+        split = step(0.42, at.y) * (1.0 - smoothstep(0.006, 0.02 + px, abs(abs(sideways) - 0.17))) * step(0.3, abs(facing));
+      } else {
+        // 從肩膀往腳的方向，m。腿是另外一塊，低模的腿和身體連在一起
+        bool leg = vSkinSize.y < 0.25, whole = vSkinSize.z > 1.1;
+        float down = vSkinPart.z;
+        boot = leg || whole ? smoothstep(-0.32, -0.3 + px, down - vSkinSize.z) : 0.0;
+        if (!leg) {
+          belt = 1.0 - smoothstep(0.022, 0.026 + px, abs(down - 0.52));
+          vec2 q = abs(vec2(sideways, down - 0.36)) - vec2(0.105, 0.11);
+          pack = step(0.35, N.y) * (1.0 - smoothstep(0.0, 0.004 + px, max(q.x, q.y)));
+          strap = step(0.35, N.y) * step(down, 0.26) * (1.0 - smoothstep(0.012, 0.016 + px, abs(abs(sideways) - 0.09)));
+          // 撐在前面握槍的手
+          hand = step(0.3, facing) * (1.0 - smoothstep(0.045, 0.05 + px, length(vec2(abs(sideways) - 0.07, at.y - 0.17))));
+          // 兩腿之間
+          split = whole ? smoothstep(0.62, 0.68, down) * (1.0 - smoothstep(0.012, 0.03 + px, abs(sideways))) : 0.0;
+        }
+      }
+      col *= 1.0 - 0.7 * split;
+      col = mix(col, leather, 0.9 * max(max(boot, belt), strap));
+      // 背包：帆布的，邊緣一圈影子，中間一道蓋子的縫
+      col = mix(col, vec3(0.14, 0.108, 0.062) * (1.0 + 0.3 * crease), pack);
+      col = mix(col, flesh * 0.9, hand);
+      rough = mix(0.96, 0.7, boot);
+    }
+    metal = 0.0;
+    bump = 0.05;
+    dust *= 0.5;
+    mud *= 0.3;
+  } else if (${is(SKIN.rifle)}) {
+    // 步槍：前面一截槍管，後面木托，槍機一段是鋼的
+    float down = vSkinPart.z;
+    float grain = texture(uDetail, vec3(at.z / 1.2, at.x * 9.0, ${G}), 0.0).b * 2.0 - 1.0;
+    float metalPart = max(1.0 - smoothstep(0.2, 0.205 + px, down), smoothstep(0.5, 0.505, down) * (1.0 - smoothstep(0.6, 0.605 + px, down)) * step(0.3, N.y));
+    col = mix(vec3(0.115, 0.06, 0.028) * (1.0 + 0.35 * grain), vec3(0.03, 0.031, 0.033), metalPart);
+    rough = mix(0.6, 0.42, metalPart);
+    metal = 0.4 * metalPart;
+    dust *= 0.4;
+    mud *= 0.2;
+  } else if (${is(SKIN.mortarTube)}) {
+    // 迫擊砲：漆成綠的管子，砲口一圈磨亮的箍、中間固定腳架的箍，底下一塊座板
+    vec3 axis = normalize(vec3(0.0, 1.1, -0.66));
+    float along = dot(at - vec3(0.0, 0.0, 0.4), axis);
+    bool leg = vSkinSize.x > 0.2;
+    col = uSkinPaint[int(vSkinKind.y + 0.5)] * (0.8 + 0.25 * mid.w);
+    if (!leg) {
+      float hoop = max(smoothstep(1.2, 1.205 + px, along), 1.0 - smoothstep(0.035, 0.04 + px, abs(along - 0.93)));
+      col = mix(col, vec3(0.1, 0.098, 0.09), 0.7 * hoop);
+      col *= 1.0 - 0.6 * (1.0 - smoothstep(0.008, 0.02 + px, min(abs(along - 1.2), abs(abs(along - 0.93) - 0.045))));
+      float bore = length(at - vec3(0.0, 0.0, 0.4) - axis * along);
+      if (dot(N, axis) > 0.7) col = mix(col, vec3(0.006), 1.0 - smoothstep(0.042, 0.045 + px, bore));
+      col = mix(col, vec3(0.05, 0.045, 0.035), 1.0 - smoothstep(0.08, 0.1, along));
+    }
+    col = mix(col, vec3(0.13, 0.125, 0.115), 0.3 * edge * seen);
+    metal = 0.15;
+    rough = 0.62;
+    dust *= 0.6;
+    mud *= 0.5;
   } else if (${is(SKIN.bars)}) {
     // 直條的水箱罩：深色的水箱前面一根根直條，中間一道橫的
     float slat = abs(fract(vSkinPart.x / 0.046) - 0.5) * 0.046;

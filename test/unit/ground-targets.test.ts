@@ -30,7 +30,7 @@ function fieldWith(id: 'tank' | 'truck' = 'truck', heading = 0): { world: World;
 }
 
 /**
- * 從 (x, 1, −40) 朝 +Z 打一發，跑到它消失或飛過為止。
+ * 從 (x, y, −40) 朝 +Z 打一發，跑到它消失或飛過為止。
  *
  * 【team 0 是藍隊】與 `Projectiles.team` 的編碼相同（船那一段
  * `(sh.team === 'blue' ? 0 : 1) === ownerTeam`）。
@@ -39,8 +39,8 @@ function fieldWith(id: 'tank' | 'truck' = 'truck', heading = 0): { world: World;
  * 飛機，隨便一個反查不到人的索引就好；兇手於是記成 −1。
  */
 const NOBODY = 7
-function shoot(world: World, x: number, team = 0, damage = 100, caliber = 20): void {
-  world.projectiles.spawn(x, 1, -40, 0, 0, 800, damage, NOBODY, team, 0.5, caliber)
+function shoot(world: World, x: number, team = 0, damage = 100, caliber = 20, y = 1): void {
+  world.projectiles.spawn(x, y, -40, 0, 0, 800, damage, NOBODY, team, 0.5, caliber)
   for (let i = 0; i < 60; i++) world.step(DT)
 }
 
@@ -96,7 +96,8 @@ describe('子彈打地面目標', () => {
       world.groundAt = () => 0
       world.waterAt = () => -Infinity
       world.groundTargets.push(createGroundTarget(0, id, 'red', 0, 0, 0))
-      shoot(world, 0)
+      // 趴著的人只有 0.44 m 高
+      shoot(world, 0, 0, 100, 20, 0.3)
       expect(world.materialHits.count, id).toBe(1)
       expect(world.materialHits.data[3], id).toBe(material)
     }

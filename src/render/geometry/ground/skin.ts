@@ -26,6 +26,7 @@ import { BufferAttribute, Vector3, type BufferGeometry } from 'three'
  * `deck`／`outrigger`／`tray`／`hood`／`cheek`／`sight`／`turntable`／`tube`／`fuzer`／`handwheel` 90 mm 高射砲的
  * 打孔平台、支腳、送彈槽、砲尾罩、側板、瞄準箱、迴旋盤、砲管、信管裝定機、手輪，這幾種上漆；`wood` 沒上漆的木箱、`rubberTrack` 半履帶車的橡膠履帶、`winch` 纏著鋼索的絞盤、`mesh` 散熱網、`bars` 直條的水箱罩、`grate` 平躺在引擎蓋板上的格柵、`drum` 油桶、
  * `drumShell`／`diskWheel`／`ventHood`／`socketBox`／`yoke`／`swivel` 探照燈的燈筒、六根肋的盤輪、筒頂通風罩、接線箱、托架、轉座，`searchGlass` 是它的鏡面、
+ * `uniform`／`helmet`／`rifle`／`mortarTube` 步兵的軍服（連靴子、背包、手）、鋼盔（連臉）、步槍、迫擊砲管、
  * `hub` 輪圈（輪軸朝 x；不刷白，冬季也是黑的）
  */
 export const SKIN = {
@@ -35,6 +36,7 @@ export const SKIN = {
   glacis: 39, nose: 40, turret: 41, mantlet: 42, bogie: 43,
   deck: 44, outrigger: 45, tray: 46, hood: 47, cheek: 48, sight: 49, turntable: 50, tube: 51, fuzer: 52, handwheel: 53,
   drumShell: 54, searchGlass: 55, diskWheel: 56, ventHood: 57, socketBox: 58, yoke: 59, swivel: 60,
+  uniform: 61, helmet: 62, rifle: 63, mortarTube: 64,
 } as const
 
 /** GLB 材質名 → 表面種類。表裡沒有的當烤漆 */

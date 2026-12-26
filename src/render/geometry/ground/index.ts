@@ -7,9 +7,8 @@ import { buildBoxcar, buildFlatcar, buildLocomotive, buildTender } from './train
 import { PLANT_BUILDERS } from './plant'
 import { buildBombDump, buildFuelDump, FUEL_DUMP_LAYOUTS } from './dump'
 import { bakeParkedAircraft } from './parked'
-import { buildInfantrySquad } from './infantry'
 import type { GroundSkinSpec } from './skin'
-import { BLITZ_SKIN, CCKW_SKIN, T34_SKIN, M4A3_SKIN, M1_SKIN, ZIS3_SKIN, PANZER4_SKIN, F18_SKIN, M16_SKIN, TIGER_SKIN, F38_SKIN, ZIS5_SKIN, Z15_SKIN } from './stains'
+import { BLITZ_SKIN, CCKW_SKIN, T34_SKIN, M4A3_SKIN, M1_SKIN, ZIS3_SKIN, PANZER4_SKIN, F18_SKIN, M16_SKIN, TIGER_SKIN, F38_SKIN, ZIS5_SKIN, Z15_SKIN, INFANTRY_SKIN, MORTAR_SKIN } from './stains'
 
 /**
  * 地面單位的幾何來源：GLB 的路徑，或程式化的建構函數。兩條路的產物相同（一顆
@@ -95,9 +94,17 @@ export const GROUND_MODELS: Readonly<Record<GroundUnitId, GroundModelSet>> = {
     skin: TIGER_SKIN,
     lodModel: { glb: '/models/tiger_lod2.glb', barrelNodes: ['TIG_Gun'], turret: { traverse: 'TIG_Traverse', elevate: 'TIG_Elevate' } },
   },
-  infantry: { model: { build: buildInfantrySquad } },
-  // 迫擊砲班：遠處看是一群人，與步兵班同一個模型
-  mortar: { model: { build: buildInfantrySquad } },
+  // 兩隊共用一支，軍服的顏色照隊伍換（`livery.ts` 的 `uniformGeometry`）
+  infantry: {
+    model: { glb: '/models/infantry.glb', barrelNodes: [] },
+    skin: INFANTRY_SKIN,
+    lodModel: { glb: '/models/infantry_lod2.glb', barrelNodes: [] },
+  },
+  mortar: {
+    model: { glb: '/models/mortar.glb', barrelNodes: [] },
+    skin: MORTAR_SKIN,
+    lodModel: { glb: '/models/mortar_lod2.glb', barrelNodes: [] },
+  },
   truck: {
     model: { glb: '/models/zis5.glb', barrelNodes: [] },
     skin: ZIS5_SKIN,

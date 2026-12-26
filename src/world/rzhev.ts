@@ -258,7 +258,7 @@ export const GERMAN_MORTARS: readonly Spot[] = ([
 ] as const).map(([lx, lz]) => spot(lx, lz, 180))
 
 /**
- * 蘇軍迫擊砲（模型用步兵班）：4 門，兩個排各兩門，在步兵與縱隊集結位置的後面（lz +640 …
+ * 蘇軍迫擊砲：4 門，兩個排各兩門，在步兵與縱隊集結位置的後面（lz +640 …
  * +680）
  */
 export const SOVIET_MORTARS: readonly Spot[] = ([

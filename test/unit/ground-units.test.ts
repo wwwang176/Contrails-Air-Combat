@@ -175,7 +175,7 @@ describe('地面單位', () => {
     const low = meshes[3]!.geometry
     expect(low).not.toBe(high)
     expect(meshes[4]!.geometry).toBe(low)
-    expect(models.lodState()).toEqual({ withLod: 3, far: 3 })
+    expect(models.lodState()).toEqual({ withLod: 5, far: 5 })
     const spies = [tank, mortar, high, low].map((g) => vi.spyOn(g, 'dispose'))
     try {
       models.dispose()
@@ -239,7 +239,7 @@ describe('地面單位', () => {
   for (const u of GROUND_UNITS) {
     describe(u.id, () => {
       const { model } = GROUND_MODELS[u.id]
-      if (['infantry', 'mortar', 'locomotive', 'tender', 'boxcar', 'flatcar', 'fuelDump', 'bombDump'].includes(u.id)) {
+      if (['locomotive', 'tender', 'boxcar', 'flatcar', 'fuelDump', 'bombDump'].includes(u.id)) {
         it('實測命中盒與程序化模型的精確邊界一致', () => {
           const bounds = boundsOf(u)
           expect(u.hull).toHaveLength(1)

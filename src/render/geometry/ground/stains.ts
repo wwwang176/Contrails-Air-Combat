@@ -471,3 +471,17 @@ export const Z15_SKIN: GroundSkinSpec = {
     ...pair([0.74, 0.28, 0.87], [0.74, 0.28, 0.87], 0.14, { grime: 0.8 }),
   ],
 }
+
+/** 步兵班：趴著射擊的五個人 */
+export const INFANTRY_SKIN: GroundSkinSpec = {
+  paint: HUE.armyGreen,
+  nodes: [['INF_Body', SKIN.uniform], ['INF_Leg', SKIN.uniform], ['INF_Helmet', SKIN.helmet], ['INF_Rifle', SKIN.rifle]],
+  stains: [],
+}
+
+/** 迫擊砲班：一門砲與蹲著的三個人 */
+export const MORTAR_SKIN: GroundSkinSpec = {
+  paint: HUE.armyGreen,
+  nodes: [['MTR_Body', SKIN.uniform], ['MTR_Leg', SKIN.uniform], ['MTR_Helmet', SKIN.helmet], ['MTR_Tube', SKIN.mortarTube], ['MTR_Bipod', SKIN.mortarTube]],
+  stains: [stain([0, 1.1, -0.26], [0, 1.0, -0.2], 0.16, { grime: 0.8 })],
+}

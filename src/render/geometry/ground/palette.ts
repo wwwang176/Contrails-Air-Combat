@@ -79,6 +79,12 @@ function plantShades(): Record<string, number> {
 }
 
 
+/** 兩隊的軍服與鋼盔。藍隊是德軍的野戰灰，紅隊是蘇軍的卡其 */
+export const UNIFORMS = {
+  blue: { cloth: 0x5e6454, helmet: 0x3d443d },
+  red: { cloth: 0x7f7150, helmet: 0x56603a },
+} as const
+
 /** GLB 材質名 → 遊戲顏色。**名字與各地面單位 GLB 的材質名一致，GLB 換了要跟著對。** */
 export const GLB_MATERIALS: Readonly<Record<string, number>> = {
   LP_ArmorGreen: HUE.armyGreen,

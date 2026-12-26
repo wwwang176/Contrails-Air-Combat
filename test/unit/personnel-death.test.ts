@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { Vector3 } from 'three'
 import { GROUND_UNITS } from '../../src/specs/ground'
 import { createGroundModels } from '../../src/render/groundTargets'
+import { preloadGroundModels } from '../../src/render/geometry/ground'
 import { createGroundTarget } from '../../src/world/groundTargets'
 import { createImpacts, pushImpact } from '../../src/world/events'
 import { queueExplosionCues } from '../../src/audio/explosionCues'
@@ -15,6 +17,13 @@ const body = (from: string, to: string): string => {
   const at = PRESENTATION.indexOf(from)
   return PRESENTATION.slice(at, PRESENTATION.indexOf(to, at))
 }
+
+beforeAll(async () => {
+  await preloadGroundModels(async (url) => {
+    const b = readFileSync(`public${url}`)
+    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer
+  })
+})
 
 describe('人死不爆炸', () => {
   it('只有步兵與迫擊砲（砲組）是人', () => {

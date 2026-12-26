@@ -6,11 +6,12 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEG } from '../core/math'
+import type { Team } from '../world/team'
 import { groundUnitName } from '../i18n/names'
 import { GROUND_UNITS, TRAIN_CONSIST, type GroundUnit, type GroundUnitId } from '../specs/ground'
 import { GROUND_MODELS, groundGeometry, groundLodGeometry, preloadGroundModels } from '../render/geometry/ground'
 import { GUN_TURRET_KEY, type GunTurretParts } from '../render/geometry/ground/turret'
-import { liveryGeometry } from '../render/geometry/ground/livery'
+import { liveryGeometry, uniformGeometry } from '../render/geometry/ground/livery'
 import { GROUND_SKIN, installGroundSkin } from '../render/groundSkin'
 import { createEnvironment, enableReflection } from '../render/environment'
 import { DAY_PALETTES } from '../render/timeOfDay'
@@ -130,6 +131,8 @@ function buildTrack(len: number): BufferGeometry {
 
 interface Entry {
   unit: GroundUnit
+  /** 名牌與按鈕上的字；兩隊的步兵各一個 */
+  label: string
   group: Group
   /** 世界座標的包圍盒，不含名牌。相機取景用。 */
   bounds: Box3
@@ -178,9 +181,12 @@ function hitFrames(unit: GroundUnit): Group {
 /** 在遊戲裡掛著模擬砲位、照防空砲的仰角範圍轉的那幾種（`battle/missionSpawns.ts` 的 `placeGround`） */
 const AA_UNITS: ReadonlySet<GroundUnitId> = new Set<GroundUnitId>(['flakHeavy', 'flakLight', 'usFlakTrack', 'usFlakHeavy'])
 
-/** 把一個單位擺進場景，附上名牌。 */
-function place(unit: GroundUnit, x: number, z: number, ry: number): Entry {
-  const geo = groundGeometry(unit)
+/** 把一個單位擺進場景，附上名牌。`team` 只給人：穿哪一隊的軍服 */
+function place(unit: GroundUnit, x: number, z: number, ry: number, team?: Team): Entry {
+  const dress = (g: BufferGeometry): BufferGeometry => (team === undefined ? g : uniformGeometry(g, team))
+  const geo = dress(groundGeometry(unit))
+  const lowGeo = groundLodGeometry(unit)
+  const label = groundUnitName(unit.id) + (team === undefined ? '' : team === 'blue' ? '（德）' : '（蘇）')
   const group = new Group()
   group.position.set(x, 0, z)
   group.rotation.y = ry
@@ -214,8 +220,8 @@ function place(unit: GroundUnit, x: number, z: number, ry: number): Entry {
   group.add(hits)
 
   const local = new Box3().setFromObject(mesh)
-  const plate = nameplate(groundUnitName(unit.id))
-  plate.position.set(0, local.max.y + 1.3, 0)
+  const plate = nameplate(label)
+  plate.position.set(0, local.max.y + (team === undefined ? 1.3 : 2.6), 0)
   group.add(plate)
 
   scene.add(group)
@@ -226,10 +232,10 @@ function place(unit: GroundUnit, x: number, z: number, ry: number): Entry {
   const bounds = new Box3().setFromObject(mesh)
 
   const glb = 'glb' in GROUND_MODELS[unit.id].model
-    ? { base: geo, low: groundLodGeometry(unit), meshes: turret === null ? [mesh] : [mesh, turret.trav, turret.elev] }
+    ? { base: geo, low: lowGeo === null ? null : dress(lowGeo), meshes: turret === null ? [mesh] : [mesh, turret.trav, turret.elev] }
     : null
   if (glb !== null) for (const m of glb.meshes) m.material = skinMaterial
-  return { unit, group, bounds, local, hits, triangles: tri, turret, glb }
+  return { unit, label, group, bounds, local, hits, triangles: tri, turret, glb }
 }
 
 /**
@@ -257,6 +263,13 @@ const TRAIN_Z = 22
     x += half
     entries.push(place(unit, x, 0, 0))
     x += half + ROW_GAP
+  }
+  // 兩隊的軍服各擺一份
+  for (const [id, team] of [['infantry', 'blue'], ['infantry', 'red'], ['mortar', 'blue'], ['mortar', 'red']] as const) {
+    const unit = byId.get(id)!
+    x += unit.realWidth / 2
+    entries.push(place(unit, x, 0, 0, team))
+    x += unit.realWidth / 2 + ROW_GAP
   }
   // 整列往 −X 移，讓它以原點為中心。包圍盒跟著平移就好 —— 重新
   // setFromObject 會把名牌算進來，取景又會被那塊看板撐開。
@@ -392,7 +405,7 @@ function applyOrtho(view: 'side' | 'top' | 'front'): void {
 const listEl = document.getElementById('list') as HTMLDivElement
 const statsEl = document.getElementById('stats') as HTMLDivElement
 
-const buttons = new Map<GroundUnit | null, HTMLButtonElement>()
+const buttons = new Map<string | null, HTMLButtonElement>()
 
 function addButton(label: string, e: Entry | null): void {
   const b = document.createElement('button')
@@ -402,19 +415,19 @@ function addButton(label: string, e: Entry | null): void {
     focus(e)
   })
   listEl.appendChild(b)
-  buttons.set(e === null ? null : e.unit, b)
+  buttons.set(e === null ? null : e.label, b)
 }
 
 addButton('全景', null)
 for (const e of entries) {
   // 同一個單位在列車裡出現兩次（兩節棚車），只放第一顆按鈕。
-  if (buttons.has(e.unit)) continue
-  addButton(groundUnitName(e.unit.id), e)
+  if (buttons.has(e.label)) continue
+  addButton(e.label, e)
 }
 
 function syncButtons(): void {
-  for (const [unit, b] of buttons) {
-    b.classList.toggle('on', unit === (focused === null ? null : focused.unit))
+  for (const [label, b] of buttons) {
+    b.classList.toggle('on', label === (focused === null ? null : focused.label))
   }
 }
 
