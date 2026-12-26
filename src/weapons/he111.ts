@@ -44,14 +44,12 @@ export const HE111_BATTERY: Battery = {
  * ── 位置的來源，逐項標明 ───────────────────────────────────
  *
  * ```
- *   nose     量測  機體 z −2.93（機首尖端 −3.23 之後 0.30）、**偏右 x 0.25**
- *                   —— 真機的機首機槍座就是偏右的，那也是它機首不對稱的
- *                   原因（機首有固定 0.147 的橫向偏心）
- *   dorsal   量測  罩子後端的斜口：上緣 z 2.48、y 1.72，下緣接回機背
- *                   z 2.85、y 1.36；蒙皮點取斜口中心 (0, 1.54, 2.65)，
- *                   槍管從開口伸出去
- *   ventral  量測  吊艙後窗機體 z 4.51…5.51，艙底在 z 4.911 是 −1.077
- *                   （截面中心 −0.732、半高 0.345）；槍口取艙尾 5.30、y −0.85
+ *   nose     量測  機首框架中央的機槍座，**偏右 x 0.148**、y 0.345，
+ *                   機體 z −2.93（機首尖端 −3.23 之後 0.30）
+ *   dorsal   量測  機背罩後段的圓弧玻璃殼中間有一道槍槽；蒙皮點取
+ *                   (0, 1.54, 2.65)，槍管從槽裡伸出去
+ *   ventral  量測  吊艙後端的槍座環；蒙皮點取環的中心 (0, −0.88, 4.90)，
+ *                   槍管從環裡伸出去
  *   beam     量測  出貨 GLB（`he111.glb`）兩側側窗的玻璃：x ±0.70…0.82、
  *                   y 0.33…0.69、z 3.01…4.21，蒙皮點取窗的中心 —— 槍管從玻璃
  *                   中間伸出去
@@ -62,7 +60,7 @@ export const HE111_BATTERY: Battery = {
  * 可以被試飛推翻的形式。五挺全是手持槍，所以旋轉速率一律 90 °/s。
  */
 export const HE111_TURRETS: readonly Turret[] = [
-  { id: 'nose', weapon: MG15, position: muzzleAt(new Vector3(0.25, 0.35, -2.93),
+  { id: 'nose', weapon: MG15, position: muzzleAt(new Vector3(0.148, 0.345, -2.93),
       new Vector3(0, 0, -1)),
     axis: new Vector3(0, 0, -1),
     halfAngle: 40 * DEG, rotationRate: 90 * DEG, guns: 1 },
@@ -74,7 +72,7 @@ export const HE111_TURRETS: readonly Turret[] = [
     halfAngle: 70 * DEG, rotationRate: 90 * DEG, guns: 1 },
   // 【腹艙後是雙聯】H-16 起的 MG 81Z（Zwilling）。這裡用 `guns: 2` 表達 ——
   // 乘的是傷害不是射速，理由見 `turret.ts` 的 `Turret.guns`
-  { id: 'ventral', weapon: MG15, position: muzzleAt(new Vector3(0, -0.85, 5.30),
+  { id: 'ventral', weapon: MG15, position: muzzleAt(new Vector3(0, -0.88, 4.90),
       new Vector3(0, -0.64, 0.77).normalize()),
     axis: new Vector3(0, -0.64, 0.77).normalize(),
     halfAngle: 60 * DEG, rotationRate: 90 * DEG, guns: 2 },

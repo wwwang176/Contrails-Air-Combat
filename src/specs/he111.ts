@@ -380,7 +380,7 @@ export const HE111: AircraftSpec = {
     makeHitBox('wingLeft', [-11.33, 0.76, 0.85], [-9.69, 1.01, 2.42]),             // 補漏 4（wingLeft）
     makeHitBox('wingRight', [9.69, 0.76, 0.85], [11.33, 1.01, 2.42]),             // 補漏 5（wingRight）
     makeHitBox('fuselage', [-0.31, -1.31, 3.59], [0.31, -1.13, 4.74]),             // 補漏 6（fuselage）
-    makeHitBox('fuselage', [-0.46, 1.37, 1.58], [0.46, 1.76, 2.66]),              // 補漏 7（fuselage）
+    makeHitBox('fuselage', [-0.46, 1.10, 1.28], [0.46, 1.76, 3.13]),              // 補漏 7（fuselage）
   ],
 
   battery: HE111_BATTERY,
