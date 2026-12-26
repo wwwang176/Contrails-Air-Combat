@@ -206,6 +206,21 @@ class Livery:
                 * np.clip((x - x0) * soft + 0.5, 0, 1) * np.clip((x1 - x) * soft + 0.5, 0, 1)
             self.im.paste(color, (box[0], box[1]), Image.fromarray((cover * 255).astype(np.uint8)))
 
+    def above_line(self, view, line, color):
+        """側視裡塗滿一條線以上的部分。`line` 是由前到後的 (z, y)，前後端就是線的兩端。
+        邊緣照離線多遠算深淺，斜度小的線才不會一階一階"""
+        box = self.view_box(view)
+        ox, oy = ORIGIN[view]
+        sign = 1 if view == 'left' else -1
+        u = (np.arange(box[0], box[2]) + 0.5) / SS
+        v = (np.arange(box[1], box[3]) + 0.5) / SS
+        z = (u - ox) / self.scale * sign + self.planZ
+        y = -(v - oy) / self.scale + self.sideY
+        edge = np.interp(z, [p[0] for p in line], [p[1] for p in line])
+        inside = (z >= line[0][0]) & (z <= line[-1][0])
+        cover = np.clip((y[:, None] - edge[None, :]) * self.scale / 1.5 + 0.5, 0, 1) * inside[None, :]
+        self.im.paste(color, (box[0], box[1]), Image.fromarray((cover * 255).astype(np.uint8)))
+
     # ── 漆面 ────────────────────────────────────────────────────
     def countershade(self, top, bottom, profile, frac, wave=0.0, seed=1):
         """上下分色：上視全上色、下視全下色，側視照機身輪廓的 frac 高度分界。
