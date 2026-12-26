@@ -11,7 +11,7 @@ import { assetUrl } from '../../core/asset'
 import { countBlades, createPropBlurMaterial } from '../propBlur'
 import { applyLiveryUv, liveryMoveFor, type LiveryLayout } from './livery'
 import { registerReflective } from '../environment'
-import { installCowlDirt, installSkinDetail, type SkinDetail } from './skinDetail'
+import { installCowlDirt, installFramePaint, installSkinDetail, type SkinDetail } from './skinDetail'
 import { smoothNormals } from './smoothNormals'
 
 /**
@@ -240,6 +240,8 @@ export async function parseGlbTemplate(
   registerReflective(accent, 'paint')
   if (def.skin?.cowl !== undefined && ao !== null) installCowlDirt(accent, def.skin.cowl)
   registerReflective(frame, skin)
+  // 換了塗裝顏色的窗框（冬季白漆）磨掉露出原本的漆，其他的露出鋁色
+  if (def.skin !== undefined && ao !== null) installFramePaint(frame, frameColor === def.bodyColor ? 0x74767a : def.bodyColor)
   registerReflective(glass, 'glass')
   const mats = { body, accent, glass, cockpit, frame, inner }
   const owned: { dispose(): void }[] = [body, accent, glass, cockpit, frame, inner]

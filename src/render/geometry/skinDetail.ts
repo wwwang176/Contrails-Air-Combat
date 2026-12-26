@@ -494,3 +494,53 @@ export function installCowlDirt(m: MeshStandardMaterial, c: NonNullable<SkinDeta
   }
   m.customProgramCacheKey = () => `${key()}:cowl`
 }
+
+const FRAME_PARS = `
+varying vec3 vSkin;
+uniform highp sampler2DArray uDetail;
+uniform float uSkinOn;
+uniform vec3 uFrameUnder;
+`
+
+/**
+ * 窗框的漆：大片的褪色、順著氣流的細髒污、磨掉的小碎片。框條只有幾公分寬，花紋的尺寸比機身的小，
+ * 深淺才會在同一根框條上看得出來。碎片在看不清的距離淡掉，遠處不會閃
+ */
+const FRAME_SURFACE = `
+if (uSkinOn > 0.5) {
+  vec3 pb = max(fwidth(vSkin), vec3(1.0e-4));
+  float seen = 1.0 - smoothstep(0.01, 0.05, max(pb.x, max(pb.y, pb.z)));
+  float round = 0.7 * atan(abs(vSkin.x), vSkin.y) + abs(vSkin.x) - vSkin.y + 0.3 * vSkin.x;
+  float fade = texture(uDetail, vec3(round / 2.3 + 0.17, vSkin.z / 3.1, ${G}), 3.0).b * 2.0 - 1.0;
+  float fine = texture(uDetail, vec3(round / 1.9, vSkin.z / 5.2 + 0.4, ${G}), 1.0).b * 2.0 - 1.0;
+  float grain = texture(uDetail, vec3(round / 0.9, vSkin.z / 0.9, ${G})).b * 2.0 - 1.0;
+  vec3 col = diffuseColor.rgb * (1.0 + 0.26 * fade + 0.1 * fine);
+  float grey = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(col, vec3(grey), clamp(0.1 + 0.2 * fade, 0.0, 0.3));
+  float dirt = smoothstep(0.2, 0.8, -fine) * 0.22;
+  col *= 1.0 - dirt;
+  float chip = smoothstep(0.62, 0.74, grain + 0.2 * fade) * 0.55 * seen;
+  diffuseColor.rgb = mix(max(col, vec3(0.0)), uFrameUnder, chip);
+  roughnessFactor = clamp(roughnessFactor - 0.22 * fade + 0.15 * fine + 0.2 * dirt, 0.2, 1.0);
+}
+`
+
+/** 窗框的漆面。`under` 是漆磨掉露出來的顏色；掛在 `registerReflective` 之後 */
+export function installFramePaint(m: MeshStandardMaterial, under: number): void {
+  const compile = m.onBeforeCompile
+  const key = m.customProgramCacheKey.bind(m)
+  const color = new Color(under)
+  m.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer)
+    shader.uniforms['uDetail'] = groundDetailUniforms(4)['uDetail']!
+    shader.uniforms['uSkinOn'] = SKIN_DETAIL.on
+    shader.uniforms['uFrameUnder'] = { value: color }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSkin;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX}`)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>${FRAME_PARS}`)
+      .replace(BEFORE_NORMAL, `${FRAME_SURFACE}${BEFORE_NORMAL}`)
+  }
+  m.customProgramCacheKey = () => `${key()}:frame`
+}
