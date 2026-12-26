@@ -21,7 +21,8 @@ CODE = (28, 28, 30)
 
 NOSE_Z = -2.70
 NOSE_BAND = -2.25
-ANTIGLARE_END = 0.05
+# 接到風擋底
+ANTIGLARE_END = 0.12
 ANTIGLARE_SIDE_Y = 0.30
 ANTIGLARE_HALF_X = 0.30
 
@@ -32,9 +33,11 @@ WING_STAR_R = 0.34
 # 辨識帶：五條，白黑白黑白。翼下的外緣要在翼下標誌的內側
 STRIPE_W = 0.30
 WING_STRIPES_X0 = 1.60
-FUSELAGE_STRIPES_Z0 = 4.50
-FUSELAGE_STRIPES_TOP_Y = 0.15
-FUSELAGE_STRIPES_HALF_X = 0.22
+# 五條的後緣在平尾前緣（z 4.39）前面 0.46 m
+FUSELAGE_STRIPES_Z0 = 2.43
+# 收在標誌兩側白槓的下緣以下
+FUSELAGE_STRIPES_TOP_Y = -0.07
+FUSELAGE_STRIPES_HALF_X = 0.44
 # 上下視裡主翼那一塊的後界（z）。主翼後緣最後到 2.06，平尾搬過來後從 2.56 開始
 WING_REGION_END_Z = 2.3
 
@@ -60,8 +63,7 @@ def main(faces):
 
     # ── 防眩漆與機鼻紅帶 ───────────────────────────────────────
     w = ANTIGLARE_HALF_X
-    L.poly('top', [(-w, NOSE_Z), (w, NOSE_Z), (w, ANTIGLARE_END - 0.2),
-                   (0.0, ANTIGLARE_END), (-w, ANTIGLARE_END - 0.2)], OLIVE)
+    L.poly('top', [(-w, NOSE_Z), (w, NOSE_Z), (w, ANTIGLARE_END), (-w, ANTIGLARE_END)], OLIVE)
     for v in SIDE:
         L.poly(v, [(NOSE_Z, 1.2), (ANTIGLARE_END, 1.2), (ANTIGLARE_END, 0.55),
                    (ANTIGLARE_END - 0.35, ANTIGLARE_SIDE_Y), (NOSE_Z, ANTIGLARE_SIDE_Y)], OLIVE)

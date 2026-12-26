@@ -157,7 +157,7 @@ describe('P-51D 走 GLB', () => {
         matCounts.set(mat, 0)
         mat.addEventListener('dispose', () => matCounts.set(mat, matCounts.get(mat)! + 1))
       }
-      expect(matCounts.size).toBe(5)   // body、accent、glass、cockpit、槳盤的 blur
+      expect(matCounts.size).toBe(6)   // body、accent、glass、cockpit、frame、槳盤的 blur
       const before = [...geoCounts.values()].filter((n) => n === 1).length
       expect(before).toBeGreaterThan(0)   // 併掉的來源在 parse 時就放了
       t.dispose()
