@@ -217,6 +217,44 @@ export const T34_SKIN: GroundSkinSpec = {
   ],
 }
 
+/** M1 90 mm 高射砲 */
+export const M1_SKIN: GroundSkinSpec = {
+  paint: HUE.armyGreen,
+  used: 0.7, grubby: 0.6,
+  nodes: [
+    ['M1_PlatformLeg', SKIN.paint], ['M1_Platform', SKIN.deck], ['M1_Outrigger', SKIN.outrigger], ['M1_CradleTray', SKIN.tray],
+    ['M1_CradleHood', SKIN.hood], ['M1_Cheek', SKIN.cheek], ['M1_SightBox', SKIN.sight], ['M1_SightWheel', SKIN.handwheel],
+    ['M1_Turntable', SKIN.turntable], ['M1_Barrel_', SKIN.tube], ['M1_FuzeSetterArm', SKIN.paint], ['M1_FuzeSetter', SKIN.fuzer],
+    ['M1_EquilibratorCap', SKIN.cast], ['M1_Equilibrator', SKIN.fuelTank], ['M1_Recuperator', SKIN.fuelTank],
+    ['M1_GearHousing', SKIN.cast], ['M1_GearBox', SKIN.cast], ['M1_SightGear', SKIN.cast],
+  ],
+  stains: [
+    // 砲口
+    stain([0, 1.78, -4.1], [0, 1.78, -3.95], 0.4, { grime: 0.8 }),
+    // 砲尾與送彈槽：油污，砲彈推進去磨亮
+    stain([0, 1.85, 0.7], [0, 2.0, 0.0], 0.28, { grime: 0.7, wear: 0.8 }),
+    // 砲身在滑槽上前後滑
+    stain([0, 1.72, -2.0], [0, 1.7, -1.0], 0.2, { grime: 0.7, wear: 0.4 }),
+    // 砲耳、俯仰齒弧
+    ...pair([0.4, 1.5, 0.5], [0.4, 1.5, 0.5], 0.24, { grime: 0.75 }),
+    stain([0, 1.0, 0.0], [0, 1.5, 0.4], 0.2, { grime: 0.7 }),
+    // 迴旋盤滲出來的油
+    ...pair([0.5, 0.68, -0.3], [0.5, 0.68, 0.3], 0.26, { grime: 0.75 }),
+    stain([-0.3, 0.42, 0.6], [0.3, 0.42, 0.6], 0.28, { grime: 0.6 }),
+    // 平台：裝填手來回踩的後半圈與兩側操作手站的地方磨亮
+    stain([-0.8, 0.41, 1.3], [0.8, 0.41, 1.3], 0.6, { wear: 1 }),
+    ...pair([1.15, 0.41, -0.3], [1.15, 0.41, 0.4], 0.45, { wear: 0.9 }),
+    // 手輪、座椅、信管裝定機
+    ...pair([0.72, 1.3, -0.2], [0.72, 1.3, -0.2], 0.2, { wear: 1 }),
+    stain([-0.62, 1.03, -0.9], [-0.62, 1.03, -0.9], 0.24, { wear: 1 }),
+    stain([-0.5, 1.34, 0.45], [-0.5, 1.34, 0.3], 0.2, { wear: 0.9, grime: 0.4 }),
+    // 支腳末端插在泥裡，把手常被抓
+    ...pair([4.5, 0.15, 0], [4.5, 0.15, 0], 0.35, { wear: 0.8 }),
+    stain([0, 0.15, 4.5], [0, 0.15, 4.5], 0.35, { wear: 0.8 }),
+    stain([0, 0.15, -4.5], [0, 0.15, -4.5], 0.35, { wear: 0.8 }),
+  ],
+}
+
 /** M4A3 雪曼 */
 export const M4A3_SKIN: GroundSkinSpec = {
   paint: HUE.armyGreen,

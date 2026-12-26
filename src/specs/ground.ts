@@ -154,8 +154,13 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
   },
   {
     id: 'usFlakHeavy', note: '美軍 90 mm M1A1 重高砲 — 日 M2 雷伊泰灘頭',
-    realLength: 7.70, realWidth: 7.10, realHeight: 2.11,
-    hull: [groundBox([-3.55, 0.00, -3.55], [3.55, 2.11, 3.55])],
+    // 平台與砲一塊、前後與左右的支腳各一塊：支腳之間的空地不算命中
+    realLength: 9.40, realWidth: 9.40, realHeight: 2.12,
+    hull: [
+      groundBox([-2.08, 0.00, -2.08], [2.08, 2.12, 2.08]),
+      groundBox([-0.15, 0.00, -4.70], [0.15, 0.33, 4.70]),
+      groundBox([-4.70, 0.00, -0.15], [4.70, 0.33, 0.15]),
+    ],
   },
   {
     id: 'locomotive', note: '蒸汽機車 — 盟 M3 諾曼第斷軌',

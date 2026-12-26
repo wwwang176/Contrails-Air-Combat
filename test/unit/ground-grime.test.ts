@@ -268,7 +268,7 @@ describe('灰土', () => {
 })
 
 describe('材質', () => {
-  it('車輛與地面砲讀髒污圖；步兵、火車不讀', async () => {
+  it('沒登記 skin 的車輛讀髒污圖；步兵、火車不讀', async () => {
     vi.resetModules()
     const tex = new Texture()
     vi.doMock('../../src/render/groundGrime', async (orig) => ({
@@ -279,20 +279,18 @@ describe('材質', () => {
     const { preloadGroundModels } = await import('../../src/render/geometry/ground')
     const { createGroundTarget } = await import('../../src/world/groundTargets')
     await preloadGroundModels(readPublic)
-    const targets = (['usFlakHeavy', 'usFlakHeavy', 'infantry', 'locomotive'] as const)
+    const { createGroundVehicleMaterials } = await import('../../src/render/groundVehicleMaterial')
+    const materials = createGroundVehicleMaterials(new MeshStandardMaterial())
+    expect(materials.of(new BufferGeometry()).map).toBe(tex)
+    materials.dispose()
+    const targets = (['infantry', 'locomotive'] as const)
       .map((id, i) => createGroundTarget(i, id, 'red', i * 20, 0, 0))
     const models = createGroundModels(targets)
-    type Part = { material: MeshStandardMaterial; children: Part[] }
-    const parts = models.object.children.slice(0, 4) as unknown as Part[]
+    const parts = models.object.children.slice(0, 2) as unknown as { material: MeshStandardMaterial }[]
     const maps = () => parts.map((m) => m.material.map)
-    expect(maps()).toEqual([tex, tex, null, null])
-    // 【每一幀照存活換材質】換回存活的那一份也要是讀髒污的 —— 換成 `live` 的話合批那一池
-    // 對不上材質，整批車輛藏起來（遊戲與主選單短片的車輛整個消失）
+    expect(maps()).toEqual([null, null])
     models.update(targets, new Vector3(), 0)
-    expect(maps()).toEqual([tex, tex, null, null])
-    const turret = parts[0]!.children.find((c) => (c as unknown as { name: string }).name !== '')!
-    expect(turret.material.map).toBe(tex)
-    expect(turret.children[0]!.material.map).toBe(tex)
+    expect(maps()).toEqual([null, null])
     models.dispose()
     vi.doUnmock('../../src/render/groundGrime')
   })

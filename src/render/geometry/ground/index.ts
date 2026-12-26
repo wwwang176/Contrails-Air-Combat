@@ -9,7 +9,7 @@ import { buildBombDump, buildFuelDump, buildSearchlight, FUEL_DUMP_LAYOUTS } fro
 import { bakeParkedAircraft } from './parked'
 import { buildInfantrySquad } from './infantry'
 import type { GroundSkinSpec } from './skin'
-import { BLITZ_SKIN, CCKW_SKIN, T34_SKIN, M4A3_SKIN, ZIS3_SKIN, PANZER4_SKIN, F18_SKIN, M16_SKIN, TIGER_SKIN, F38_SKIN, ZIS5_SKIN } from './stains'
+import { BLITZ_SKIN, CCKW_SKIN, T34_SKIN, M4A3_SKIN, M1_SKIN, ZIS3_SKIN, PANZER4_SKIN, F18_SKIN, M16_SKIN, TIGER_SKIN, F38_SKIN, ZIS5_SKIN } from './stains'
 
 /**
  * 地面單位的幾何來源：GLB 的路徑，或程式化的建構函數。兩條路的產物相同（一顆
@@ -139,6 +139,8 @@ export const GROUND_MODELS: Readonly<Record<GroundUnitId, GroundModelSet>> = {
   },
   usFlakHeavy: {
     model: { glb: '/models/m1_90mm.glb', barrelNodes: ['M1_Barrel_'], turret: { traverse: 'M1_Traverse', elevate: 'M1_Elevate' } },
+    skin: M1_SKIN,
+    lodModel: { glb: '/models/m1_90mm_lod2.glb', barrelNodes: ['M1_Barrel_'], turret: { traverse: 'M1_Traverse', elevate: 'M1_Elevate' } },
   },
   locomotive: { model: { build: buildLocomotive } },
   tender: { model: { build: buildTender } },

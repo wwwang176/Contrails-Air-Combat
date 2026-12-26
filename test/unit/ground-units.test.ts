@@ -175,7 +175,7 @@ describe('地面單位', () => {
     const low = meshes[3]!.geometry
     expect(low).not.toBe(high)
     expect(meshes[4]!.geometry).toBe(low)
-    expect(models.lodState()).toEqual({ withLod: 2, far: 2 })
+    expect(models.lodState()).toEqual({ withLod: 3, far: 3 })
     const spies = [tank, mortar, high, low].map((g) => vi.spyOn(g, 'dispose'))
     try {
       models.dispose()
