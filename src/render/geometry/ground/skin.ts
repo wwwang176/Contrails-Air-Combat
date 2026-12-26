@@ -16,13 +16,13 @@ import { BufferAttribute, type BufferGeometry, type Vector3 } from 'three'
  * 表面的種類。`paint` 是烤漆的鈑件，底漆的顏色照每一種車登記（`GroundSkinSpec.paint`）。
  *
  * 後面幾種 GLB 的材質分不出來，照節點名指定（`GroundSkinSpec.nodes`）：`boards` 橫釘的木板、`planks` 直釘的木板、
- * `louver` 側面有散熱縫的引擎蓋，`cab` 鈑金駕駛室，
- * 這四種上漆；`wood` 沒上漆的木箱、`mesh` 散熱網、`bars` 直條的水箱罩、`drum` 油桶、
+ * `louver` 側面有散熱縫的引擎蓋、`cab` 鈑金駕駛室、`roller` 外圈包膠的負重輪、`sprocket` 全鋼的主動輪與惰輪
+ * （輪軸都朝 x）、`scorched` 被排氣燒過的護罩，這幾種上漆；`wood` 沒上漆的木箱、`mesh` 散熱網、`bars` 直條的水箱罩、`grate` 平躺在引擎蓋板上的格柵、`drum` 油桶、
  * `hub` 輪圈（輪軸朝 x；不刷白，冬季也是黑的）
  */
 export const SKIN = {
-  paint: 0, steel: 2, track: 3, tire: 4, canvas: 5, glass: 6,
-  boards: 7, planks: 8, louver: 9, wood: 10, mesh: 11, drum: 12, hub: 13, cab: 14, bars: 15,
+  paint: 0, roller: 1, steel: 2, track: 3, tire: 4, canvas: 5, glass: 6,
+  boards: 7, planks: 8, louver: 9, wood: 10, mesh: 11, drum: 12, hub: 13, cab: 14, bars: 15, sprocket: 16, scorched: 17, grate: 18,
 } as const
 
 /** GLB 材質名 → 表面種類。表裡沒有的當烤漆 */
@@ -67,10 +67,18 @@ export interface GroundSkinSpec {
   readonly stains: readonly SkinStain[]
   /** 節點名的開頭 → 表面種類，排前面的優先；沒列到的照材質名（`SKIN_OF_MATERIAL`）。高低模共用 */
   readonly nodes?: readonly (readonly [prefix: string, kind: number])[]
+  /** 整台用得多舊，0…1：稜邊掉漆、刮痕、鏽水、泥巴都跟著變多。省略 = 0，只有 `stains` 那幾處有磨損 */
+  readonly used?: number
   /** 輪圈的半徑，m：輪胎側面與 `hub` 零件在這以內畫成輪圈，以外是橡膠。省略 = 不畫 */
   readonly rim?: number
   /** 駕駛室兩側的車門（`planks`、`cab` 那幾個零件上），m：前後緣的 z、上下緣的 y、窗戶下緣的 y */
-  readonly door?: { readonly z: readonly [number, number]; readonly y: readonly [number, number]; readonly sill: number }
+  readonly door?: {
+    readonly z: readonly [number, number]; readonly y: readonly [number, number]; readonly sill: number
+    /** 窗戶下緣以上，前緣每高一公尺往後斜多少公尺（跟著擋風玻璃的柱子）。省略 = 直的 */
+    readonly rake?: number
+    /** 窗玻璃的前後緣 z（前緣取下角）、上下緣 y：外圍畫一圈膠條。省略 = 不畫 */
+    readonly pane?: { readonly z: readonly [number, number]; readonly y: readonly [number, number] }
+  }
 }
 
 /** 一支 GLB 的體積：第幾格、格子原點的模型座標、格子邊長（m） */

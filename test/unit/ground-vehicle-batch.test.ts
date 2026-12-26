@@ -18,7 +18,7 @@ beforeAll(async () => {
   })
 })
 
-const ids: GroundUnitId[] = ['tank', 'tankDug', 'panzer4', 'tiger', 'truck', 'usTruck',
+const ids: GroundUnitId[] = ['tank', 'tankDug', 'panzer4', 'tiger', 'truck', 'deTruck', 'usTruck',
   'usTank', 'usFlakTrack', 'flakLight', 'atGun', 'flakHeavy', 'usFlakHeavy']
 function targets() {
   return ids.map((id, i) => {

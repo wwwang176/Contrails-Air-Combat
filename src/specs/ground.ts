@@ -22,7 +22,7 @@ export type GroundLivery = 'winter'
 
 export type GroundUnitId =
   | 'tank' | 'tankDug' | 'truck' | 'atGun'
-  | 'panzer4' | 'tiger' | 'infantry' | 'mortar'
+  | 'panzer4' | 'tiger' | 'deTruck' | 'infantry' | 'mortar'
   | 'flakHeavy' | 'flakLight'
   | 'usTank' | 'usTruck' | 'usFlakTrack' | 'usFlakHeavy'
   | 'locomotive' | 'tender' | 'boxcar' | 'flatcar'
@@ -104,8 +104,8 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
   },
   {
     id: 'tiger', note: '德軍虎式戰車 — 目前沒有任務使用',
-    realLength: 8.34, realWidth: 3.56, realHeight: 2.93, vehicle: true,
-    hull: [groundBox([-1.78, 0.00, -3.15], [1.78, 2.93, 3.10])],
+    realLength: 8.39, realWidth: 3.56, realHeight: 2.93, vehicle: true,
+    hull: [groundBox([-1.78, 0.00, -3.20], [1.78, 2.93, 3.10])],
   },
   {
     id: 'infantry', note: '步兵一個班（五根圓柱）— 德 M4 勒熱夫，兩邊都有',
@@ -118,9 +118,14 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
     hull: [measuredBox([0, 0.6999999940395356, -0.19999998807907104], [3.1732051372528076, 0.6999999821186065, 1.199999988079071])],
   },
   {
-    id: 'truck', note: '蘇軍 3 噸卡車 ZIS-5 — 德 M4 勒熱夫的德軍後勤也借用它（暫代）',
+    id: 'truck', note: '蘇軍 3 噸卡車 ZIS-5',
     realLength: 6.06, realWidth: 2.235, realHeight: 2.11, vehicle: true,
     hull: [groundBox([-1.14, 0.00, -3.03], [1.14, 2.11, 3.03])],
+  },
+  {
+    id: 'deTruck', note: '德軍 3 噸卡車 Opel Blitz，帆布篷 — 德 M4 勒熱夫的後勤',
+    realLength: 5.95, realWidth: 2.265, realHeight: 2.80, vehicle: true,
+    hull: [groundBox([-1.15, 0.00, -2.97], [1.15, 2.80, 2.97])],
   },
   {
     id: 'flakHeavy', note: '重型防空砲 — 盟 M2、德 M2、日 M3',

@@ -7,7 +7,7 @@ import { SKIN, SKIN_LAYOUT_KEY, SKIN_OF_MATERIAL, applySkin, groundSkinLayout, t
 import { CREASE_DEG, smoothNormals } from '../smoothNormals'
 import { createGltfLoader } from '../gltfLoader'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLB_MATERIALS, PLANT_MATERIALS, WINTER_PAINT } from './palette'
+import { GLB_MATERIALS, HUE, PLANT_MATERIALS, WINTER_PAINT } from './palette'
 import { WINTER_COLOR_KEY } from './livery'
 export { GLB_MATERIALS, PLANT_MATERIALS } from './palette'
 import { assetUrl } from '../../../core/asset'
@@ -69,13 +69,16 @@ export function bakeGroundScene(
   const seen = new Set<string>()
   const bounds = new Box3()
   const spec = skin === undefined || !('cell' in skin) ? skin : skin.spec
+  const nodes = spec?.nodes ?? []
   scene.traverse((o: Object3D) => {
     const mesh = o as Mesh
     if (!mesh.isMesh) return
     const name = (mesh.material as Material).name
-    const kind = SKIN_OF_MATERIAL[name] ?? SKIN.paint
+    const kind = nodes.find(([prefix]) => mesh.name.startsWith(prefix))?.[1] ?? SKIN_OF_MATERIAL[name] ?? SKIN.paint
+    // 格柵的材質是鋼，實際漆成車身的顏色
+    const bodied = SKIN_OF_MATERIAL[name] === SKIN.paint || kind === SKIN.grate
     const known = GLB_MATERIALS[name] ?? PLANT_MATERIALS[name]
-    const hex = known !== undefined && spec !== undefined && kind === SKIN.paint ? spec.paint : known
+    const hex = known !== undefined && spec !== undefined && bodied ? spec.paint : known
     if (hex === undefined) throw new Error(`GLB 材質 ${name} 沒有對應的遊戲顏色`)
     seen.add(name)
 
@@ -89,7 +92,7 @@ export function bakeGroundScene(
     const n = g.getAttribute('position').count
     g.setAttribute('color', new BufferAttribute(solid(hex, n), 3))
     // 冬季那一份與預設同一個頂點順序，合併之後搬進 `userData`（`WINTER_COLOR_KEY`）
-    g.setAttribute(WINTER_ATTR, new BufferAttribute(solid(WINTER_PAINT[name] ?? hex, n), 3))
+    g.setAttribute(WINTER_ATTR, new BufferAttribute(solid(kind === SKIN.grate ? HUE.winterWhite : WINTER_PAINT[name] ?? hex, n), 3))
     if (skin === undefined) {
       g.setAttribute('dustWeight', new BufferAttribute(new Float32Array(n).fill(GROUND_DUST_WEIGHT[name] ?? 1), 1))
     }
@@ -101,7 +104,6 @@ export function bakeGroundScene(
 
   const drives = baked.some(({ kind }) => kind === SKIN.track || kind === SKIN.tire)
   const layout = skin === undefined || 'cell' in skin ? skin : groundSkinLayout(bounds.min, bounds.max, cell, drives, skin)
-  const nodes = spec?.nodes ?? []
   if (skin !== undefined && !('cell' in skin)) {
     for (const [prefix] of nodes) {
       if (!baked.some(({ mesh }) => mesh.name.startsWith(prefix))) throw new Error(`表面登記的節點 ${prefix} 在 GLB 裡找不到`)
@@ -113,7 +115,7 @@ export function bakeGroundScene(
   const elevating: BufferGeometry[] = []
   for (const { g, mesh, kind } of baked) {
     // 【在拆砲塔之前】記的是整台的模型座標，拆開的兩塊轉起來花紋跟著走
-    if (layout !== undefined) applySkin(g, nodes.find(([prefix]) => mesh.name.startsWith(prefix))?.[1] ?? kind, layout)
+    if (layout !== undefined) applySkin(g, kind, layout)
     else applyGroundGrimeUv(g, grime!)
     if (elev !== null && under(mesh, elev.node)) {
       g.translate(-elev.at.x, -elev.at.y, -elev.at.z)

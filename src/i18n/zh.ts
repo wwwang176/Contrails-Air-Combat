@@ -104,6 +104,7 @@ export const zh = {
   'name.ground.tank': 'T-34-76',
   'name.ground.tankDug': 'T-34-76（陣地）',
   'name.ground.truck': 'ZIS-5 卡車',
+  'name.ground.deTruck': 'Opel Blitz 卡車',
   'name.ground.atGun': 'ZiS-3 反坦克砲',
   'name.ground.panzer4': 'IV 號戰車',
   'name.ground.tiger': '虎式戰車',

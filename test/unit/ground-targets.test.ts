@@ -65,7 +65,7 @@ describe('地面目標的資料', () => {
   /** 【車輛隨地面俯仰、側傾】戰車、卡車、半履帶車、反坦克砲、火車；建物、砲位、人不是 */
   it('車輛的登記', () => {
     expect(GROUND_UNITS.filter((u) => u.vehicle === true).map((u) => u.id).sort()).toEqual([
-      'atGun', 'boxcar', 'flatcar', 'locomotive', 'panzer4', 'tank', 'tankDug', 'tender', 'tiger', 'truck',
+      'atGun', 'boxcar', 'deTruck', 'flatcar', 'locomotive', 'panzer4', 'tank', 'tankDug', 'tender', 'tiger', 'truck',
       'usFlakTrack', 'usTank', 'usTruck',
     ])
   })

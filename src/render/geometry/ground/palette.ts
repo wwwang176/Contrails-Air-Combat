@@ -10,6 +10,8 @@ export const HUE = {
   armyGreen: 0x4d5a37,
   /** 德軍 Dunkelgelb（Flak 砲位）。 */
   sandYellow: 0x8f7d51,
+  /** 德軍深灰（卡車）。 */
+  panzerGrey: 0x505250,
   /** 鋼鐵：砲管、軌道、車架。 */
   steel: 0x4a4f55,
   steelDark: 0x33383d,

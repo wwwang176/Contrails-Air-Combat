@@ -124,7 +124,7 @@ describe('拆塊：遊戲裡的 GLB', () => {
       if (!('glb' in m)) throw new Error('不是 GLB')
       const geo = groundGeometry(u)
       expect(geo.userData[GUN_TURRET_KEY]).toBeDefined()
-      const whole = await parseGroundGlb(readPublic(m.glb))
+      const whole = await parseGroundGlb(readPublic(m.glb), undefined, 0, GROUND_MODELS[u.id].skin)
       expect(vertexSet(restGeometry(geo))).toEqual(vertexSet(whole))
     })
   }

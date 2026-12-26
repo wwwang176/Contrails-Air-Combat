@@ -9,7 +9,7 @@ import { buildBombDump, buildFuelDump, buildSearchlight, FUEL_DUMP_LAYOUTS } fro
 import { bakeParkedAircraft } from './parked'
 import { buildInfantrySquad } from './infantry'
 import type { GroundSkinSpec } from './skin'
-import { F18_SKIN, F38_SKIN, ZIS5_SKIN } from './stains'
+import { BLITZ_SKIN, F18_SKIN, TIGER_SKIN, F38_SKIN, ZIS5_SKIN } from './stains'
 
 /**
  * 地面單位的幾何來源：GLB 的路徑，或程式化的建構函數。兩條路的產物相同（一顆
@@ -77,6 +77,8 @@ export const GROUND_MODELS: Readonly<Record<GroundUnitId, GroundModelSet>> = {
   },
   tiger: {
     model: { glb: '/models/tiger.glb', barrelNodes: ['TIG_Gun'], turret: { traverse: 'TIG_Traverse', elevate: 'TIG_Elevate' } },
+    skin: TIGER_SKIN,
+    lodModel: { glb: '/models/tiger_lod2.glb', barrelNodes: ['TIG_Gun'], turret: { traverse: 'TIG_Traverse', elevate: 'TIG_Elevate' } },
   },
   infantry: { model: { build: buildInfantrySquad } },
   // 迫擊砲班：遠處看是一群人，與步兵班同一個模型
@@ -85,6 +87,11 @@ export const GROUND_MODELS: Readonly<Record<GroundUnitId, GroundModelSet>> = {
     model: { glb: '/models/zis5.glb', barrelNodes: [] },
     skin: ZIS5_SKIN,
     lodModel: { glb: '/models/zis5_lod2.glb', barrelNodes: [] },
+  },
+  deTruck: {
+    model: { glb: '/models/opel_blitz.glb', barrelNodes: [] },
+    skin: BLITZ_SKIN,
+    lodModel: { glb: '/models/opel_blitz_lod2.glb', barrelNodes: [] },
   },
   flakHeavy: {
     model: { glb: '/models/flak18.glb', barrelNodes: ['F18_Barrel'], turret: F18_TURRET },

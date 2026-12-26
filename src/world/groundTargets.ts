@@ -46,6 +46,7 @@ export const GROUND_HP: Readonly<Record<GroundUnitId, number>> = {
   tank: 1_200,
   tankDug: 1_200,
   truck: 120,
+  deTruck: 120,
   // 【SC 500 一發就毀】與輕型砲位同一個量級；露天砲座，機槍也打得掉
   atGun: 160,
   panzer4: 1_200,
@@ -95,6 +96,7 @@ export const GROUND_ARMOUR: Readonly<Record<GroundUnitId, number>> = {
   tank: 45,
   tankDug: 45,
   truck: 0,
+  deTruck: 0,
   // 防盾只擋破片，擋不住任何一種機槍
   atGun: 0,
   // IV 號 H 型車體前方 80 mm、虎式 100 mm
