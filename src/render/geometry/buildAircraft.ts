@@ -71,6 +71,17 @@ export const GLB_MODELS: Record<string, GlbAircraft> = {
       HE111_Glass: 'glass',
     },
   },
+  /** G4M 的低模，與 `he111_lod2` 同一種用法，材質表同樣縮成三種 */
+  g4m_lod2: {
+    ...G4M_MODEL,
+    url: '/models/g4m_lod2.glb',
+    glassTint: LOD_GLASS,
+    materials: {
+      G4M_Body: 'body',
+      G4M_Accent: 'accent',
+      G4M_Glass: 'glass',
+    },
+  },
   ki84: KI84_MODEL,
   a6m5: A6M5_MODEL,
   g4m: G4M_MODEL,
@@ -168,6 +179,7 @@ export function buildAircraft(spec: AircraftSpec, variant?: string): AircraftMod
 export const AIRCRAFT_LOD: Record<string, string> = {
   b17g: 'b17g_lod2',
   he111: 'he111_lod2',
+  g4m: 'g4m_lod2',
 }
 
 /**
