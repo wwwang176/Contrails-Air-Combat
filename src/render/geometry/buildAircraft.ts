@@ -160,7 +160,7 @@ export function buildAircraft(spec: AircraftSpec, variant?: string): AircraftMod
  * 機種 id → 遠處用的低模 id。**沒列在這裡的機種就沒有 LOD**，`buildAircraftLod`
  * 回 `null`，呼叫端一路走正式模型。
  */
-const AIRCRAFT_LOD: Record<string, string> = {
+export const AIRCRAFT_LOD: Record<string, string> = {
   b17g: 'b17g_lod2',
   he111: 'he111_lod2',
 }

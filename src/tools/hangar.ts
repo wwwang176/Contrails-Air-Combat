@@ -20,7 +20,7 @@ import { createGltfLoader } from '../render/geometry/gltfLoader'
 import { dressShipModel } from '../render/shipAssets'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import {
-  buildAircraft, GLB_MODELS, preloadAircraftModels, preloadLiveryVariants, type AircraftModel,
+  AIRCRAFT_LOD, buildAircraft, buildAircraftLod, GLB_MODELS, preloadAircraftModels, preloadLiveryVariants, type AircraftModel,
 } from '../render/geometry/buildAircraft'
 import { SHIP_AA_ZONES } from '../world/shipAA'
 import { P51D } from '../specs/p51d'
@@ -56,6 +56,9 @@ const SPECS: AircraftSpec[] = [P51D, BF109K4, FW190, F6F5, F4F4, KI84, A6M5, HE1
 /** 冬季開關。換到沒有冬季塗裝的機種時留著，換回來仍是冬季 */
 let winter = false
 const hasWinter = (spec: AircraftSpec): boolean => GLB_MODELS[spec.id]?.liveryVariants?.['winter'] !== undefined
+
+/** 低模開關：看遠處用的那一份。換到沒有低模的機種時留著。低模只有預設塗裝 */
+let low = false
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement
 // 燈光、天空、環境反射、色調曲線都是遊戲那一套（正午），這裡看到的就是遊戲裡的樣子。
@@ -155,6 +158,7 @@ let wireframe = false
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const stats = $<HTMLDivElement>('stats')
 const winterBtn = $<HTMLButtonElement>('winter')
+const lodBtn = $<HTMLButtonElement>('lod')
 
 function applyWireframe(m: AircraftModel, on: boolean): void {
   m.group.traverse((o) => {
@@ -236,6 +240,8 @@ function rebuildShip(id: string): void {
   clearAircraft()
   winterBtn.disabled = true
   winterBtn.classList.remove('on')
+  lodBtn.disabled = true
+  lodBtn.classList.remove('on')
   clearShip()
   const cfg = SHIPS.find((sp) => sp.id === id)!
   camera.far = 4000; camera.near = 1; camera.updateProjectionMatrix()
@@ -311,9 +317,13 @@ function rebuild(): void {
     barrels = null
   }
   const spec = SPECS[specIndex]!
-  model = buildAircraft(spec, winter && hasWinter(spec) ? 'winter' : undefined)
-  winterBtn.disabled = !hasWinter(spec)
-  winterBtn.classList.toggle('on', winter && hasWinter(spec))
+  const far = low ? buildAircraftLod(spec.id) : null
+  const snowy = winter && hasWinter(spec) && far === null
+  model = far ?? buildAircraft(spec, snowy ? 'winter' : undefined)
+  winterBtn.disabled = !hasWinter(spec) || far !== null
+  winterBtn.classList.toggle('on', snowy)
+  lodBtn.disabled = AIRCRAFT_LOD[spec.id] === undefined
+  lodBtn.classList.toggle('on', far !== null)
   scene.add(model.group)
   barrels = buildBarrels(spec)
   scene.add(barrels)
@@ -334,7 +344,7 @@ function rebuild(): void {
   // 會立刻看得出來，不用等測試跑。
   const { tris, meshes } = countModelTriangles(model.group)
   stats.textContent =
-    `${spec.name}\n` +
+    `${spec.name}${far ? '（低模）' : ''}\n` +
     `三角形  ${tris}\n` +
     `mesh    ${meshes}\n` +
     `翼展    ${size.x.toFixed(2)} / 真機 ${spec.wing.span.toFixed(2)} m\n` +
@@ -471,12 +481,19 @@ litBtn.onclick = () => {
   syncLight()
   litBtn.classList.toggle('on', studio)
 }
-winterBtn.onclick = () => {
-  winter = !winter
-  // 重建會把飛機轉回正面；換塗裝時留在原來的角度才好對照
+/** 重建會把飛機轉回正面；換塗裝與低模時留在原來的角度才好對照 */
+function rebuildInPlace(): void {
   const turned = model?.group.rotation.y ?? 0
   rebuild()
   if (model && !orthoView) model.group.rotation.y = turned
+}
+winterBtn.onclick = () => {
+  winter = !winter
+  rebuildInPlace()
+}
+lodBtn.onclick = () => {
+  low = !low
+  rebuildInPlace()
 }
 const spinBtn = $<HTMLButtonElement>('spin')
 /** 自動旋轉。側／俯／前視時停在正面，回到透視視角照開關繼續轉 */
