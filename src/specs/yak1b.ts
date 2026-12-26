@@ -160,7 +160,7 @@ export const YAK1B: AircraftSpec = {
     makeHitBox('wingLeft', [-5.07, -0.39, -0.08], [-3.84, -0.15, 1.18]),          // 左翼第 4 段
     makeHitBox('tail', [0.18, 0.29, 5.04], [1.63, 0.38, 5.51]),                   // 補漏 1（tail）
     makeHitBox('tail', [-1.63, 0.28, 5.04], [-0.18, 0.37, 5.51]),                 // 補漏 2（tail）
-    makeHitBox('fuselage', [-0.10, -0.15, 5.46], [0.10, 0.33, 5.76]),             // 補漏 3（fuselage）
+    makeHitBox('fuselage', [-0.10, -0.15, 5.46], [0.10, 0.33, 5.87]),             // 補漏 3（fuselage）
   ],
 
   battery: YAK1B_BATTERY,

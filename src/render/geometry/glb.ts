@@ -70,6 +70,8 @@ export interface GlbAircraft {
    * 任務卡用 `MissionBattle.liveries` 以機種 id 指名變體；沒指名的任務、遭遇戰與機庫用 `livery.url`。
    */
   liveryVariants?: Readonly<Record<string, string>>
+  /** 塗裝變體的窗框色：變體名 → 顏色。沒登記的用 `bodyColor` */
+  frameVariants?: Readonly<Record<string, number>>
   /** 機身色的面畫蒙皮的接縫、鉚釘與深淺。要有 `livery`（用它的版面） */
   skin?: SkinDetail
   /**
@@ -157,7 +159,7 @@ export async function loadGlbTemplate(id: string, def: GlbAircraft, variant?: st
     url === undefined ? null : loadLivery(url),
     def.skin === undefined ? null : loadLivery(def.skin.ao, false),
   ])
-  const t = await parseGlbTemplate(buf, def, livery, ao)
+  const t = await parseGlbTemplate(buf, def, livery, ao, variant === undefined ? undefined : def.frameVariants?.[variant])
   templates.set(templateKey(id, variant), t)
   return t
 }
@@ -205,6 +207,7 @@ export function liveryTexture(url: string): Promise<Texture> {
  */
 export async function parseGlbTemplate(
   buf: ArrayBuffer, def: GlbAircraft, livery: Texture | null = null, ao: Texture | null = null,
+  frameColor: number = def.bodyColor,
 ): Promise<GlbTemplate> {
   // 【`parse` 是非同步的】它的 onLoad 走 Promise，不是同步回呼。照
   // 「GLB 沒有外部資源就會同步完成」寫，拿到的是 null。
@@ -227,7 +230,7 @@ export async function parseGlbTemplate(
   const cockpit = new MeshStandardMaterial({ color: 0x191d1a, roughness: 0.95 })
   // 見 GlbMaterialKind
   const frame = new MeshStandardMaterial({
-    color: def.bodyColor, flatShading: true, roughness: 0.75, side: DoubleSide,
+    color: frameColor, flatShading: true, roughness: 0.75, side: DoubleSide,
   })
   const inner = new MeshStandardMaterial({ color: 0x191d1a, roughness: 0.95, side: DoubleSide })
   // 外面看得到的漆面與玻璃反射天空；座艙內裝不反射

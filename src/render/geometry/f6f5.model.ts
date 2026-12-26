@@ -4,14 +4,14 @@ import type { GlbAircraft } from './glb'
 /**
  * F6F-5 Hellcat 的 GLB 外型 —— 真機全長 10.24 m、翼展 13.06 m、螺旋槳直徑 3.99 m。
  *
- * 網格：3,178 個三角形。GLB 的座標系就是機體座標（X 翼展、Y 上、Z 機尾），包圍盒：
+ * 網格：3,590 個三角形。GLB 的座標系就是機體座標（X 翼展、Y 上、Z 機尾），包圍盒：
  *
  *     X −6.530 … 6.530   Y −1.046 … 2.167   Z −2.932 … 7.190
  *
  * X 對稱於 0（翼展 13.06）、Z 的原點落在**機翼四分之一弦線**（翼根前緣 −0.809、
  * 弦長 3.235），與其他機種的約定相同，不必平移。
  *
- * 座艙玻璃與龜背是同一片外皮切開的兩塊，接縫沒有落差。
+ * 座艙玻璃與龜背是同一片外皮切開的兩塊，接縫沒有落差；窗框是 `F6F_Frames`。
  * 螺旋槳節點 `F6F_Prop`；材質名與下面 `materials` 的鍵一致，GLB 換了要跟著對。
  */
 export const F6F5_MODEL: GlbAircraft = {
@@ -81,6 +81,7 @@ export const F6F5_MODEL: GlbAircraft = {
     F6F_Body: 'body',
     F6F_Accent: 'accent',
     F6F_Glass: 'glass',
+    F6F_Frame: 'frame',
   },
 
   /**

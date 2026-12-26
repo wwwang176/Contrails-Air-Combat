@@ -3,18 +3,18 @@ import type { GlbAircraft } from './glb'
 
 /**
  * Yak-1B（低模）。**只當德 M4 的蘇軍對手用**（關卡物件，玩家不能選），所以刻意做得比其他
- * 戰鬥機簡單、**尚未精細化**：約 1,700 個三角形（F6F-5 約 3,000），沒有起落架、天線、座艙內裝與
- * 舵面分縫；螺旋槳是三根薄長方體。
+ * 戰鬥機簡單、**尚未精細化**：約 2,300 個三角形（F6F-5 約 3,400），沒有起落架、天線與舵面分縫，
+ * 座艙是一個深色的空艙、沒有內裝；螺旋槳是三根薄長方體。
  *
- * `yak1b.glb` 的節點：`YAK_Fuselage`、`YAK_Spinner`、`YAK_Canopy`、
+ * `yak1b.glb` 的節點：`YAK_Fuselage`、`YAK_Spinner`、`YAK_Canopy`、`YAK_Frames`、
  * `YAK_WingR/L`、`YAK_TailR/L`、`YAK_Fin`、`YAK_Prop`。
  *
  * 【GLB 的座標系就是機體座標】X 對稱於 0（翼展 10.0 m）、Y 0 是推力線（槳轂中心）、
  * Z 的原點在**主翼翼根四分之一弦線**（距機鼻 2.618 m），機鼻朝 −Z：
  *
- *     X −5.000 … 5.000   Y −1.285 … 1.540   Z −2.618 … 5.862
+ *     X −5.000 … 5.000   Y −0.910 … 1.540   Z −2.618 … 5.842
  *
- * 全長 8.48 m（機鼻尖端到方向舵後緣）。
+ * 全長 8.46 m（機鼻尖端到方向舵後緣）。
  */
 export const YAK1B_MODEL: GlbAircraft = {
   url: '/models/yak1b.glb',
@@ -44,6 +44,7 @@ export const YAK1B_MODEL: GlbAircraft = {
   livery: { url: '/textures/yak1b.png', scale: 100, planZ: 1.86, sideY: 0.32 },
   /** 冬季：白色水洗漆蓋在原本的迷彩上（`tools/livery/yak1b.py --winter`） */
   liveryVariants: { winter: '/textures/yak1b_winter.png' },
+  frameVariants: { winter: 0xd8dcda },
   /**
    * 兩種塗裝共用。機翼與尾翼是膠合板、後機身蒙布，只有機鼻是鋁板：鉚釘只畫到防火牆，翼根也不畫露出鋁色的掉漆
    */
@@ -77,6 +78,7 @@ export const YAK1B_MODEL: GlbAircraft = {
     YAK_Body: 'body',
     YAK_Accent: 'accent',
     YAK_Glass: 'glass',
+    YAK_Frame: 'frame',
   },
 
   /** 螺旋槳：三葉、直徑 2.57 m（半徑 1.285），槳盤距機鼻 0.485 → z −2.133 */
