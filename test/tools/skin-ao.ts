@@ -19,6 +19,8 @@ const RAYS = 96
 /** 多遠以內的面算遮蔽，m；越遠越輕 */
 const REACH = 1.6
 const CELL = 0.2
+/** 看得到天空的射線少於這個比例，就是包在別的零件裡面的面 */
+const SEALED = 0.05
 /** 往外補幾圈：貼圖內插時不會讀到沒畫的地方 */
 const GROW = 4
 
@@ -154,10 +156,14 @@ async function bake(id: string): Promise<void> {
           const oy = p[i + 1]! + e1[1]! * v + e2[1]! * w + ny * 0.01
           const oz = p[i + 2]! + e1[2]! * v + e2[2]! * w + nz * 0.01
           let open = 0
+          let sky = 0
           for (const [a, b, c] of DIRS) {
             const d = cast(ox, oy, oz, ax * a + bx * b + nx * c, ay * a + by * b + ny * c, az * a + bz * b + nz * c)
             open += Math.min(1, d / REACH)
+            if (d >= REACH) sky++
           }
+          // 【包住的面不寫】它看不到，但接近全黑，會從貼圖的空格滲到旁邊看得到的面上；空格改由下面往外補
+          if (sky / RAYS < SEALED) continue
           // 【同一格疊了好幾個面時取最亮的】機翼穿進機身的那一段與機背投到同一格，看得到的是外面那一片
           out[y * W + x] = Math.max(out[y * W + x]!, open / RAYS)
         }
