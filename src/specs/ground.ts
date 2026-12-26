@@ -118,9 +118,9 @@ export const GROUND_UNITS: readonly GroundUnit[] = [
     hull: [measuredBox([0, 0.6999999940395356, -0.19999998807907104], [3.1732051372528076, 0.6999999821186065, 1.199999988079071])],
   },
   {
-    id: 'truck', note: '蘇軍 4 噸卡車 — 德 M4 勒熱夫的德軍後勤也借用它（暫代）',
-    realLength: 6.72, realWidth: 2.385, realHeight: 2.70, vehicle: true,
-    hull: [groundBox([-1.21, 0.00, -3.40], [1.21, 2.70, 3.32])],
+    id: 'truck', note: '蘇軍 3 噸卡車 ZIS-5 — 德 M4 勒熱夫的德軍後勤也借用它（暫代）',
+    realLength: 6.06, realWidth: 2.235, realHeight: 2.11, vehicle: true,
+    hull: [groundBox([-1.14, 0.00, -3.03], [1.14, 2.11, 3.03])],
   },
   {
     id: 'flakHeavy', note: '重型防空砲 — 盟 M2、德 M2、日 M3',

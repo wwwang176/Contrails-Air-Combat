@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { BoxGeometry, Line3, MeshStandardMaterial, ShaderLib, Vector3, type BufferGeometry } from 'three'
+import { BoxGeometry, MeshStandardMaterial, ShaderLib, Triangle, Vector3, type BufferGeometry } from 'three'
 import { GROUND_MODELS, groundGeometry, groundLodGeometry, preloadGroundModels } from '../../src/render/geometry/ground'
 import { groundSkinModels } from '../../src/render/geometry/ground/glb'
 import { GLB_MATERIALS } from '../../src/render/geometry/ground/palette'
@@ -60,17 +60,17 @@ describe('頂點資料', () => {
       expect(g.getAttribute('skinKind').getY(0)).toBe(layoutOf(g).cell)
       if (low !== null) expect(layoutOf(low)).toBe(layoutOf(g))
     }
-    expect(() => groundSkinLayout(new Vector3(), new Vector3(1, 1, 1), SKIN_CELLS, true)).toThrow(/排不下/)
+    expect(() => groundSkinLayout(new Vector3(), new Vector3(1, 1, 1), SKIN_CELLS, true, { paint: 0, stains: [] })).toThrow(/排不下/)
   })
 })
 
 describe('體積', () => {
   const V = SKIN_VOLUME
   const box = new BoxGeometry(2, 1, 4).translate(0, 1.5, 0).toNonIndexed()
-  const L = groundSkinLayout(new Vector3(-1, 0, -2), new Vector3(1, 2, 2), 0, true, [
+  const L = groundSkinLayout(new Vector3(-1, 0, -2), new Vector3(1, 2, 2), 0, true, { paint: 0, stains: [
     { from: [0, 1.5, -2], to: [0, 1.5, -1], radius: 0.6, grime: 1 }, { from: [0, 2, 1.5], to: [0, 2, 1.5], radius: 0.5, wear: 0.8 },
-  ])
-  applySkin(box, SKIN.green, L)
+  ] })
+  applySkin(box, SKIN.paint, L)
   const data = skinVolume([box], L)
   const at = (x: number, y: number, z: number, ch: 0 | 1 | 2 | 3): number => {
     const [i, j, k] = [x, y, z].map((v, a) => Math.floor((v - L.origin[a]!) / L.step)) as [number, number, number]
@@ -93,15 +93,17 @@ describe('體積', () => {
   /** 換模型之後位置沒跟著改的話，痕跡會落在空氣裡，不會報錯 */
   it('登記的每一塊痕跡都碰得到模型', () => {
     for (const { layout, parts } of groundSkinModels()) {
-      for (const s of layout.stains) {
-        const a = new Vector3(...s.from), line = new Line3(a, new Vector3(...s.to)), p = new Vector3(), q = new Vector3()
-        const point = line.distance() === 0
+      for (const s of layout.spec.stains) {
+        const from = new Vector3(...s.from), to = new Vector3(...s.to), tri = new Triangle(), p = new Vector3(), q = new Vector3()
         let best = Infinity
         for (const g of parts) {
           const k = g.getAttribute('skinAt')
-          for (let i = 0; i < k.count; i++) {
-            p.fromBufferAttribute(k, i)
-            best = Math.min(best, (point ? a : line.closestPointToPoint(p, true, q)).distanceTo(p))
+          for (let i = 0; i < k.count; i += 3) {
+            tri.setFromAttributeAndIndices(k, i, i + 1, i + 2)
+            for (let u = 0; u <= 1; u += 0.25) {
+              p.lerpVectors(from, to, u)
+              best = Math.min(best, tri.closestPointToPoint(p, q).distanceTo(p))
+            }
           }
         }
         expect(best, JSON.stringify(s)).toBeLessThan(s.radius * 0.6)

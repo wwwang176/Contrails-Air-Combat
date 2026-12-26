@@ -3,22 +3,33 @@ import { BufferAttribute, type BufferGeometry, type Vector3 } from 'three'
 /**
  * # 車輛與地面砲的表面：每個頂點的資料與遮蔽的體積
  *
- * 表面的質感由著色器照模型座標算（`render/groundSkin.ts`），這裡給它三樣東西：
+ * 表面的質感由著色器照模型座標算（`render/groundSkin.ts`），這裡給它：
  *
  * - `skinAt`：頂點在**整台靜止姿勢**的位置（m）。砲塔拆開、轉動都不變，花紋跟著零件走
  * - `skinKind`：（表面種類，體積圖的第幾格）
+ * - `skinPart`、`skinSize`：在自己那個零件外框裡的位置與外框大小（m）。木板縫、箱子的邊條照它排
  * - 體積：整台佔住的空間，著色器從它讀出凹處的暗部與外露的稜邊。載入時由幾何算出來，換模型不必另外處理；
  *   另外兩個通道是登記的使用痕跡（`SkinStain`）
  */
 
-/** 表面的種類。烤漆依底漆分兩種：冬季的白漆磨掉之後露出來的是底漆 */
-export const SKIN = { green: 0, yellow: 1, steel: 2, track: 3, tire: 4, canvas: 5, glass: 6 } as const
+/**
+ * 表面的種類。`paint` 是烤漆的鈑件，底漆的顏色照每一種車登記（`GroundSkinSpec.paint`）。
+ *
+ * 後面幾種 GLB 的材質分不出來，照節點名指定（`GroundSkinSpec.nodes`）：`boards` 橫釘的木板、`planks` 直釘的木板、
+ * `louver` 側面有散熱縫的引擎蓋，`cab` 鈑金駕駛室，
+ * 這四種上漆；`wood` 沒上漆的木箱、`mesh` 散熱網、`bars` 直條的水箱罩、`drum` 油桶、
+ * `hub` 輪圈（輪軸朝 x；不刷白，冬季也是黑的）
+ */
+export const SKIN = {
+  paint: 0, steel: 2, track: 3, tire: 4, canvas: 5, glass: 6,
+  boards: 7, planks: 8, louver: 9, wood: 10, mesh: 11, drum: 12, hub: 13, cab: 14, bars: 15,
+} as const
 
-/** GLB 材質名 → 表面種類。表裡沒有的當綠色烤漆 */
+/** GLB 材質名 → 表面種類。表裡沒有的當烤漆 */
 export const SKIN_OF_MATERIAL: Readonly<Record<string, number>> = {
-  LP_ArmorGreen: SKIN.green,
-  LP_TruckGreen: SKIN.green,
-  LP_GunGrey: SKIN.yellow,
+  LP_ArmorGreen: SKIN.paint,
+  LP_TruckGreen: SKIN.paint,
+  LP_GunGrey: SKIN.paint,
   LP_Steel: SKIN.steel,
   LP_Track: SKIN.track,
   LP_Tire: SKIN.tire,
@@ -49,6 +60,19 @@ export interface SkinStain {
   readonly wear?: number
 }
 
+/** 一種車輛或砲的表面登記 */
+export interface GroundSkinSpec {
+  /** 底漆的顏色（sRGB）：預設塗裝的漆，也是冬季白漆磨掉之後露出來的那一層 */
+  readonly paint: number
+  readonly stains: readonly SkinStain[]
+  /** 節點名的開頭 → 表面種類，排前面的優先；沒列到的照材質名（`SKIN_OF_MATERIAL`）。高低模共用 */
+  readonly nodes?: readonly (readonly [prefix: string, kind: number])[]
+  /** 輪圈的半徑，m：輪胎側面與 `hub` 零件在這以內畫成輪圈，以外是橡膠。省略 = 不畫 */
+  readonly rim?: number
+  /** 駕駛室兩側的車門（`planks`、`cab` 那幾個零件上），m：前後緣的 z、上下緣的 y、窗戶下緣的 y */
+  readonly door?: { readonly z: readonly [number, number]; readonly y: readonly [number, number]; readonly sill: number }
+}
+
 /** 一支 GLB 的體積：第幾格、格子原點的模型座標、格子邊長（m） */
 export interface GroundSkinLayout {
   readonly cell: number
@@ -56,23 +80,23 @@ export interface GroundSkinLayout {
   readonly step: number
   /** 泥巴濺多高，m。有履帶或輪子的才會濺高 */
   readonly mud: number
-  readonly stains: readonly SkinStain[]
+  readonly spec: GroundSkinSpec
 }
 
 export function groundSkinLayout(
-  min: Vector3, max: Vector3, cell: number, drives: boolean, stains: readonly SkinStain[] = [],
+  min: Vector3, max: Vector3, cell: number, drives: boolean, spec: GroundSkinSpec,
 ): GroundSkinLayout {
   if (cell < 0 || cell >= SKIN_CELLS) throw new Error(`車輛的體積圖只有 ${SKIN_CELLS} 格，第 ${cell} 格排不下`)
   const V = SKIN_VOLUME
   const step = Math.max(
     (max.x - min.x + 2 * MARGIN) / V.x, (max.y - min.y + 2 * MARGIN) / V.y, (max.z - min.z + 2 * MARGIN) / V.z)
   return {
-    cell, step, stains, mud: drives ? 1 : 0.3,
+    cell, step, spec, mud: drives ? 1 : 0.3,
     origin: [(min.x + max.x - V.x * step) / 2, min.y - MARGIN, (min.z + max.z - V.z * step) / 2],
   }
 }
 
-/** 寫 `skinAt`、`skinKind`。要在拆砲塔之前呼叫 */
+/** 寫頂點資料。`geo` 是一個零件，要在拆砲塔之前呼叫 */
 export function applySkin(geo: BufferGeometry, kind: number, L: GroundSkinLayout): void {
   const n = geo.getAttribute('position').count
   geo.setAttribute('skinAt', geo.getAttribute('position').clone())
@@ -82,6 +106,16 @@ export function applySkin(geo: BufferGeometry, kind: number, L: GroundSkinLayout
     k[i * 2 + 1] = L.cell
   }
   geo.setAttribute('skinKind', new BufferAttribute(k, 2))
+  geo.computeBoundingBox()
+  const { min, max } = geo.boundingBox!
+  const p = geo.getAttribute('position')
+  const part = new Float32Array(n * 3), size = new Float32Array(n * 3)
+  for (let i = 0; i < n; i++) {
+    part.set([p.getX(i) - min.x, p.getY(i) - min.y, p.getZ(i) - min.z], i * 3)
+    size.set([max.x - min.x, max.y - min.y, max.z - min.z], i * 3)
+  }
+  geo.setAttribute('skinPart', new BufferAttribute(part, 3))
+  geo.setAttribute('skinSize', new BufferAttribute(size, 3))
 }
 
 /** 沿一個軸的移動平均，半徑 `r` 格；超出範圍的當作最邊上那一格 */
@@ -170,7 +204,7 @@ export function skinVolume(parts: readonly BufferGeometry[], L: GroundSkinLayout
     out[i * 4] = Math.round(near[i]! * 255)
     out[i * 4 + 1] = Math.round(wide[i]! * 255)
   }
-  for (const s of L.stains) {
+  for (const s of L.spec.stains) {
     const d = [s.to[0] - s.from[0], s.to[1] - s.from[1], s.to[2] - s.from[2]] as const
     const long = d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
     for (let i = 0; i < total; i++) {

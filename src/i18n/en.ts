@@ -101,7 +101,7 @@ export const en: Record<MessageKey, string> = {
 
   'name.ground.tank': 'T-34-76',
   'name.ground.tankDug': 'T-34-76 (dug in)',
-  'name.ground.truck': 'ZIS-150 truck',
+  'name.ground.truck': 'ZIS-5 truck',
   'name.ground.atGun': 'ZiS-3 AT gun',
   'name.ground.panzer4': 'Panzer IV',
   'name.ground.tiger': 'Tiger I',

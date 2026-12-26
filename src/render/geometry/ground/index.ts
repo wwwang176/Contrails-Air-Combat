@@ -8,8 +8,8 @@ import { PLANT_BUILDERS } from './plant'
 import { buildBombDump, buildFuelDump, buildSearchlight, FUEL_DUMP_LAYOUTS } from './dump'
 import { bakeParkedAircraft } from './parked'
 import { buildInfantrySquad } from './infantry'
-import type { SkinStain } from './skin'
-import { F18_STAINS, F38_STAINS } from './stains'
+import type { GroundSkinSpec } from './skin'
+import { F18_SKIN, F38_SKIN, ZIS5_SKIN } from './stains'
 
 /**
  * 地面單位的幾何來源：GLB 的路徑，或程式化的建構函數。兩條路的產物相同（一顆
@@ -39,8 +39,8 @@ export type GroundModel =
 
 export interface GroundModelSet {
   readonly model: GroundModel
-  /** 用 `groundSkin.ts` 的表面，內容是使用痕跡（只限 GLB，低模跟著用）。省略 = 蓋髒污圖集（`groundGrime.ts`） */
-  readonly skin?: readonly SkinStain[]
+  /** 用 `groundSkin.ts` 的表面，內容是使用痕跡與特別的零件（只限 GLB，低模跟著用）。省略 = 蓋髒污圖集（`groundGrime.ts`） */
+  readonly skin?: GroundSkinSpec
   /**
    * 遠處用的低模。**省略即這一種沒有 LOD**，一律走 `model`。
    *
@@ -81,16 +81,20 @@ export const GROUND_MODELS: Readonly<Record<GroundUnitId, GroundModelSet>> = {
   infantry: { model: { build: buildInfantrySquad } },
   // 迫擊砲班：遠處看是一群人，與步兵班同一個模型
   mortar: { model: { build: buildInfantrySquad } },
-  truck: { model: { glb: '/models/zis150.glb', barrelNodes: [] } },
+  truck: {
+    model: { glb: '/models/zis5.glb', barrelNodes: [] },
+    skin: ZIS5_SKIN,
+    lodModel: { glb: '/models/zis5_lod2.glb', barrelNodes: [] },
+  },
   flakHeavy: {
     model: { glb: '/models/flak18.glb', barrelNodes: ['F18_Barrel'], turret: F18_TURRET },
-    skin: F18_STAINS,
+    skin: F18_SKIN,
     // 盟 M2 一關 48 門
     lodModel: { glb: '/models/flak18_lod2.glb', barrelNodes: ['F18_Barrel'], turret: F18_TURRET },
   },
   flakLight: {
     model: { glb: '/models/flak38.glb', barrelNodes: F38_LOOSE, turret: F38_TURRET },
-    skin: F38_STAINS,
+    skin: F38_SKIN,
     lodModel: { glb: '/models/flak38_lod2.glb', barrelNodes: F38_LOOSE, turret: F38_TURRET },
   },
   usTank: { model: { glb: '/models/m4a3.glb', barrelNodes: ['M4_Gun'], turret: M4_TURRET } },
