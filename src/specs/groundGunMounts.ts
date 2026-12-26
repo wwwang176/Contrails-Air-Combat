@@ -4,8 +4,8 @@ import type { GroundUnitId } from './ground'
 
 /** Model-space pivots/tips measured from the GLBs; geometry agreement is regression tested. */
 // Over the traverse axis: turret yaw cannot translate the independently aimed MG.
-// The GLB roof here is y=2.46; the pintle adds 0.24 m.
-export const SHERMAN_ROOF_GUN = { x: 0, y: 2.7, z: 0 } as const
+// The GLB roof here is y=2.61; the pintle adds 0.24 m.
+export const SHERMAN_ROOF_GUN = { x: 0, y: 2.85, z: 0 } as const
 export const GROUND_GUN_MOUNTS: Readonly<Partial<Record<GroundUnitId, GunMount>>> = {
   flakLight: {
     tier: 'autocannon', pivot: new Vector3(0, 0.34, 0), elevationPivot: new Vector3(0, 0.73, 0),

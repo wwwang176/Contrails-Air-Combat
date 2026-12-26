@@ -176,7 +176,8 @@ if (uGroundSkin > 0.5) {
     || ${is(SKIN.can)} || ${is(SKIN.ammo)} || ${is(SKIN.plate)} || ${is(SKIN.bonnet)}
     || ${is(SKIN.spoked)} || ${is(SKIN.fuelTank)} || ${is(SKIN.vents)} || ${is(SKIN.cast)} || ${is(SKIN.manhole)} || ${is(SKIN.hatch)} || ${is(SKIN.fender)}
     || ${is(SKIN.cupola)} || ${is(SKIN.visor)}
-    || ${is(SKIN.shield)} || ${is(SKIN.brake)} || ${is(SKIN.breech)};
+    || ${is(SKIN.shield)} || ${is(SKIN.brake)} || ${is(SKIN.breech)}
+    || ${is(SKIN.glacis)} || ${is(SKIN.nose)} || ${is(SKIN.turret)} || ${is(SKIN.mantlet)} || ${is(SKIN.bogie)};
   float timber = boarded ? 1.0 : 0.0;
   // 細縫比像素還窄時淡掉
   float thinSeen = 1.0 - smoothstep(0.012, 0.05, px);
@@ -220,7 +221,7 @@ if (uGroundSkin > 0.5) {
       if (W.x > 0.5 && N.x * at.x > 0.0) {
         float w = px / star.z;
         // 車斗裡面的零件也朝外，只漆在車身的板子上
-        if (${is(SKIN.plate)} || ${is(SKIN.cab)} || ${is(SKIN.cast)}) mark = 1.0 - smoothstep(-w, w, skinStar((at.zy - star.yx) / star.z));
+        if (${is(SKIN.plate)} || ${is(SKIN.cab)} || ${is(SKIN.cast)} || ${is(SKIN.glacis)}) mark = 1.0 - smoothstep(-w, w, skinStar((at.zy - star.yx) / star.z));
         float unit = serial.z / 7.0;
         vec2 p = vec2(-sign(at.x) * (at.z - serial.y), at.y - serial.x) / max(unit, 1.0e-4);
         if (abs(p.x) < 21.0 && abs(p.y) < 8.0) {
@@ -242,6 +243,9 @@ if (uGroundSkin > 0.5) {
             mark = max(mark, mix(ink, 0.35, smoothstep(1.2, 3.0, px / unit)));
           }
         }
+      } else if (${is(SKIN.nose)}) {
+        // 車首圓弧罩正面的星：沿著弧面量高度
+        if (N.z < -0.1) mark = 1.0 - smoothstep(-px / 0.17, px / 0.17, skinStar(vec2(at.x, (at.y - 0.93) * 1.15) / 0.17));
       } else if (N.y > 0.7) {
         float r = star.z * 1.3;
         vec2 c = vec2(at.x, star.w - at.z) / r;
@@ -572,6 +576,125 @@ if (uGroundSkin > 0.5) {
       } else {
         col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.002, 0.007 + px, min(abs(vSkinPart.z - 0.42 * vSkinSize.z), abs(vSkinPart.z - 0.8 * vSkinSize.z))));
       }
+    }
+    if (${is(SKIN.glacis)}) {
+      // 暗線、凸起的鐵件（漆同色，外圍一圈影子）、黑洞，都是離邊緣多遠
+      float line = 1.0, raised = 1.0, hole = 1.0;
+      vec3 iron = col * 1.35 + 0.012;
+      if (N.z < -0.4) {
+        // 前斜板：頭燈的護架、砲管行軍固定架、兩個吊環。v 是沿著斜面量的
+        vec2 q = vec2(abs(at.x), (at.y - 1.16) * 1.41);
+        raised = abs(length((q - vec2(0.975, 0.62)) * vec2(1.0, 0.8)) - 0.15) - 0.012;
+        raised = min(raised, max(abs(q.x - 0.13 + 0.16 * (q.y - 0.3)) - 0.016, abs(q.y - 0.42) - 0.2));
+        raised = min(raised, max(q.x - 0.17, abs(q.y - 0.2) - 0.024));
+        raised = min(raised, max(q.x - 0.12, abs(q.y - 0.62) - 0.03));
+        raised = min(raised, abs(length(q - vec2(0.7, 0.86)) - 0.045) - 0.012);
+        // 下緣與車首罩交接的一排螺栓
+        line = min(abs(q.y - 0.075), 1.0);
+        raised = min(raised, length(vec2((fract(at.x / 0.11) - 0.5) * 0.11, q.y - 0.035)) - 0.014);
+      } else if (N.y > 0.7) {
+        float x = abs(at.x), z = at.z;
+        if (z > 0.96) {
+          // 引擎室：左右兩扇柵門，縱向的鐵條隔著橫樑；門縫與四個鉸鏈
+          vec2 gate = vec2(x - 0.29, z - 1.83);
+          float inside = max(abs(gate.x) - 0.23, abs(gate.y) - 0.62);
+          float slat = abs(fract(x / 0.042) - 0.5) * 0.042, beam = abs(fract((z - 1.21) / 0.31 + 0.5) - 0.5) * 0.31;
+          float open = (1.0 - smoothstep(-px, px, inside)) * smoothstep(0.018, 0.022 + px, beam);
+          col *= 1.0 - 0.9 * open * mix(0.5, smoothstep(0.007, 0.01 + px, slat), 1.0 - smoothstep(0.012, 0.03, px));
+          line = min(abs(max(abs(gate.x) - 0.27, abs(gate.y) - 0.68)), max(x, abs(gate.y) - 0.68));
+          raised = max(abs(x - 0.57) - 0.035, abs(abs(gate.y) - 0.45) - 0.045);
+          // 右邊綁著鏟子與斧頭，左邊一條撬棍和一條鋼索
+          float shaft = 1.0, head = 1.0;
+          if (at.x > 0.0) {
+            shaft = min(max(abs(x - 0.72) - 0.017, abs(z - 1.75) - 0.42), max(abs(x - 0.85) - 0.015, abs(z - 1.9) - 0.36));
+            head = min(max(abs(x - 0.72) - 0.075, abs(z - 1.24) - 0.11), max(abs(x - 0.87) - 0.075, abs(z - 1.56) - 0.04));
+          } else {
+            head = max(abs(x - 0.7) - 0.014, abs(z - 1.85) - 0.55);
+            float rope = min(abs(x - 0.86) - 0.016, 1.0);
+            head = min(head, max(rope, abs(z - 1.85) - 0.68));
+          }
+          float tool = min(shaft, head);
+          col *= 1.0 - 0.65 * thinSeen * (1.0 - smoothstep(0.0, 0.022 + px, tool));
+          col = mix(col, vec3(0.17, 0.115, 0.06) * (1.0 + 0.3 * fine.w), thinSeen * (1.0 - smoothstep(-0.002, 0.001 + px, shaft)));
+          col = mix(col, vec3(0.075, 0.07, 0.063) * (1.0 + 0.4 * fine.w), thinSeen * (1.0 - smoothstep(-0.002, 0.001 + px, head)));
+        } else {
+          line = z < -0.95 ? abs(at.x) : 1.0;
+        }
+      } else if (W.x > 0.5) {
+        // 側面下緣一排裝裙板的螺絲孔；前後鋼板交接的焊縫
+        hole = length(vec2((fract(at.z / 0.17) - 0.5) * 0.17, at.y - 1.165)) - 0.009;
+        line = abs(at.z + 1.02 + 0.15 * (at.y - 1.5));
+      } else if (N.z > 0.4) {
+        // 車尾：左右尾燈與護罩，中間兩片檢修蓋的縫，兩側拖鉤
+        vec2 q = vec2(abs(at.x), at.y);
+        raised = min(length(q - vec2(1.0, 1.42)) - 0.05, max(abs(q.x - 0.5) - 0.05, abs(q.y - 1.27) - 0.04));
+        if (length(q - vec2(1.0, 1.42)) < 0.03) iron = vec3(0.16, 0.018, 0.012);
+        line = abs(max(q.x - 0.36, abs(q.y - 1.36) - 0.12));
+      }
+      col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.003, 0.008 + px, line));
+      col *= 1.0 - 0.65 * thinSeen * (1.0 - smoothstep(0.0, 0.02 + px, raised));
+      col = mix(col, iron, thinSeen * (1.0 - smoothstep(-0.002, 0.001 + px, raised)));
+      col = mix(col, vec3(0.008), thinSeen * (1.0 - smoothstep(0.0, 0.004 + px, hole)));
+    }
+    if (${is(SKIN.nose)} && at.z < -2.3) {
+      // 車首的鑄鋼圓弧罩：上緣一道凸緣與一排螺栓，下面兩個拖鉤座
+      bump = 0.16;
+      float v = max(0.0, 1.2 - at.y), along = (fract(at.x / 0.1) - 0.5) * 0.1;
+      float bolt = min(length(vec2(along, at.z + 2.52)), length(vec2(along, (at.y - 0.55) * 1.4)));
+      float flange = min(abs(at.z + 2.58) + step(at.y, 1.1), abs(at.y - 0.6));
+      vec2 lug = abs(vec2(abs(at.x) - 0.56, at.y - 0.74)) - vec2(0.05, 0.065);
+      float hook = max(lug.x, lug.y);
+      col *= 1.0 - 0.55 * thinSeen * (1.0 - smoothstep(0.003, 0.009 + px, flange));
+      col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.012, 0.024 + px, bolt));
+      col = mix(col, col * 2.0 + 0.012, thinSeen * (1.0 - smoothstep(0.01, 0.014 + px, bolt)));
+      col *= 1.0 - 0.65 * thinSeen * (1.0 - smoothstep(0.0, 0.03 + px, hook)) * smoothstep(0.1, 0.2, v);
+      col = mix(col, col * 1.6 + 0.02, thinSeen * (1.0 - smoothstep(-0.003, 0.001 + px, hook)));
+      col = mix(col, vec3(0.01), thinSeen * (1.0 - smoothstep(0.018, 0.022 + px, length(vec2(abs(at.x) - 0.56, at.y - 0.74)))));
+    }
+    if (${is(SKIN.turret)}) {
+      // 鑄造的砲塔：粗面，座圈上方一道合模線，兩側與後方的吊環，右前方的瞄準鏡蓋
+      bump = 0.24;
+      col *= 1.0 + 0.12 * fine.w + 0.1 * mid.w;
+      float seam = side * (1.0 - smoothstep(0.004, 0.012 + px, abs(at.y - 2.2 - 0.02 * big.w)));
+      col *= 1.0 - 0.3 * seam * thinSeen;
+      float eye = 1.0;
+      if (W.x > 0.5) eye = abs(length(at.zy - vec2(-0.3, 2.42)) - 0.05) - 0.012;
+      else if (N.z > 0.5) eye = abs(length(vec2(abs(at.x) - 0.36, at.y - 2.42)) - 0.05) - 0.012;
+      else if (N.y > 0.7) eye = max(abs(at.x - 0.42) - 0.075, abs(at.z + 0.42) - 0.06);
+      col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.0, 0.018 + px, eye));
+      col = mix(col, col * 1.7 + 0.015, thinSeen * (1.0 - smoothstep(-0.002, 0.001 + px, eye)));
+      if (N.z < -0.3) {
+        // 砲盾外圍的框
+        vec2 q = abs(vec2(at.x, at.y - 2.27)) - vec2(0.49, 0.27);
+        float frame = max(q.x, q.y);
+        col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.004, 0.016 + px, abs(frame - 0.012)));
+      }
+    }
+    if (${is(SKIN.mantlet)}) {
+      // 砲盾：兩側各一道固定螺栓，左邊同軸機槍、右邊瞄準鏡的孔，中間套筒根部一圈
+      bump = 0.18;
+      float bolt = length(vec2(abs(at.x) - 0.43, (fract((at.y - 2.27) / 0.13) - 0.5) * 0.13));
+      col *= 1.0 - 0.55 * thinSeen * side * (1.0 - smoothstep(0.014, 0.024 + px, bolt));
+      col = mix(col, col * 1.9 + 0.012, thinSeen * side * (1.0 - smoothstep(0.01, 0.013 + px, bolt)));
+      col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.003, 0.009 + px, abs(abs(at.x) - 0.36)));
+      if (N.z < -0.5) {
+        float hole = min(length(at.xy - vec2(-0.25, 2.27)) - 0.03, length(at.xy - vec2(0.25, 2.29)) - 0.024);
+        col *= 1.0 - 0.5 * thinSeen * (1.0 - smoothstep(0.012, 0.024 + px, hole));
+        col = mix(col, vec3(0.006), thinSeen * (1.0 - smoothstep(0.0, 0.004 + px, hole)));
+        col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.108, 0.13 + px, length(at.xy - vec2(0.0, 2.24))));
+      }
+    }
+    if (${is(SKIN.bogie)}) {
+      // 彈簧座：正面四道直的凹槽，上緣一塊蓋板、兩側各兩顆螺栓
+      vec2 c = vec2(vSkinPart.z - 0.5 * vSkinSize.z, vSkinPart.y / vSkinSize.y);
+      float front = step(0.7, W.x) * step(0.0, N.x * at.x) * thinSeen;
+      float groove = abs(fract(c.x / 0.085) - 0.5) * 0.085;
+      float inside = step(abs(c.x), 0.17) * smoothstep(0.16, 0.2, c.y) * (1.0 - smoothstep(0.74, 0.78, c.y));
+      col *= 1.0 - 0.78 * front * inside * smoothstep(0.017, 0.022 + px, groove);
+      skinSlope.z += front * inside * 0.5 * sign(fract(c.x / 0.085) - 0.5) * smoothstep(0.012, 0.02, groove);
+      col *= 1.0 - 0.6 * front * (1.0 - smoothstep(0.004, 0.012 + px, abs(c.y - 0.83) * vSkinSize.y));
+      float bolt = length(vec2(abs(c.x) - 0.2, (c.y - 0.91) * vSkinSize.y));
+      col = mix(col, vec3(0.13, 0.122, 0.1), 0.6 * front * (1.0 - smoothstep(0.012, 0.016 + px, bolt)));
     }
     if (${is(SKIN.visor)} && N.z < -0.3) {
       vec2 slit = abs(vSkinPart.xy - 0.5 * vSkinSize.xy) - vec2(0.3 * vSkinSize.x, 0.012);
@@ -967,6 +1090,11 @@ if (uGroundSkin > 0.5) {
     rough = 0.22;
     dust *= 0.6;
     mud *= 0.4;
+    if (N.z > -0.5 && vSkinSize.z > 0.12) {
+      // 燈殼
+      col = diffuseColor.rgb * (0.9 + 0.2 * mid.w);
+      rough = 0.75;
+    }
   } else if (${is(SKIN.bars)}) {
     // 直條的水箱罩：深色的水箱前面一根根直條，中間一道橫的
     float slat = abs(fract(vSkinPart.x / 0.046) - 0.5) * 0.046;

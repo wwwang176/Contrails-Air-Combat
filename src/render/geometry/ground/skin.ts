@@ -21,13 +21,15 @@ import { BufferAttribute, Vector3, type BufferGeometry } from 'three'
  * `fuelTank` 橫放的外掛油桶、`vents` 兩側斜面開進氣百葉的引擎室頂蓋、`cast` 鑄造的砲塔、`manhole` 一圈螺栓的圓蓋、`hatch` 砲塔頂的圓艙蓋、
  * `fender` 分成幾段的擋泥板（漆面與 `paint` 相同，但不當成凸塊）、
  * `cupola` 一圈觀察窗的指揮塔、`visor` 中間一道縫的觀察口、
- * `shield` 鉚釘與瞄準窗的防盾、`brake` 兩側開方孔的砲口制退器、`breech` 有砲閂的砲尾，這幾種上漆；`wood` 沒上漆的木箱、`rubberTrack` 半履帶車的橡膠履帶、`winch` 纏著鋼索的絞盤、`mesh` 散熱網、`bars` 直條的水箱罩、`grate` 平躺在引擎蓋板上的格柵、`drum` 油桶、
+ * `shield` 鉚釘與瞄準窗的防盾、`brake` 兩側開方孔的砲口制退器、`breech` 有砲閂的砲尾、
+ * `glacis`／`nose`／`turret`／`mantlet`／`bogie` 雪曼的上車體、車首圓弧罩、砲塔、砲盾、彈簧座，這幾種上漆；`wood` 沒上漆的木箱、`rubberTrack` 半履帶車的橡膠履帶、`winch` 纏著鋼索的絞盤、`mesh` 散熱網、`bars` 直條的水箱罩、`grate` 平躺在引擎蓋板上的格柵、`drum` 油桶、
  * `hub` 輪圈（輪軸朝 x；不刷白，冬季也是黑的）
  */
 export const SKIN = {
   paint: 0, roller: 1, steel: 2, track: 3, tire: 4, canvas: 5, glass: 6,
   boards: 7, planks: 8, louver: 9, wood: 10, mesh: 11, drum: 12, hub: 13, cab: 14, bars: 15, sprocket: 16, scorched: 17, grate: 18,
   rubberTrack: 19, can: 20, ammo: 21, plate: 22, winch: 23, bonnet: 24, ridge: 25, lamp: 26, spoked: 27, fuelTank: 28, vents: 29, cast: 30, manhole: 31, hatch: 32, fender: 33, cupola: 34, visor: 35, shield: 36, brake: 37, breech: 38,
+  glacis: 39, nose: 40, turret: 41, mantlet: 42, bogie: 43,
 } as const
 
 /** GLB 材質名 → 表面種類。表裡沒有的當烤漆 */

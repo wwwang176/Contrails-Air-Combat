@@ -217,6 +217,46 @@ export const T34_SKIN: GroundSkinSpec = {
   ],
 }
 
+/** M4A3 雪曼 */
+export const M4A3_SKIN: GroundSkinSpec = {
+  paint: HUE.armyGreen,
+  used: 1.2,
+  star: { y: 1.5, z: -0.55, r: 0.24 },
+  serial: { y: 1.47, z: 1.75, height: 0.085, number: 3081247 },
+  nodes: [
+    ['M4_Wheel_', SKIN.roller], ['M4_Return_', SKIN.roller], ['M4_Idler', SKIN.spoked], ['M4_Sprocket', SKIN.sprocket],
+    ['M4_Upper', SKIN.glacis], ['M4_Hull', SKIN.nose], ['M4_Turret', SKIN.turret], ['M4_Mantlet', SKIN.mantlet],
+    ['M4_BogieArm', SKIN.paint], ['M4_Bogie_', SKIN.bogie], ['M4_CupolaHatch', SKIN.hatch], ['M4_Cupola', SKIN.cupola],
+    ['M4_Hatch', SKIN.hatch], ['M4_DriverHatch', SKIN.hatch], ['M4_BowMG', SKIN.cast], ['M4_Vent', SKIN.cast],
+    ['M4_Lamp_', SKIN.lamp], ['M4_Fender', SKIN.fender], ['M4_RearFlap', SKIN.fender],
+  ],
+  stains: [
+    // 砲口、同軸機槍、車頭機槍
+    stain([0, 2.24, -3.0], [0, 2.24, -2.8], 0.4, { grime: 0.9 }),
+    stain([-0.27, 2.27, -1.15], [-0.27, 2.27, -1.15], 0.2, { grime: 0.6 }),
+    stain([0.52, 1.47, -2.2], [0.52, 1.47, -2.1], 0.22, { grime: 0.7 }),
+    // 排氣從車尾導板下面出來，煙灰往上蓋
+    stain([-0.5, 1.05, 2.9], [0.5, 1.05, 2.9], 0.4, { grime: 1 }),
+    // 引擎室的柵門：油污、檢修踩踏；兩側加油口漏的油
+    stain([0, 1.72, 1.3], [0, 1.6, 2.4], 0.45, { grime: 0.6, wear: 0.7 }),
+    ...pair([1.02, 1.7, 0.98], [1.02, 1.65, 1.25], 0.26, { grime: 0.8 }),
+    // 艙口與指揮塔：進出踩踏、手抓
+    ...pair([0.52, 1.9, -1.34], [0.52, 1.9, -1.34], 0.4, { wear: 1 }),
+    stain([0.43, 2.72, 0.24], [0.43, 2.72, 0.24], 0.45, { wear: 0.9 }),
+    stain([-0.4, 2.62, 0.22], [-0.4, 2.62, 0.22], 0.4, { wear: 0.9, grime: 0.4 }),
+    // 砲塔座圈前後積的泥
+    stain([-0.6, 1.88, 0.95], [0.6, 1.85, 0.95], 0.28, { grime: 0.7 }),
+    // 上車踩的地方：車首、前斜板、擋泥板
+    stain([-0.7, 1.2, -2.5], [0.7, 1.2, -2.5], 0.3, { wear: 0.8 }),
+    ...pair([0.8, 1.3, -2.3], [0.8, 1.8, -1.75], 0.28, { wear: 0.6 }),
+    ...pair([1.1, 1.2, -2.6], [1.1, 1.2, -2.6], 0.3, { wear: 0.7 }),
+    // 輪轂滲出來的黃油
+    ...[1.67, 0.89, 0.24, -0.54, -1.19, -1.97].flatMap((z) => pair([1.17, 0.35, z], [1.17, 0.35, z], 0.13, { grime: 0.7 })),
+    ...pair([1.27, 0.69, -2.5], [1.27, 0.69, -2.5], 0.18, { grime: 0.6 }),
+    ...pair([1.17, 0.73, 2.37], [1.17, 0.73, 2.37], 0.17, { grime: 0.6 }),
+  ],
+}
+
 /** ZiS-3 反坦克砲 */
 export const ZIS3_SKIN: GroundSkinSpec = {
   paint: HUE.armyGreen,

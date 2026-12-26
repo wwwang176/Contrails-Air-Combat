@@ -149,7 +149,7 @@ describe('材質', () => {
 
   /** 換回存活材質時換錯的話，合批那一池對不上，車輛整批消失 */
   it('登記了 skin 的砲用新表面，更新之後不變；其他車輛、步兵、火車不用', () => {
-    const targets = (['flakLight', 'flakHeavy', 'usTank', 'locomotive'] as const)
+    const targets = (['flakLight', 'flakHeavy', 'usFlakHeavy', 'locomotive'] as const)
       .map((id, i) => createGroundTarget(i, id, 'red', i * 20, 0, 0))
     const models = createGroundModels(targets)
     const parts = models.object.children.slice(0, 4) as unknown as { material: MeshStandardMaterial }[]

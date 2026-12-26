@@ -161,7 +161,7 @@ const size = new Vector3()
 
 describe('地面單位', () => {
   it('同種模型共用幾何，釋放高低模各一次但保留 GLB 快取', () => {
-    const targets = (['usTank', 'mortar', 'mortar', 'parkedB17', 'parkedB17'] as const)
+    const targets = (['usFlakHeavy', 'mortar', 'mortar', 'parkedB17', 'parkedB17'] as const)
       .map((id, i) => createGroundTarget(i, id, 'red', 0, 0, 0))
     const models = createGroundModels(targets)
     const meshes = models.object.children as Mesh[]
