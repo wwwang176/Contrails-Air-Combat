@@ -42,6 +42,32 @@ function resample(pts: readonly (readonly [number, number])[], step: number): [n
   return out
 }
 
+/** 把折角修圓時看左右各幾個取樣點、走幾遍 */
+const BEND_REACH = 2
+const BEND_PASSES = 2
+
+/**
+ * 資料的中心線兩點相隔兩百多公尺，直接用的話每一個點都是一個硬折角。取左右幾點的加權平均把
+ * 折角攤開；靠近河端時兩邊等量縮短，端點不動 —— 匯流口與延伸段要接得上。
+ */
+function roundBends(pts: readonly [number, number][]): [number, number][] {
+  let cur = pts.map((p): [number, number] => [p[0], p[1]])
+  for (let pass = 0; pass < BEND_PASSES; pass++) {
+    cur = cur.map((p, i): [number, number] => {
+      const k = Math.min(BEND_REACH, i, cur.length - 1 - i)
+      let x = 0, z = 0, sum = 0
+      for (let d = -k; d <= k; d++) {
+        const w = k + 1 - Math.abs(d)
+        x += cur[i + d]![0] * w
+        z += cur[i + d]![1] * w
+        sum += w
+      }
+      return k === 0 ? p : [x / sum, z / sum]
+    })
+  }
+  return cur
+}
+
 /**
  * 一條河的水面縱剖面。
  *
@@ -85,7 +111,7 @@ export function riverLines(sample: HeightSampler, file: RiverFile): WaterLine[] 
   const lines: WaterLine[] = []
   for (const r of file.rivers) {
     if (r.points.length < 2) continue
-    const pts = resample(r.points, STEP)
+    const pts = roundBends(resample(r.points, STEP))
     lines.push({ name: r.name, points: pts, level: profile(sample, pts), coarse: false })
   }
   return lines
