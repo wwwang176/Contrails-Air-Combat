@@ -17,6 +17,9 @@ import type { AircraftSpec } from '../../specs/types'
 
 export type { AircraftModel, HullMetrics } from './assembly'
 
+/** 低模的玻璃：接近正式模型隔著玻璃看到暗色座艙的樣子 */
+const LOD_GLASS = { color: 0x486061, opacity: 0.85 } as const
+
 /**
  * 機種 id → GLB 模型的 manifest。**每一個機種都要在這裡**，沒登記的 id 由
  * `buildAircraft` 直接拋錯。
@@ -40,6 +43,7 @@ export const GLB_MODELS: Record<string, GlbAircraft> = {
   b17g_lod2: {
     ...B17G_MODEL,
     url: '/models/b17g_lod2.glb',
+    glassTint: LOD_GLASS,
     /**
      * 【材質表要跟著縮】`parseGlbTemplate` 對表上的每一個材質都要求 GLB 裡
      * 真的有，找不到就丟「manifest 過期了」。低模沒有座艙、窗框與內裝，
@@ -60,6 +64,7 @@ export const GLB_MODELS: Record<string, GlbAircraft> = {
   he111_lod2: {
     ...HE111_MODEL,
     url: '/models/he111_lod2.glb',
+    glassTint: LOD_GLASS,
     materials: {
       HE111_Body: 'body',
       HE111_Accent: 'accent',

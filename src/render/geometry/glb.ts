@@ -82,6 +82,11 @@ export interface GlbAircraft {
   /** 法線平滑的門檻前後幾度之間逐漸變硬（`smoothNormals`）。機身有長稜的夾角剛好在門檻上下時給 */
   creaseFade?: number
   /**
+   * 玻璃的顏色與不透明度，不填就是共用的淺藍。給沒有座艙內裝的低模：玻璃後面直接是天空，
+   * 照共用的畫會比正式模型亮，切換時機首閃一下
+   */
+  glassTint?: { readonly color: number; readonly opacity: number }
+  /**
    * 光面漆。畫面效果開著時機身與窗框換成光面的粗糙度，漆面映出白亮的天空；見 `environment.ts`
    * 的 `GLOSS_FINISH`。與 `bareMetal` 不同時給
    */
@@ -226,9 +231,9 @@ export async function parseGlbTemplate(
   const accent = new MeshStandardMaterial({
     color: def.accentColor, flatShading: true, roughness: 0.6,
   })
-  // 玻璃是所有機種共用的觀感
+  // 玻璃是所有機種共用的觀感；例外見 `glassTint`
   const glass = new MeshStandardMaterial({
-    color: 0x9fd4e8, flatShading: true, transparent: true, opacity: 0.45,
+    color: def.glassTint?.color ?? 0x9fd4e8, flatShading: true, transparent: true, opacity: def.glassTint?.opacity ?? 0.45,
     roughness: 0.2, depthWrite: false,
   })
   const cockpit = new MeshStandardMaterial({ color: 0x191d1a, roughness: 0.95 })

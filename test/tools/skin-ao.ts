@@ -23,6 +23,8 @@ const REACH = 1.6
 const CELL = 0.2
 /** 看得到天空的射線少於這個比例，就是包在別的零件裡面的面 */
 const SEALED = 0.05
+/** 射線最先打到面的背面超過這個比例，也是包在裡面：機翼是空心的，沿翼展射出去的會跑到 `REACH` 外 */
+const INSIDE = 0.3
 /** 往外補幾圈：貼圖內插時不會讀到沒畫的地方 */
 const GROW = 4
 
@@ -298,9 +300,12 @@ async function bake(id: string, glassOnly: boolean): Promise<void> {
     }
   }
 
+  /** 上一次 `cast` 的交點是不是打在面的背面 */
+  let behind = false
   /** 最近的交點多遠；`REACH` 以內沒有就回 `REACH` */
   const cast = (x: number, y: number, z: number, dx: number, dy: number, dz: number): number => {
     let best = REACH
+    behind = false
     let last = NaN
     for (let s = 0; s < REACH + CELL; s += CELL / 2) {
       if (s > best + CELL) break
@@ -319,7 +324,7 @@ async function bake(id: string, glassOnly: boolean): Promise<void> {
         const v = (dx * qx + dy * qy + dz * qz) / det
         if (v < 0 || u + v > 1) continue
         const d = (e2x * qx + e2y * qy + e2z * qz) / det
-        if (d > 1e-3 && d < best) best = d
+        if (d > 1e-3 && d < best) { best = d; behind = det < 0 }
       }
     }
     return best
@@ -356,13 +361,15 @@ async function bake(id: string, glassOnly: boolean): Promise<void> {
           const oz = p[i + 2]! + e1[2]! * v + e2[2]! * w + nz * 0.01
           let open = 0
           let sky = 0
+          let inside = 0
           for (const [a, b, c] of DIRS) {
             const d = cast(ox, oy, oz, ax * a + bx * b + nx * c, ay * a + by * b + ny * c, az * a + bz * b + nz * c)
             open += Math.min(1, d / REACH)
             if (d >= REACH) sky++
+            else if (behind) inside++
           }
           // 【包住的面不寫】它看不到，但接近全黑，會從貼圖的空格滲到旁邊看得到的面上；空格改由下面往外補
-          if (sky / RAYS < SEALED) continue
+          if (sky / RAYS < SEALED || inside / RAYS > INSIDE) continue
           // 【同一格疊了好幾個面時取最亮的】機翼穿進機身的那一段與機背投到同一格，看得到的是外面那一片
           out[y * W + x] = Math.max(out[y * W + x]!, open / RAYS)
         }
