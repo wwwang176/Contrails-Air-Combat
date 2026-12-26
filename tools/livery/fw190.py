@@ -37,15 +37,17 @@ def main(faces):
     L.splinter('top', (RLM81, RLM82), 9, seed=11)
     for v in SIDE:
         L.fill(v, RLM76)
-    L.mottle(SIDE, [RLM81, RLM82], 1000, 0.07, seed=5, clip=L.side_above(profile, 0.25))
-    L.splinter('left', (RLM81, RLM82), 6, seed=12, clip=L.side_above(profile, 0.80))
-    L.splinter('right', (RLM81, RLM82), 6, seed=13, clip=L.side_above(profile, 0.80))
+    spine = L.side_above(profile, 0.80)
+    L.splinter('left', (RLM81, RLM82), 6, seed=12, clip=spine)
+    L.splinter('right', (RLM81, RLM82), 6, seed=13, clip=spine)
     # 垂尾側面回到 76 底加斑點；碎片迷彩只留在機背
     fin = Image.new('L', L.im.size, 0)
     for v in SIDE:
         fin = ImageChops.lighter(fin, L.mask(v, ['FW190_Fin']).resize(L.im.size, Image.NEAREST))
         L.rect_on(v, ['FW190_Fin'], 4.8, -1.0, 7.4, 2.0, RLM76)
-    L.mottle(SIDE, [RLM81, RLM82], 1000, 0.07, seed=6, clip=fin)
+    # 斑點一次噴過機身與垂尾，跨過方向舵接縫的才不會被切成直邊；機背那條已經有迷彩，不噴
+    clip = ImageChops.subtract(L.side_above(profile, 0.25), ImageChops.subtract(spine, fin))
+    L.mottle(SIDE, [RLM81, RLM82], 1000, 0.07, seed=5, clip=clip)
     # 分片線與每一片的深淺由遊戲畫（fw190.model.ts 的 skin.seams），不進貼圖
 
     # 本土防空色帶
