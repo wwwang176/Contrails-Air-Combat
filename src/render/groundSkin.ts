@@ -75,7 +75,7 @@ flat varying vec3 vSkinSize;
 flat varying mat3 vSkinTurn;
 uniform highp sampler2DArray uDetail;
 uniform highp sampler3D uSkinVolume;
-uniform highp sampler2D uSkinLumps; // 每一列是一台：凸塊下緣的線段，兩格一條（起點、終點；第四個數 1 = 有）
+uniform highp sampler2D uSkinLumps; // 每一列是一台：凸塊下緣的線段，兩格一條（中點與影響半徑、中點到一端；半徑 0 = 沒有了）
 uniform vec4 uSkinCell[${SKIN_CELLS}];
 uniform vec4 uSkinMud[${SKIN_CELLS}]; // 泥巴濺多高、整台用得多舊、引擎蓋的星有沒有外圈、沒刷白漆時再舊多少
 uniform vec4 uSkinRim[${SKIN_CELLS}]; // 輪圈半徑、車門的窗戶下緣、窗戶以上前緣往後斜的比例、輪圈漆不漆車身色
@@ -336,26 +336,28 @@ if (uGroundSkin > 0.5) {
       col = mix(col, col * 1.5 + 0.02, 0.6 * smoothstep(0.8, 0.96, low + 0.08 * fine.w) * (1.0 - 0.7 * white));
       dust *= 1.0 - 0.7 * grimy;
     }
-    if (used >= 1.0 && here.b > 0.02 && seen > 0.0) {
-      // 凸塊底下的車身：貼著下緣一道髒，再往下拖一段長短不一的痕跡。體積圖的 b 先擋掉離凸塊遠的像素
-      vec3 slope = vec3(0.0, -1.0, 0.0) + N * N.y;
-      float steep = length(slope);
-      slope /= max(steep, 1.0e-3);
+    // 平的頂面沒有往下流的方向
+    vec3 slope = vec3(0.0, -1.0, 0.0) + N * N.y;
+    float steep = length(slope);
+    if (used >= 1.0 && here.b > 0.02 && seen > 0.0 && steep > 0.2) {
+      // 凸塊底下的車身：貼著下緣一道髒，再往下拖一段長短不一的痕跡。體積圖的 b 先擋掉離凸塊遠的像素，
+      // 剩下的再用影響半徑擋一次，只有真的貼著的那一兩條才算距離
+      slope /= steep;
       float streak = 0.07 + 0.2 * smoothstep(-0.25, 0.45, run + 0.5 * fine.w);
       float under = 0.0;
       for (int i = 0; i < ${SKIN_LUMPS}; i++) {
         vec4 a = texelFetch(uSkinLumps, ivec2(i * 2, int(vSkinKind.y + 0.5)), 0);
-        if (a.w < 0.5) break;
-        vec3 b = texelFetch(uSkinLumps, ivec2(i * 2 + 1, int(vSkinKind.y + 0.5)), 0).xyz - a.xyz;
+        if (a.w <= 0.0) break;
         vec3 d = at - a.xyz;
-        d -= b * clamp(dot(d, b) / max(dot(b, b), 1.0e-6), 0.0, 1.0);
+        if (dot(d, d) > a.w * a.w) continue;
+        vec3 b = texelFetch(uSkinLumps, ivec2(i * 2 + 1, int(vSkinKind.y + 0.5)), 0).xyz;
+        d -= b * clamp(dot(d, b) / max(dot(b, b), 1.0e-6), -1.0, 1.0);
         float off = dot(d, N);
         d -= N * off;
         float down = dot(d, slope);
         float wall = smoothstep(-0.03, 0.0, down) * (1.0 - smoothstep(0.025, streak, down)) * (1.0 - smoothstep(0.02, 0.05, length(d - slope * down)));
         under = max(under, wall * (1.0 - smoothstep(0.08, 0.14, abs(off))));
       }
-      // 平的頂面沒有往下流的方向
       under *= smoothstep(0.2, 0.4, steep) * seen;
       col = mix(col, vec3(0.02, 0.017, 0.013), 0.9 * under);
       dust *= 1.0 - 0.9 * under;
@@ -1287,6 +1289,9 @@ reflectedLight.directDiffuse += directionalLights[0].color * BRDF_Lambert(materi
   * (skinThrough * max(0.0, 0.25 - dot(normal, directionalLights[0].direction)));
 #endif`
 
+/** 凸塊下緣的髒離那條線最遠多遠，m：著色器裡往下拖 0.27、旁邊 0.05、離面 0.14。小於這個距離的話痕跡會被切掉一截 */
+const LUMP_REACH = 0.32
+
 /** 體積圖：已載入的每一支 GLB 一格。只在第一次編譯材質時算一次 */
 let volume: { texture: Data3DTexture; lumps: DataTexture; cells: Vector4[]; mud: Vector4[]; rim: Vector4[]; door: Vector4[]; pane: Vector4[]; star: Vector4[]; mark: Color[]; serial: Vector4[]; paint: Color[]; count: number } | null = null
 
@@ -1310,7 +1315,8 @@ function skinUniforms(): NonNullable<typeof volume> {
   for (const { layout, parts } of models) {
     const block = skinVolume(parts, layout)
     lumpStains(parts, layout.spec).slice(0, SKIN_LUMPS).forEach((s, i) => {
-      edges.set([...s.from, 1, ...s.to, 1], (layout.cell * SKIN_LUMPS * 2 + i * 2) * 4)
+      const mid = s.from.map((v, k) => (v + s.to[k]!) / 2), half = s.to.map((v, k) => v - mid[k]!)
+      edges.set([...mid, Math.hypot(...half) + LUMP_REACH, ...half, 0], (layout.cell * SKIN_LUMPS * 2 + i * 2) * 4)
     })
     const x0 = (layout.cell % V.columns) * V.x, y0 = Math.floor(layout.cell / V.columns) * V.y
     for (let z = 0; z < V.z; z++) {
