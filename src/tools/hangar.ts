@@ -204,7 +204,7 @@ shipMount.onchange = () => {
 mountFocus.onclick = () => {
   const mount = activeShipId ? SHIP_GUN_LAYOUTS[activeShipId]?.mounts[shipMount.value] : undefined
   if (!mount) return
-  orthoView = null; autoRotate = false
+  orthoView = null
   for (const id of ['vSide', 'vTop', 'vFront']) $(id).classList.remove('on')
   const radius = mount.tier === 'flak' ? 52 : mount.tier === 'autocannon' ? 38 : 28
   controls.target.copy(mount.pivot)
@@ -430,7 +430,6 @@ function frameOrtho(): void {
 for (const [id, view] of [['vSide', 'side'], ['vTop', 'top'], ['vFront', 'front']] as const) {
   $<HTMLButtonElement>(id).onclick = () => {
     orthoView = orthoView === view ? null : view
-    autoRotate = false
     frameOrtho()
     for (const [bid, v] of [['vSide', 'side'], ['vTop', 'top'], ['vFront', 'front']] as const) {
       $<HTMLButtonElement>(bid).classList.toggle('on', orthoView === v)
@@ -469,9 +468,20 @@ litBtn.onclick = () => {
   syncLight()
   litBtn.classList.toggle('on', studio)
 }
+const spinBtn = $<HTMLButtonElement>('spin')
+/** 自動旋轉。側／俯／前視時停在正面，回到透視視角照開關繼續轉 */
+function setSpin(on: boolean): void {
+  autoRotate = on
+  spinBtn.classList.toggle('on', on)
+}
+spinBtn.onclick = () => { setSpin(!autoRotate) }
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space') { autoRotate = !autoRotate; e.preventDefault() }
+  if (e.code !== 'Space') return
+  setSpin(!autoRotate)
+  // 焦點在按鈕上時空白鍵也會按下那顆按鈕
+  e.preventDefault()
 })
+window.addEventListener('keyup', (e) => { if (e.code === 'Space') e.preventDefault() })
 
 /**
  * 把掛在 scene 上的附件對齊機身的變換。
@@ -525,7 +535,7 @@ rebuild()
  */
 ;(window as unknown as Record<string, unknown>)['__hangarCam'] =
     (x: number, y: number, z: number, tx = 0, ty = 0, tz = 0) => {
-      autoRotate = false
+      setSpin(false)
       orthoView = null
       if (model) model.group.rotation.y = 0
       camera.position.set(x, y, z)
