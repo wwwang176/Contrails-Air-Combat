@@ -171,6 +171,52 @@ export const CCKW_SKIN: GroundSkinSpec = {
   ],
 }
 
+/** T-34-76 */
+export const T34_SKIN: GroundSkinSpec = {
+  paint: HUE.armyGreen,
+  used: 1.6,
+  star: { y: 2.1, z: 0.52, r: 0.17, color: 0x9e2a1c },
+  nodes: [
+    ['T34_Wheel_', SKIN.spoked], ['T34_Idler', SKIN.spoked], ['T34_Sprocket', SKIN.sprocket],
+    ['T34_Drum_', SKIN.fuelTank], ['T34_EngineCover', SKIN.vents], ['T34_RearGrille', SKIN.mesh], ['T34_RearHatch', SKIN.manhole],
+    ['T34_TurretR', SKIN.paint], ['T34_TurretP', SKIN.paint], ['T34_TurretV', SKIN.paint], ['T34_Turret', SKIN.cast],
+    ['T34_MantletSleeve', SKIN.steel], ['T34_Mantlet', SKIN.cast], ['T34_HullMGBall', SKIN.cast],
+    ['T34_Fender_', SKIN.fender], ['T34_Hatch_', SKIN.hatch], ['T34_HeadlampGlass', SKIN.lamp],
+  ],
+  stains: [
+    // 砲口、同軸機槍、車頭機槍
+    stain([0, 2.15, -3.2], [0, 2.15, -2.95], 0.7, { grime: 1 }),
+    stain([0, 2.1, -1.45], [0, 2.1, -1.2], 0.25, { grime: 0.5 }),
+    stain([0.57, 1.35, -2.0], [0.57, 1.35, -1.9], 0.24, { grime: 0.8 }),
+    // 排氣管往後噴，煙灰蓋住車尾
+    ...pair([0.47, 1.25, 3.25], [0.47, 1.3, 3.0], 0.5, { grime: 1 }),
+    stain([-0.4, 0.9, 3.4], [0.4, 0.9, 3.4], 0.4, { grime: 0.6 }),
+    // 引擎室頂蓋與散熱網：油污、檢修踩踏
+    stain([0, 1.78, 1.2], [0, 1.78, 1.9], 0.4, { grime: 0.6, wear: 0.7 }),
+    stain([-0.4, 1.68, 2.25], [0.4, 1.68, 2.25], 0.35, { grime: 0.6 }),
+    // 油桶蓋附近漏的油
+    ...pair([1.26, 1.55, 1.6], [1.26, 1.4, 1.6], 0.24, { grime: 0.8 }),
+    // 艙口：進出踩踏、手抓
+    ...pair([0.3, 2.46, 0.1], [0.3, 2.46, 0.1], 0.4, { wear: 1 }),
+    stain([-0.3, 1.4, -1.6], [-0.3, 1.2, -1.9], 0.4, { wear: 0.9 }),
+    // 砲塔頂：艙蓋周圍與通風罩積的油泥、開火的煙從通風罩飄出來
+    ...pair([0.3, 2.42, -0.2], [0.3, 2.42, -0.2], 0.26, { grime: 0.75 }),
+    ...pair([0.3, 2.42, 0.44], [0.3, 2.42, 0.44], 0.24, { grime: 0.75 }),
+    stain([0, 2.42, -0.3], [0, 2.42, 0.3], 0.16, { grime: 0.8 }),
+    stain([0, 2.45, 0.62], [0, 2.41, 0.95], 0.42, { grime: 0.9 }),
+    // 砲塔座圈前後積的泥
+    stain([-0.6, 1.68, 0.95], [0.6, 1.68, 0.95], 0.3, { grime: 0.7 }),
+    stain([-0.6, 1.66, -0.85], [0.6, 1.66, -0.85], 0.25, { grime: 0.6 }),
+    // 步兵攀爬與坐的地方：扶手、車身上緣、擋泥板
+    ...pair([1.02, 1.6, -0.75], [1.02, 1.6, 1.35], 0.18, { wear: 1 }),
+    ...pair([0.9, 1.65, 0.0], [0.9, 1.65, 1.4], 0.3, { wear: 0.6 }),
+    ...pair([1.2, 1.15, -2.2], [1.4, 1.15, -1.0], 0.3, { wear: 0.8 }),
+    ...pair([1.3, 1.1, 3.3], [1.3, 1.1, 3.3], 0.35, { wear: 0.7 }),
+    // 輪轂滲出來的黃油
+    ...[2.44, 1.53, 0.65, -0.37, -1.35, -2.1, 3.18].flatMap((z) => pair([1.47, z > 3 || z < -2 ? 0.62 : 0.45, z], [1.47, z > 3 || z < -2 ? 0.62 : 0.45, z], 0.17, { grime: 0.7 })),
+  ],
+}
+
 /** 虎式戰車 */
 export const TIGER_SKIN: GroundSkinSpec = {
   paint: HUE.sandYellow,

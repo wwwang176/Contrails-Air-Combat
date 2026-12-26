@@ -12,6 +12,7 @@
         position: fixed; top: 12px; left: 12px; width: 268px; padding: 12px 14px;
         background: rgba(10,18,26,0.82); border: 1px solid #2b3f52; border-radius: 6px;
         backdrop-filter: blur(4px);
+        max-height: calc(100dvh - 50px); overflow-y: auto; overflow-x: hidden;
       }
       #panel h1 { margin: 0 0 10px; font-size: 13px; letter-spacing: .08em; color: #8fb8d8; }
       .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 7px 0; }
@@ -38,15 +39,20 @@
         <button id="vFront">前視</button>
       </div>
       <div class="row">
-        <button id="wire">線框</button>
-        <button id="lit">打光</button>
-        <button id="axes">軸向</button>
-        <button id="grid">收網格</button>
-        <button id="hit">命中盒</button>
-        <button id="turret">砲塔</button>
-        <button id="grime" class="on">表面</button>
+        <button id="lit" class="on">開燈</button>
+        <button id="smooth" class="on">平滑</button>
+        <button id="reflect" class="on">反射</button>
+        <button id="grime" class="on">表面細節</button>
         <button id="winter">冬季</button>
         <button id="lod">低模</button>
+      </div>
+      <div class="row">
+        <button id="spin">旋轉</button>
+        <button id="turret">砲塔轉動</button>
+        <button id="wire">線框</button>
+        <button id="axes">軸向</button>
+        <button id="grid" class="on">網格</button>
+        <button id="hit">命中盒</button>
       </div>
       <div id="stats"></div>
     </div>

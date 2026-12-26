@@ -1,9 +1,9 @@
 import {
-  Color, Data3DTexture, LinearFilter, RGBAFormat, UnsignedByteType, Vector3, Vector4, type MeshStandardMaterial,
+  Color, Data3DTexture, DataTexture, FloatType, LinearFilter, RGBAFormat, UnsignedByteType, Vector3, Vector4, type MeshStandardMaterial,
 } from 'three'
 import { registerReflective } from './environment'
 import { groundSkinModels } from './geometry/ground/glb'
-import { SKIN, SKIN_CELLS, SKIN_VOLUME, skinVolume } from './geometry/ground/skin'
+import { SKIN, SKIN_CELLS, SKIN_LUMPS, SKIN_VOLUME, lumpStains, skinVolume } from './geometry/ground/skin'
 import { DETAIL_LAYER, groundDetailUniforms } from './groundDetail'
 
 /**
@@ -75,9 +75,11 @@ flat varying vec3 vSkinSize;
 flat varying mat3 vSkinTurn;
 uniform highp sampler2DArray uDetail;
 uniform highp sampler3D uSkinVolume;
+uniform highp sampler2D uSkinLumps; // 每一列是一台：凸塊下緣的線段，兩格一條（起點、終點；第四個數 1 = 有）
 uniform vec4 uSkinCell[${SKIN_CELLS}];
 uniform vec3 uSkinMud[${SKIN_CELLS}]; // 泥巴濺多高、整台用得多舊、引擎蓋的星有沒有外圈
 uniform vec4 uSkinRim[${SKIN_CELLS}]; // 輪圈半徑、車門的窗戶下緣、窗戶以上前緣往後斜的比例、輪圈漆不漆車身色
+uniform vec3 uSkinMark[${SKIN_CELLS}]; // 標誌的顏色
 uniform vec4 uSkinPane[${SKIN_CELLS}]; // 車門玻璃前後緣的 z、上下緣的 y
 uniform vec4 uSkinDoor[${SKIN_CELLS}]; // 車門前後緣的 z、上下緣的 y
 uniform vec3 uSkinPaint[${SKIN_CELLS}];
@@ -171,7 +173,8 @@ if (uGroundSkin > 0.5) {
   bool ridge = ${is(SKIN.ridge)};
   bool louver = ridge || ${is(SKIN.louver)};
   bool painted = ${is(SKIN.paint)} || boarded || louver || ${is(SKIN.cab)} || ${is(SKIN.roller)} || ${is(SKIN.sprocket)} || ${is(SKIN.scorched)}
-    || ${is(SKIN.can)} || ${is(SKIN.ammo)} || ${is(SKIN.plate)} || ${is(SKIN.bonnet)};
+    || ${is(SKIN.can)} || ${is(SKIN.ammo)} || ${is(SKIN.plate)} || ${is(SKIN.bonnet)}
+    || ${is(SKIN.spoked)} || ${is(SKIN.fuelTank)} || ${is(SKIN.vents)} || ${is(SKIN.cast)} || ${is(SKIN.manhole)} || ${is(SKIN.hatch)} || ${is(SKIN.fender)};
   float timber = boarded ? 1.0 : 0.0;
   // 細縫比像素還窄時淡掉
   float thinSeen = 1.0 - smoothstep(0.012, 0.05, px);
@@ -179,6 +182,7 @@ if (uGroundSkin > 0.5) {
   float metal = 0.0;
   float bump = 0.0;
   float grit = 0.0;
+  float oil = 0.0;
   // 塵土落在朝上的面與凹處，泥巴從地面往上濺
   float dust = up * (0.16 + 0.16 * mid.w + 0.12 * big.w) + 0.16 * tuck * (0.7 + 0.6 * mid.w);
   float used = uSkinMud[int(vSkinKind.y + 0.5)].y;
@@ -205,7 +209,7 @@ if (uGroundSkin > 0.5) {
       if (W.x > 0.5 && N.x * at.x > 0.0) {
         float w = px / star.z;
         // 車斗裡面的零件也朝外，只漆在車身的板子上
-        if (${is(SKIN.plate)} || ${is(SKIN.cab)}) mark = 1.0 - smoothstep(-w, w, skinStar((at.zy - star.yx) / star.z));
+        if (${is(SKIN.plate)} || ${is(SKIN.cab)} || ${is(SKIN.cast)}) mark = 1.0 - smoothstep(-w, w, skinStar((at.zy - star.yx) / star.z));
         float unit = serial.z / 7.0;
         vec2 p = vec2(-sign(at.x) * (at.z - serial.y), at.y - serial.x) / max(unit, 1.0e-4);
         if (abs(p.x) < 21.0 && abs(p.y) < 8.0) {
@@ -236,7 +240,7 @@ if (uGroundSkin > 0.5) {
         // 保險桿中間一顆小的
         mark = 1.0 - smoothstep(-px / 0.09, px / 0.09, skinStar((vSkinPart.xy - 0.5 * vSkinSize.xy) / 0.09));
       }
-      col = mix(col, vec3(0.5, 0.49, 0.45), mark * (0.9 - 0.45 * smoothstep(0.1, 0.6, mid.w + 0.6 * fine.w)));
+      col = mix(col, uSkinMark[int(vSkinKind.y + 0.5)], mark * (0.9 - 0.45 * smoothstep(0.1, 0.6, mid.w + 0.6 * fine.w)));
     }
     if (boarded) {
       // 橫釘的板子縫往上排，朝上的面與直釘的板子往旁邊排
@@ -268,9 +272,14 @@ if (uGroundSkin > 0.5) {
     float across = W.x > W.z ? at.z : at.x;
     float run = texture(uDetail, vec3(across / 1.1 + shift.x, at.y / 11.0 + shift.y, ${G}), 0.5).b * 2.0 - 1.0;
     // 冬季的白漆是刷上去的水性漆：稜邊與常摸到的地方先磨掉，露出底漆
-    float worn = white * smoothstep(0.2, 0.52, 0.3 * edge + 0.3 * mid.w + 0.32 * fine.w + 0.24 * big.w + 0.22 * run * side);
+    float trod = clamp(2.0 * used - 2.0, 0.0, 1.0) * (0.34 * wear - 0.05);
+    float worn = white * smoothstep(0.2, 0.52, trod + 0.3 * edge + 0.3 * mid.w + 0.32 * fine.w + 0.24 * big.w + 0.22 * run * side);
     col = mix(col, paint * 1.05, worn * 0.8);
-    float bleach = clamp(0.12 + 0.2 * big.w + 0.12 * up, 0.0, 0.4) * (1.0 - 0.6 * white);
+    // 用得特別舊的：褪色一塊一塊的，看得出深淺
+    float heavy = clamp(2.0 * used - 2.0, 0.0, 1.0);
+    float sunned = heavy * (1.0 - white) * smoothstep(-0.25, 0.3, big.w + 0.5 * mid.w) * (0.55 + 0.45 * up);
+    float bleach = clamp(0.12 + 0.2 * big.w + 0.12 * up, 0.0, 0.4) * (1.0 - 0.6 * white) + 0.35 * sunned;
+    col *= 1.0 + 0.45 * sunned;
     col *= 1.0 + 0.2 * big.w + 0.12 * mid.w + 0.05 * fine.w;
     // 曬淡的漆往偏黃的灰走：映著藍天，純灰看起來是藍的
     col = mix(col, vec3(1.36, 1.24, 0.98) * dot(col, vec3(0.2126, 0.7152, 0.0722)), bleach);
@@ -279,7 +288,7 @@ if (uGroundSkin > 0.5) {
     col *= 1.0 - drip * mix(0.3, 0.2, white) * (1.0 + 0.5 * used);
     // 鏽從掉漆的地方滲出來，順著水痕往下流
     float rust = smoothstep(0.42, 0.8, 0.34 * edge + 0.3 * wear + 0.42 * mid.w + 0.3 * big.w + 0.3 * fine.w + 0.3 * run * side + 0.13 * used);
-    col = mix(col, vec3(0.135, 0.062, 0.028) * (1.0 + 0.5 * fine.w), rust * 0.62 * (1.0 - 0.85 * timber));
+    col = mix(col, vec3(0.135, 0.062, 0.028) * (1.0 + 0.5 * fine.w), rust * 0.62 * (1.0 - 0.85 * timber) * (1.0 - 0.7 * heavy * white));
     // 掉漆：稜邊上一點一點的深色，邊緣一圈磨亮
     float bare = 0.55 * edge + 0.36 * wear + 0.55 * fine.w + 0.25 * mid.w + used * (0.1 + 0.2 * edge + 0.16 * big.w);
     if (used > 0.0) {
@@ -291,12 +300,57 @@ if (uGroundSkin > 0.5) {
       col = mix(col, col * 1.25 + 0.01, 0.5 * used * scrape);
       // 整片舊污：手印、油漬、乾掉的泥水
       col *= 1.0 - 0.3 * used * smoothstep(-0.05, 0.55, mid.w * 0.8 + big.w * 0.7 + 0.35 * fine.w);
+      // 超過 1 的部分：漏油，集中在登記的髒污與凹處附近，近黑色。平面上一攤攤加濺開的點，側面是往下流的油痕
+      float near = clamp(1.5 * here.b + 0.7 * tuck + 0.35 * wear, 0.0, 1.0);
+      float pool = smoothstep(0.3, 0.85, near + 0.75 * mid.w + 0.5 * big.w + 0.22 * fine.w);
+      float speck = smoothstep(0.36, 0.56, fine.w + 0.35 * mid.w) * smoothstep(0.05, 0.5, near + 0.4 * big.w);
+      float leak = smoothstep(0.15, 0.6, run) * smoothstep(-0.05, 0.45, 0.6 * near + mid.w + 0.6 * big.w);
+      oil = heavy * (1.0 - white) * clamp(max(max(pool * mix(0.45, 1.0, up), speck * 0.7), leak * side * 0.8), 0.0, 1.0);
+      col = mix(col, vec3(0.019, 0.016, 0.011), 0.85 * oil);
+      dust *= 1.0 - 0.85 * oil;
     }
+    bool lump = (${is(SKIN.paint)} || ${is(SKIN.cast)} || ${is(SKIN.manhole)}) && used >= 1.0
+      && max(vSkinSize.x, max(vSkinSize.y, vSkinSize.z)) < 1.25 && min(vSkinSize.x, min(vSkinSize.y, vSkinSize.z)) > 0.05 && at.y - vSkinPart.y > 0.5;
+    if (lump) {
+      // 貼在車身上的小凸塊：下緣積一道髒，上緣磨淡。角度正的時候只靠這兩道才看得出它是凸的
+      float low = vSkinPart.y / vSkinSize.y;
+      float grimy = 1.0 - smoothstep(0.05, 0.34, low + 0.2 * mid.w + 0.14 * fine.w);
+      col = mix(col, col * 1.45 + 0.012, 0.6 * (1.0 - white));
+      col = mix(col, vec3(0.03, 0.025, 0.018), 0.72 * grimy);
+      col = mix(col, col * 1.5 + 0.02, 0.6 * smoothstep(0.8, 0.96, low + 0.08 * fine.w) * (1.0 - 0.7 * white));
+      dust *= 1.0 - 0.7 * grimy;
+    }
+    if (used >= 1.0 && here.b > 0.02 && seen > 0.0) {
+      // 凸塊底下的車身：貼著下緣一道髒，再往下拖一段長短不一的痕跡。體積圖的 b 先擋掉離凸塊遠的像素
+      vec3 slope = vec3(0.0, -1.0, 0.0) + N * N.y;
+      float steep = length(slope);
+      slope /= max(steep, 1.0e-3);
+      float streak = 0.07 + 0.2 * smoothstep(-0.25, 0.45, run + 0.5 * fine.w);
+      float under = 0.0;
+      for (int i = 0; i < ${SKIN_LUMPS}; i++) {
+        vec4 a = texelFetch(uSkinLumps, ivec2(i * 2, int(vSkinKind.y + 0.5)), 0);
+        if (a.w < 0.5) break;
+        vec3 b = texelFetch(uSkinLumps, ivec2(i * 2 + 1, int(vSkinKind.y + 0.5)), 0).xyz - a.xyz;
+        vec3 d = at - a.xyz;
+        d -= b * clamp(dot(d, b) / max(dot(b, b), 1.0e-6), 0.0, 1.0);
+        float off = dot(d, N);
+        d -= N * off;
+        float down = dot(d, slope);
+        float wall = smoothstep(-0.03, 0.0, down) * (1.0 - smoothstep(0.025, streak, down)) * (1.0 - smoothstep(0.02, 0.05, length(d - slope * down)));
+        under = max(under, wall * (1.0 - smoothstep(0.08, 0.14, abs(off))));
+      }
+      // 平的頂面沒有往下流的方向
+      under *= smoothstep(0.2, 0.4, steep) * seen;
+      col = mix(col, vec3(0.02, 0.017, 0.013), 0.9 * under);
+      dust *= 1.0 - 0.9 * under;
+    }
+    // 白漆底下露出來的是綠漆，不是鏽
+    bare -= 0.3 * heavy * white;
     float chip = smoothstep(0.64, 0.84, bare) * seen;
     // 踩踏的地方整片變髒變薄；掉漆的周圍有一圈鏽色
     col = mix(col, col * vec3(0.7, 0.64, 0.57), wear * smoothstep(-0.5, 0.5, mid.w + 0.6 * fine.w) * 0.75);
     // 木板掉了漆露出曬灰的木頭，不生鏽
-    col = mix(col, mix(vec3(0.15, 0.072, 0.034), vec3(0.17, 0.132, 0.088), timber), smoothstep(0.36, 0.72, bare) * 0.6);
+    col = mix(col, mix(vec3(0.15, 0.072, 0.034), vec3(0.17, 0.132, 0.088), timber), smoothstep(0.36, 0.72, bare) * 0.6 * (1.0 - 0.8 * heavy * white));
     col = mix(col, col * 1.22 + 0.006, 0.6 * edge * seen * (1.0 - white));
     // 常踩常摸的地方磨到發亮的鋼，其他地方是暗的鏽底
     col = mix(col, mix(vec3(0.06, 0.044, 0.034), vec3(0.14, 0.13, 0.117), max(wear, timber)), chip * 0.75);
@@ -394,6 +448,85 @@ if (uGroundSkin > 0.5) {
       vec2 clip = abs(vec2(vSkinPart.z - 0.5 * vSkinSize.z, vSkinPart.y - 0.42 * vSkinSize.y)) - vec2(0.018, 0.035);
       col = mix(col, vec3(0.12, 0.115, 0.1), 0.7 * step(0.5, W.x) * thinSeen * (1.0 - smoothstep(0.0, 0.003 + px, max(clip.x, clip.y))));
     }
+    if (${is(SKIN.cast)}) {
+      // 鑄鋼的表面坑坑疤疤，合模線沒磨平
+      bump = 0.22;
+      col *= 1.0 + 0.12 * fine.w + 0.1 * mid.w;
+      // 砲盾是一顆橫躺的膠囊：量到它的距離。中間一段跟著砲上下擺，與兩側固定的圓頰之間各一道弧形縫
+      float shell = length(vec3(max(abs(at.x) - 0.27, 0.0), at.y - 2.07, at.z + 0.83)) - 0.27;
+      if (vSkinSize.z > 1.5 && N.z < -0.3) {
+        // 砲塔正面繞著砲盾的一圈焊邊
+        col *= 1.0 + 0.3 * thinSeen * smoothstep(0.014, 0.02, shell) * (1.0 - smoothstep(0.036, 0.042 + px, shell));
+        col *= 1.0 - 0.75 * thinSeen * (1.0 - smoothstep(0.01, 0.018 + px, shell));
+        col *= 1.0 - 0.4 * thinSeen * (1.0 - smoothstep(0.003, 0.008 + px, abs(shell - 0.044)));
+      } else if (vSkinSize.x > 1.0 && vSkinSize.z < 0.7) {
+        float seam = abs(at.x) - 0.33;
+        col *= 1.0 + 0.35 * thinSeen * smoothstep(0.008, 0.014, seam) * (1.0 - smoothstep(0.024, 0.032 + px, seam));
+        col = mix(col, vec3(0.008), 0.9 * thinSeen * (1.0 - smoothstep(0.007, 0.01 + px, abs(seam))));
+        // 瞄準鏡與同軸機槍的孔
+        float hole = min(length(at.xy - vec2(0.28, 2.14)) - 0.016, length(at.xy - vec2(0.28, 2.04)) - 0.022);
+        col = mix(col, vec3(0.006), thinSeen * step(at.z, -0.83) * (1.0 - smoothstep(0.0, 0.004 + px, hole)));
+      } else if (vSkinSize.x < 0.6 && vSkinSize.z > 0.42 && W.x > 0.5) {
+        // 砲座盒側面四顆大螺栓
+        float nut = length(vec2(abs(at.z + 1.17) - 0.1, abs(at.y - 2.03) - 0.075));
+        col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.02, 0.03 + px, nut));
+        col = mix(col, vec3(0.15, 0.14, 0.115), 0.65 * thinSeen * (1.0 - smoothstep(0.014, 0.017 + px, nut)));
+      }
+      if (vSkinSize.z > 1.5 && W.x > 0.5) {
+        // 砲塔側面：上面一道觀察縫、底下的手槍孔塞子
+        vec2 slit = abs(at.zy - vec2(-0.02, 2.26)) - vec2(0.075, 0.011);
+        float frame = max(slit.x, slit.y);
+        col *= 1.0 - 0.35 * thinSeen * (1.0 - smoothstep(0.02, 0.026 + px, frame));
+        col = mix(col, vec3(0.008), thinSeen * (1.0 - smoothstep(0.0, 0.003 + px, frame)));
+        float plug = length(at.zy - vec2(-0.02, 2.08));
+        col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.004, 0.01 + px, abs(plug - 0.05)));
+        col *= 1.0 - 0.4 * thinSeen * (1.0 - smoothstep(0.01, 0.016 + px, plug));
+      }
+    }
+    if (${is(SKIN.fuelTank)}) {
+      // 橫放的油桶：兩條固定的鐵帶，兩端一圈捲邊與一個加油蓋
+      float strap = min(abs(vSkinPart.z - 0.24 * vSkinSize.z), abs(vSkinPart.z - 0.76 * vSkinSize.z));
+      float round = 1.0 - step(0.5, W.z);
+      col *= 1.0 - 0.6 * round * thinSeen * (1.0 - smoothstep(0.022, 0.034 + px, strap));
+      col = mix(col, vec3(0.075, 0.066, 0.052) * (1.0 + 0.4 * fine.w), round * thinSeen * (1.0 - smoothstep(0.018, 0.021 + px, strap)));
+      col *= 1.0 - 0.45 * round * thinSeen * (1.0 - smoothstep(0.003, 0.008 + px, abs(min(vSkinPart.z, vSkinSize.z - vSkinPart.z) - 0.03)));
+      vec2 c = vSkinPart.xy - 0.5 * vSkinSize.xy;
+      float r = length(c), cap = length(c - vec2(0.0, 0.07));
+      float lip = max(1.0 - smoothstep(0.004, 0.01 + px, abs(r - 0.165)), 1.0 - smoothstep(0.004, 0.01 + px, abs(cap - 0.042)));
+      col *= 1.0 - 0.6 * (1.0 - round) * thinSeen * lip;
+    }
+    if (${is(SKIN.vents)} && N.y > 0.2 && abs(vSkinPart.x - 0.5 * vSkinSize.x) > 0.27 * vSkinSize.x) {
+      // 進氣百葉：順著車身的長鋼片，縫裡是黑的
+      float inset = min(vSkinPart.z, vSkinSize.z - vSkinPart.z) - 0.09;
+      float outward = abs(vSkinPart.x - 0.5 * vSkinSize.x) - 0.3 * vSkinSize.x;
+      float field2 = step(0.0, inset) * step(0.0, outward) * step(outward, 0.165 * vSkinSize.x);
+      float blade = fract(outward / 0.052);
+      float rib = 1.0 - smoothstep(0.012, 0.016 + px, abs(fract(vSkinPart.z / 0.34) - 0.5) * 0.34);
+      col *= 1.0 - 0.88 * field2 * thinSeen * smoothstep(0.42, 0.6, blade) * (1.0 - rib);
+      col *= 1.0 + 0.25 * field2 * thinSeen * (1.0 - smoothstep(0.08, 0.2, blade));
+    }
+    if (${is(SKIN.hatch)} && N.y > 0.7) {
+      // 艙蓋：外緣一圈磨亮、裡面一道壓筋、後面的鉸鏈與前面的把手
+      vec2 c = (vSkinPart.xz - 0.5 * vSkinSize.xz) / (0.5 * vSkinSize.xz);
+      float r = length(c), w = px / 0.26;
+      col = mix(col, vec3(0.17, 0.16, 0.135), 0.55 * thinSeen * smoothstep(0.9, 0.95, r) * smoothstep(-0.3, 0.3, fine.w + 0.4 * mid.w));
+      col *= 1.0 - 0.6 * thinSeen * (1.0 - smoothstep(0.012, 0.035 + w, abs(r - 0.78)));
+      vec2 hinge = abs(vec2(abs(c.x) - 0.3, c.y - 0.82)) - vec2(0.12, 0.13);
+      vec2 grip = abs(c - vec2(0.0, -0.35)) - vec2(0.26, 0.035);
+      float raised = min(max(hinge.x, hinge.y), max(grip.x, grip.y));
+      col *= 1.0 - 0.75 * thinSeen * (1.0 - smoothstep(0.02, 0.07 + w, raised));
+      col = mix(col, vec3(0.15, 0.14, 0.115) * (1.0 + 0.4 * fine.w), 0.75 * thinSeen * (1.0 - smoothstep(0.0, 0.02 + w, raised)));
+    }
+    if (${is(SKIN.manhole)}) {
+      // 斜著裝的圓蓋：量到中心的距離，與傾斜無關
+      vec3 c = vSkinPart - 0.5 * vSkinSize;
+      float r = length(c), slope = length(c.yz) * sign(c.y);
+      float turn = (fract(atan(c.x, slope) / 6.2831853 * 14.0) - 0.5) * 0.4487990;
+      float bolt = length(r * vec2(cos(turn), sin(turn)) - vec2(0.222, 0.0));
+      col *= 1.0 - 0.5 * thinSeen * (1.0 - smoothstep(0.012, 0.02 + px, bolt));
+      col = mix(col, vec3(0.13, 0.12, 0.1), 0.7 * thinSeen * (1.0 - smoothstep(0.009, 0.012 + px, bolt)));
+      col *= 1.0 - 0.5 * thinSeen * (1.0 - smoothstep(0.003, 0.009 + px, abs(r - 0.185)));
+    }
     if (${is(SKIN.scorched)}) {
       // 排氣管的熱把漆燒掉，越靠上面的出口越重：鏽色、灰白的焦痕、煙灰
       float hot = smoothstep(0.0, 0.75, vSkinPart.y / vSkinSize.y + 0.35 * mid.w + 0.25 * fine.w);
@@ -402,7 +535,7 @@ if (uGroundSkin > 0.5) {
       metal = 0.0;
       rough = mix(rough, 0.92, hot);
     }
-    if (${is(SKIN.roller)} || ${is(SKIN.sprocket)}) {
+    if (${is(SKIN.roller)} || ${is(SKIN.sprocket)} || ${is(SKIN.spoked)}) {
       // 長度以輪子的半徑為 1
       vec3 c = vSkinPart - 0.5 * vSkinSize;
       // 低模前後兩顆併成一塊：照長度分回來
@@ -434,6 +567,27 @@ if (uGroundSkin > 0.5) {
         mud *= 1.0 - 0.5 * rubber;
         rough = mix(rough, 0.92, rubber);
         skinSlope.yz += dir * 0.28 * outer * detail * smoothstep(0.37, 0.45, s) * (1.0 - rubber);
+      } else if (${is(SKIN.spoked)}) {
+        // 中間的輪轂往外一根根肋條，肋條之間凹下去；負重輪外圈包膠，誘導輪沒有
+        float tyred = step(0.33, R);
+        float rubber = tyred * max(1.0 - face, smoothstep(0.835, 0.845 + w, s));
+        float turn = (fract(ang * 12.0) - 0.5) * 0.5235988;
+        vec2 spoke = s * vec2(cos(turn), sin(turn));
+        float web = smoothstep(0.31, 0.35, s) * (1.0 - smoothstep(0.7, 0.75, s));
+        float rib = 1.0 - smoothstep(0.03, 0.045 + w, abs(spoke.y));
+        float sunk = outer * web * (1.0 - rib);
+        col = mix(col, vec3(0.014, 0.013, 0.011), sunk * mix(0.62, 0.86, smoothstep(0.3, 0.7, s)));
+        float bolt = 1.0 - smoothstep(0.022, 0.03 + w, length(spoke - vec2(0.24, 0.0)));
+        float ring = max(1.0 - smoothstep(0.01, 0.026 + w, abs(s - 0.17)), 1.0 - smoothstep(0.01, 0.026 + w, abs(s - 0.31)));
+        col *= 1.0 - 0.5 * outer * detail * ring;
+        col = mix(col, vec3(0.16, 0.15, 0.13), 0.6 * outer * detail * bolt);
+        col *= 1.0 - 0.55 * tyred * face * (1.0 - smoothstep(0.008, 0.022 + w, abs(s - 0.835)));
+        col = mix(col, vec3(0.036, 0.034, 0.031) * (1.0 + 0.3 * mid.w + 0.3 * fine.w), rubber);
+        metal *= 1.0 - max(rubber, sunk);
+        dust *= 1.0 - 0.5 * rubber;
+        mud *= 1.0 - 0.5 * rubber;
+        rough = mix(rough, 0.92, rubber);
+        skinSlope.yz += dir.yx * vec2(-1.0, 1.0) * sign(turn) * 0.4 * outer * detail * web * (1.0 - smoothstep(0.04, 0.09, abs(spoke.y)));
       } else {
         // 輪面一圈減重孔，中間的輪轂與螺栓
         float turn = (fract(ang * 10.0) - 0.5) * 0.6283185;
@@ -501,8 +655,7 @@ if (uGroundSkin > 0.5) {
     // 履帶板：沿著履帶走的方向一節一節，接觸地面的那一面磨亮
     vec3 F = normalize(cross(dFdx(at), dFdy(at)));
     float belt = 1.0 - smoothstep(0.4, 0.7, abs(F.x));
-    // 掛在車頭的備用履帶橫著排
-    float along = vSkinSize.x > 3.0 * vSkinSize.z ? at.x : abs(F.y) > 0.4 ? at.z - at.y * F.z / F.y : at.y;
+    float along = abs(F.y) > 0.4 ? at.z - at.y * F.z / F.y : at.y;
     float link = abs(fract(along / 0.172) - 0.5) * 0.172;
     float fadeLink = belt * (1.0 - smoothstep(0.03, 0.09, px));
     float gap = (1.0 - smoothstep(0.012, 0.012 + max(px, 0.006), link)) * fadeLink;
@@ -516,6 +669,27 @@ if (uGroundSkin > 0.5) {
     bump = 0.12;
     dust *= 0.45;
     mud *= 0.6 * (1.0 - 0.7 * bar);
+    if (vSkinSize.x > 2.5 * vSkinSize.z) {
+      // 掛在車頭的備用履帶：五塊鑄鋼板橫著接，接縫是互相咬合的鋸齒，隔一塊有一支導齒
+      float up = vSkinPart.y / vSkinSize.y, plate = vSkinSize.x / 5.0;
+      float tooth = (step(0.5, fract(up * 3.5)) - 0.5) * 0.036;
+      float u = (vSkinPart.x + tooth) / plate, n = floor(u);
+      float joint = min(fract(u), 1.0 - fract(u)) * plate;
+      float inner = step(0.5, u) * step(u, 4.5);
+      col = mix(vec3(0.115, 0.098, 0.082), vec3(0.12, 0.066, 0.038), smoothstep(-0.2, 0.6, mid.w + 0.5 * fine.w)) * (1.0 + 0.25 * fine.w);
+      col *= 0.9 + 0.2 * skinHash(vec2(n, 7.0));
+      vec2 c = vec2((fract(u) - 0.5) * plate, (up - 0.5) * 0.36);
+      float horned = step(0.5, fract(n * 0.5));
+      // 導齒：上窄下寬的一塊凸起，下緣有影子
+      float horn = max(abs(c.x) - 0.04 + 0.22 * max(c.y - 0.02, 0.0), abs(c.y - 0.03) - 0.05);
+      col *= 1.0 - 0.65 * horned * seen * (1.0 - smoothstep(0.004, 0.016 + px, horn));
+      col = mix(col, vec3(0.17, 0.12, 0.085) * (1.0 + 0.3 * fine.w), horned * seen * (1.0 - smoothstep(-0.008, -0.004 + px, horn)));
+      float pin = length(vec2(c.x, abs(c.y) - 0.11));
+      col *= 1.0 - 0.8 * (1.0 - horned) * thinSeen * (1.0 - smoothstep(0.009, 0.013 + px, pin));
+      col *= 1.0 - 0.85 * inner * seen * (1.0 - smoothstep(0.005, 0.009 + px, joint));
+      metal = 0.25;
+      rough = 0.66;
+    }
     grit = 1.0;
   } else if (${is(SKIN.winch)}) {
     // 絞盤：兩側的圓擋盤夾著一圈圈的鋼索，每一股斜著絞。低模連著平台，捲筒畫在平台的頂面
@@ -672,11 +846,20 @@ if (uGroundSkin > 0.5) {
     dust *= 0.5;
   } else if (${is(SKIN.mesh)}) {
     // 水箱的蜂巢散熱網：深色的底，細密的直條與橫條
-    vec2 g = abs(fract(vSkinPart.xy / vec2(0.02, 0.028)) - 0.5) * vec2(0.02, 0.028);
+    vec2 on = W.y > 0.5 ? vSkinPart.xz : vSkinPart.xy;
+    vec2 g = abs(fract(on / vec2(0.02, 0.028)) - 0.5) * vec2(0.02, 0.028);
     float wire = max(1.0 - smoothstep(0.002, 0.003 + px, g.x), 0.6 * (1.0 - smoothstep(0.0015, 0.0025 + px, g.y)));
     float far = smoothstep(0.004, 0.012, px);
     col = mix(vec3(0.012), vec3(0.11, 0.1, 0.085), mix(wire, 0.3, far)) * (1.0 + 0.3 * mid.w);
     metal = 0.2;
+    if (W.y > 0.5) {
+      // 平放的散熱網外面有一圈鐵框
+      vec2 inset = min(on, vSkinSize.xz - on);
+      float frame = 1.0 - smoothstep(0.035, 0.038 + px, min(inset.x, inset.y));
+      frame = max(frame, 1.0 - smoothstep(0.014, 0.017 + px, abs(on.x - 0.5 * vSkinSize.x)));
+      col = mix(col, uSkinPaint[int(vSkinKind.y + 0.5)] * (0.85 + 0.3 * mid.w), frame);
+      metal *= 1.0 - frame;
+    }
     rough = 0.6;
     dust = 0.12 + 0.1 * mid.w;
     mud *= 0.6;
@@ -745,7 +928,8 @@ if (uGroundSkin > 0.5) {
   // 火藥的燻黑沒有光澤，砲閂的油污有
   col = mix(col, vec3(0.017, 0.015, 0.013), soot * 0.82);
   rough = mix(rough, mix(0.92, 0.36, wear), soot * 0.8);
-  metal *= 1.0 - soot;
+  metal *= 1.0 - max(soot, oil);
+  rough = mix(rough, 0.56 + 0.15 * fine.w, oil * (1.0 - soot));
   dust *= 1.0 - 0.7 * soot;
 
   vec3 soil = mix(vec3(0.118, 0.092, 0.064), vec3(0.052, 0.041, 0.031), grit) * (1.0 + 0.3 * fine.w);
@@ -777,12 +961,14 @@ reflectedLight.directDiffuse += directionalLights[0].color * BRDF_Lambert(materi
 #endif`
 
 /** 體積圖：已載入的每一支 GLB 一格。只在第一次編譯材質時算一次 */
-let volume: { texture: Data3DTexture; cells: Vector4[]; mud: Vector3[]; rim: Vector4[]; door: Vector4[]; pane: Vector4[]; star: Vector4[]; serial: Vector4[]; paint: Color[]; count: number } | null = null
+let volume: { texture: Data3DTexture; lumps: DataTexture; cells: Vector4[]; mud: Vector3[]; rim: Vector4[]; door: Vector4[]; pane: Vector4[]; star: Vector4[]; mark: Color[]; serial: Vector4[]; paint: Color[]; count: number } | null = null
 
 function skinUniforms(): NonNullable<typeof volume> {
   const models = groundSkinModels()
   if (volume !== null && volume.count === models.length) return volume
   volume?.texture.dispose()
+  volume?.lumps.dispose()
+  const edges = new Float32Array(SKIN_LUMPS * 2 * SKIN_CELLS * 4)
   const W = V.x * V.columns, H = V.y * V.rows
   const data = new Uint8Array(W * H * V.z * 4)
   const cells = Array.from({ length: SKIN_CELLS }, () => new Vector4(0, 0, 0, 1))
@@ -792,9 +978,13 @@ function skinUniforms(): NonNullable<typeof volume> {
   const door = Array.from({ length: SKIN_CELLS }, () => new Vector4())
   const pane = Array.from({ length: SKIN_CELLS }, () => new Vector4())
   const star = Array.from({ length: SKIN_CELLS }, () => new Vector4())
+  const mark = Array.from({ length: SKIN_CELLS }, () => new Color(0.5, 0.49, 0.45))
   const serial = Array.from({ length: SKIN_CELLS }, () => new Vector4())
   for (const { layout, parts } of models) {
     const block = skinVolume(parts, layout)
+    lumpStains(parts, layout.spec).slice(0, SKIN_LUMPS).forEach((s, i) => {
+      edges.set([...s.from, 1, ...s.to, 1], (layout.cell * SKIN_LUMPS * 2 + i * 2) * 4)
+    })
     const x0 = (layout.cell % V.columns) * V.x, y0 = Math.floor(layout.cell / V.columns) * V.y
     for (let z = 0; z < V.z; z++) {
       for (let y = 0; y < V.y; y++) {
@@ -807,7 +997,8 @@ function skinUniforms(): NonNullable<typeof volume> {
     paint[layout.cell]!.set(layout.spec.paint)
     rim[layout.cell]!.set(layout.spec.rim ?? 0, layout.spec.door?.sill ?? 0, layout.spec.door?.rake ?? 0, layout.spec.rimPainted === true ? 1 : 0)
     const s = layout.spec.star, id = layout.spec.serial
-    if (s !== undefined) star[layout.cell]!.set(s.y, s.z, s.r, s.hood)
+    if (s !== undefined) star[layout.cell]!.set(s.y, s.z, s.r, s.hood ?? 1e3)
+    if (s?.color !== undefined) mark[layout.cell]!.set(s.color)
     if (id !== undefined) serial[layout.cell]!.set(id.y, id.z, id.height, id.number)
     const glass = layout.spec.door?.pane
     if (glass !== undefined) pane[layout.cell]!.set(...glass.z, ...glass.y)
@@ -819,7 +1010,9 @@ function skinUniforms(): NonNullable<typeof volume> {
   texture.minFilter = texture.magFilter = LinearFilter
   texture.unpackAlignment = 1
   texture.needsUpdate = true
-  volume = { texture, cells, mud, rim, door, pane, star, serial, paint, count: models.length }
+  const lumps = new DataTexture(edges, SKIN_LUMPS * 2, SKIN_CELLS, RGBAFormat, FloatType)
+  lumps.needsUpdate = true
+  volume = { texture, lumps, cells, mud, rim, door, pane, star, mark, serial, paint, count: models.length }
   return volume
 }
 
@@ -833,12 +1026,14 @@ export function installGroundSkin(m: MeshStandardMaterial): void {
     const v = skinUniforms()
     shader.uniforms['uDetail'] = groundDetailUniforms(4)['uDetail']!
     shader.uniforms['uSkinVolume'] = { value: v.texture }
+    shader.uniforms['uSkinLumps'] = { value: v.lumps }
     shader.uniforms['uSkinCell'] = { value: v.cells }
     shader.uniforms['uSkinMud'] = { value: v.mud }
     shader.uniforms['uSkinRim'] = { value: v.rim }
     shader.uniforms['uSkinDoor'] = { value: v.door }
     shader.uniforms['uSkinPane'] = { value: v.pane }
     shader.uniforms['uSkinStar'] = { value: v.star }
+    shader.uniforms['uSkinMark'] = { value: v.mark }
     shader.uniforms['uSkinSerial'] = { value: v.serial }
     shader.uniforms['uSkinPaint'] = { value: v.paint }
     shader.uniforms['uGroundSkin'] = GROUND_SKIN.on

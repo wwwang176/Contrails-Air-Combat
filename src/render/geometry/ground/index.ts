@@ -9,7 +9,7 @@ import { buildBombDump, buildFuelDump, buildSearchlight, FUEL_DUMP_LAYOUTS } fro
 import { bakeParkedAircraft } from './parked'
 import { buildInfantrySquad } from './infantry'
 import type { GroundSkinSpec } from './skin'
-import { BLITZ_SKIN, CCKW_SKIN, F18_SKIN, M16_SKIN, TIGER_SKIN, F38_SKIN, ZIS5_SKIN } from './stains'
+import { BLITZ_SKIN, CCKW_SKIN, T34_SKIN, F18_SKIN, M16_SKIN, TIGER_SKIN, F38_SKIN, ZIS5_SKIN } from './stains'
 
 /**
  * 地面單位的幾何來源：GLB 的路徑，或程式化的建構函數。兩條路的產物相同（一顆
@@ -63,8 +63,16 @@ const F38_LOOSE = ['F38_Barrel_', 'F38_Seat_', 'F38_Shield']
 
 /** 新增單位時，型別檢查要求同時提供模型；物理規格不依賴此表。 */
 export const GROUND_MODELS: Readonly<Record<GroundUnitId, GroundModelSet>> = {
-  tank: { model: { glb: '/models/t34.glb', barrelNodes: ['T34_Gun'], turret: T34_TURRET } },
-  tankDug: { model: { glb: '/models/t34.glb', barrelNodes: ['T34_Gun'], turret: T34_TURRET } },
+  tank: {
+    model: { glb: '/models/t34.glb', barrelNodes: ['T34_Gun'], turret: T34_TURRET },
+    skin: T34_SKIN,
+    lodModel: { glb: '/models/t34_lod2.glb', barrelNodes: ['T34_Gun'], turret: T34_TURRET },
+  },
+  tankDug: {
+    model: { glb: '/models/t34.glb', barrelNodes: ['T34_Gun'], turret: T34_TURRET },
+    skin: T34_SKIN,
+    lodModel: { glb: '/models/t34_lod2.glb', barrelNodes: ['T34_Gun'], turret: T34_TURRET },
+  },
   // 蘇軍支援砲與德軍反坦克砲共用 ZiS-3 的模型
   atGun: {
     model: {

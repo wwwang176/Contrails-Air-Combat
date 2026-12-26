@@ -5,7 +5,7 @@ import { GROUND_MODELS, groundGeometry, groundLodGeometry, preloadGroundModels }
 import { groundSkinModels } from '../../src/render/geometry/ground/glb'
 import { GLB_MATERIALS } from '../../src/render/geometry/ground/palette'
 import {
-  SKIN, SKIN_CELLS, SKIN_LAYOUT_KEY, SKIN_OF_MATERIAL, SKIN_VOLUME, applySkin, groundSkinLayout, skinVolume, type GroundSkinLayout,
+  SKIN, SKIN_CELLS, SKIN_LAYOUT_KEY, SKIN_OF_MATERIAL, SKIN_VOLUME, applySkin, groundSkinLayout, lumpStains, skinVolume, type GroundSkinLayout,
 } from '../../src/render/geometry/ground/skin'
 import { GUN_TURRET_KEY, type GunTurretParts } from '../../src/render/geometry/ground/turret'
 import { installGroundSkin } from '../../src/render/groundSkin'
@@ -111,6 +111,21 @@ describe('體積', () => {
     }
   })
 
+  it('小凸塊的下緣各積一道髒：用得舊的才有，大塊的車身、靠近地面的不算', () => {
+    const at = (w: number, h: number, d: number, y: number): BufferGeometry => {
+      const g = new BoxGeometry(w, h, d).toNonIndexed().translate(0, y, 0)
+      applySkin(g, SKIN.paint, L)
+      return g
+    }
+    const lump = at(0.5, 0.3, 0.2, 1.5)
+    const all = [at(2, 1, 4, 1.5), at(0.5, 0.3, 0.2, 0.3), lump]
+    const found = lumpStains(all, { ...L.spec, used: 1 })
+    expect(found).toHaveLength(1)
+    expect(found[0]!.from[1]).toBeCloseTo(1.35)
+    expect(Math.abs(found[0]!.to[0] - found[0]!.from[0])).toBeCloseTo(0.5)
+    expect(lumpStains(all, L.spec)).toEqual([])
+  })
+
   it('稜邊比平面空、離地近的地方比上方滿', () => {
     expect(at(1.03, 2.03, 0, 0)).toBeLessThan(at(0, 2.03, 0, 0) - 0.1)
     expect(at(1.3, 0.2, 0, 1)).toBeGreaterThan(at(1.3, 2.2, 0, 1) + 0.1)
@@ -134,7 +149,7 @@ describe('材質', () => {
 
   /** 換回存活材質時換錯的話，合批那一池對不上，車輛整批消失 */
   it('登記了 skin 的砲用新表面，更新之後不變；其他車輛、步兵、火車不用', () => {
-    const targets = (['flakLight', 'flakHeavy', 'tank', 'locomotive'] as const)
+    const targets = (['flakLight', 'flakHeavy', 'panzer4', 'locomotive'] as const)
       .map((id, i) => createGroundTarget(i, id, 'red', i * 20, 0, 0))
     const models = createGroundModels(targets)
     const parts = models.object.children.slice(0, 4) as unknown as { material: MeshStandardMaterial }[]

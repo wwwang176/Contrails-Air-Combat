@@ -14,7 +14,7 @@ import { liveryGeometry } from '../render/geometry/ground/livery'
 import { SKIN_LAYOUT_KEY } from '../render/geometry/ground/skin'
 import { applyGroundDust, groundGrimeTexture } from '../render/groundGrime'
 import { GROUND_SKIN, installGroundSkin } from '../render/groundSkin'
-import { createEnvironment } from '../render/environment'
+import { createEnvironment, enableReflection } from '../render/environment'
 import { DAY_PALETTES } from '../render/timeOfDay'
 import { GUN_PITCH_MAX, GUN_PITCH_MIN, TANK_PITCH_MAX, TANK_PITCH_MIN } from '../render/gunAim'
 import { HUE, assemble, box } from '../render/geometry/ground/parts'
@@ -63,11 +63,10 @@ const ambient = new AmbientLight(0xffffff, 0.15)
 scene.add(ambient)
 
 /**
- * 亮／暗兩檔打光，與機庫同一個約定：**預設是暗的那一檔，而且那一檔才是
- * 「對」的**。地面單位的問題比飛機更嚴重 —— 車底、履帶、砲座全在陰影裡，
- * 暗檔下幾乎讀不出來，所以要看細節時按亮。
+ * 開燈（預設）與關燈兩檔。車底、履帶、砲座全在陰影裡，關著燈幾乎讀不出來；
+ * **關燈那一檔才是遊戲裡的明暗**
  */
-let studio = false
+let studio = true
 function syncLight(): void {
   scene.background = new Color(studio ? 0x8ea6ba : 0x0d1620)
   ground.material.color.set(studio ? 0xa9b0a6 : 0x3c4630)
@@ -309,7 +308,9 @@ const size = new Vector3()
 /** null = 全景。 */
 let focused: Entry | null = null
 
-const VIEW_DIR = /* @__PURE__ */ new Vector3(0.62, 0.44, 1).normalize()
+/** 從車頭的左前方看。車頭朝本體的 −Z */
+const VIEW_DIR = /* @__PURE__ */ new Vector3(-0.62, 0.44, -1).normalize()
+const viewDir = /* @__PURE__ */ new Vector3()
 const camRight = /* @__PURE__ */ new Vector3()
 const camUp = /* @__PURE__ */ new Vector3()
 const camFwd = /* @__PURE__ */ new Vector3()
@@ -323,14 +324,15 @@ const corner = /* @__PURE__ */ new Vector3()
  * 一小塊。逐角落投影到相機基底上求「這個角落要多遠才進得了視錐」，取最大
  * 值，兩個方向就都剛好裝滿。
  */
-function frame(bounds: Box3): void {
+function frame(bounds: Box3, heading: number): void {
   bounds.getCenter(target)
   bounds.getSize(size)
   const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1)
   const tanV = Math.tan(camera.fov * DEG / 2)
   const tanH = tanV * aspect
 
-  camFwd.copy(VIEW_DIR).negate()
+  viewDir.copy(VIEW_DIR).applyAxisAngle(camUp.set(0, 1, 0), heading)
+  camFwd.copy(viewDir).negate()
   camRight.set(camFwd.z, 0, -camFwd.x).normalize()
   camUp.crossVectors(camRight, camFwd).normalize()
 
@@ -351,7 +353,7 @@ function frame(bounds: Box3): void {
   dist *= 1.06
 
   controls.target.copy(target)
-  camera.position.copy(target).addScaledVector(VIEW_DIR, dist)
+  camera.position.copy(target).addScaledVector(viewDir, dist)
   camera.near = Math.max(dist * 0.01, 0.05)
   camera.far = dist * 8 + 400
   camera.updateProjectionMatrix()
@@ -360,7 +362,8 @@ function frame(bounds: Box3): void {
 
 function focus(e: Entry | null): void {
   focused = e
-  frame(e === null ? sceneBounds : e.bounds)
+  // 列車那一排轉了 90°，照每一台自己的朝向取景才都是正面
+  frame(e === null ? sceneBounds : e.bounds, e === null ? 0 : e.group.rotation.y)
   syncStats()
   syncButtons()
 }
@@ -497,9 +500,19 @@ function syncGeometry(): void {
 }
 toggle('winter', (on) => { winterOn = on; syncGeometry() })
 toggle('lod', (on) => { lowOn = on; syncGeometry() })
-toggle('lit', (on) => { studio = on; syncLight() })
+toggle('lit', (on) => { studio = on; syncLight() }, true)
+let smooth = true
+let reflect = true
+/** 反射的開關會改寫平面著色，平滑要排在它後面 */
+function syncLook(): void {
+  enableReflection(reflect)
+  skinMaterial.flatShading = !smooth
+  skinMaterial.needsUpdate = true
+}
+toggle('smooth', (on) => { smooth = on; syncLook() }, true)
+toggle('reflect', (on) => { reflect = on; syncLook() }, true)
 toggle('axes', (on) => { axes.visible = on })
-toggle('grid', (on) => { grid.visible = !on })
+toggle('grid', (on) => { grid.visible = on }, true)
 toggle('hit', (on) => { for (const e of entries) e.hits.visible = on })
 toggle('turret', (on) => {
   turretOn = on
@@ -525,12 +538,14 @@ for (const [id, view] of [['vSide', 'side'], ['vTop', 'top'], ['vFront', 'front'
 // ── 主迴圈 ──────────────────────────────────────────────────────────────
 
 let spin = false
+toggle('spin', (on) => { spin = on })
 window.addEventListener('keydown', (ev) => {
-  if (ev.code === 'Space') {
-    ev.preventDefault()
-    spin = !spin
-  }
+  if (ev.code !== 'Space') return
+  // 焦點在按鈕上時空白鍵也會按下那顆按鈕
+  ev.preventDefault()
+  ;(document.getElementById('spin') as HTMLButtonElement).click()
 })
+window.addEventListener('keyup', (ev) => { if (ev.code === 'Space') ev.preventDefault() })
 
 function resize(): void {
   const w = canvas.clientWidth

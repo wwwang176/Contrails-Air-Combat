@@ -1,4 +1,4 @@
-import { BufferAttribute, type BufferGeometry, type Vector3 } from 'three'
+import { BufferAttribute, Vector3, type BufferGeometry } from 'three'
 
 /**
  * # 車輛與地面砲的表面：每個頂點的資料與遮蔽的體積
@@ -17,13 +17,15 @@ import { BufferAttribute, type BufferGeometry, type Vector3 } from 'three'
  *
  * 後面幾種 GLB 的材質分不出來，照節點名指定（`GroundSkinSpec.nodes`）：`boards` 橫釘的木板、`planks` 直釘的木板、
  * `louver` 側面有散熱縫的引擎蓋、`cab` 鈑金駕駛室、`roller` 外圈包膠的負重輪、`sprocket` 全鋼的主動輪與惰輪
- * （輪軸都朝 x）、`scorched` 被排氣燒過的護罩、`can` 汽油桶、`ammo` 機槍的圓頂彈箱、`plate` 四邊一排螺栓的裝甲板、`bonnet` 前窄後寬的裝甲引擎蓋、`ridge` 中間一道脊與兩側蓋縫、下半截開散熱縫的引擎蓋、`lamp` 頭燈的玻璃，這幾種上漆；`wood` 沒上漆的木箱、`rubberTrack` 半履帶車的橡膠履帶、`winch` 纏著鋼索的絞盤、`mesh` 散熱網、`bars` 直條的水箱罩、`grate` 平躺在引擎蓋板上的格柵、`drum` 油桶、
+ * （輪軸都朝 x）、`scorched` 被排氣燒過的護罩、`can` 汽油桶、`ammo` 機槍的圓頂彈箱、`plate` 四邊一排螺栓的裝甲板、`bonnet` 前窄後寬的裝甲引擎蓋、`ridge` 中間一道脊與兩側蓋縫、下半截開散熱縫的引擎蓋、`lamp` 頭燈的玻璃、`spoked` 一根根肋條的輪子（大的外圈包膠）、
+ * `fuelTank` 橫放的外掛油桶、`vents` 兩側斜面開進氣百葉的引擎室頂蓋、`cast` 鑄造的砲塔、`manhole` 一圈螺栓的圓蓋、`hatch` 砲塔頂的圓艙蓋、
+ * `fender` 分成幾段的擋泥板（漆面與 `paint` 相同，但不當成凸塊），這幾種上漆；`wood` 沒上漆的木箱、`rubberTrack` 半履帶車的橡膠履帶、`winch` 纏著鋼索的絞盤、`mesh` 散熱網、`bars` 直條的水箱罩、`grate` 平躺在引擎蓋板上的格柵、`drum` 油桶、
  * `hub` 輪圈（輪軸朝 x；不刷白，冬季也是黑的）
  */
 export const SKIN = {
   paint: 0, roller: 1, steel: 2, track: 3, tire: 4, canvas: 5, glass: 6,
   boards: 7, planks: 8, louver: 9, wood: 10, mesh: 11, drum: 12, hub: 13, cab: 14, bars: 15, sprocket: 16, scorched: 17, grate: 18,
-  rubberTrack: 19, can: 20, ammo: 21, plate: 22, winch: 23, bonnet: 24, ridge: 25, lamp: 26,
+  rubberTrack: 19, can: 20, ammo: 21, plate: 22, winch: 23, bonnet: 24, ridge: 25, lamp: 26, spoked: 27, fuelTank: 28, vents: 29, cast: 30, manhole: 31, hatch: 32, fender: 33,
 } as const
 
 /** GLB 材質名 → 表面種類。表裡沒有的當烤漆 */
@@ -68,11 +70,13 @@ export interface GroundSkinSpec {
   readonly stains: readonly SkinStain[]
   /** 節點名的開頭 → 表面種類，排前面的優先；沒列到的照材質名（`SKIN_OF_MATERIAL`）。高低模共用 */
   readonly nodes?: readonly (readonly [prefix: string, kind: number])[]
-  /** 整台用得多舊，0…1：稜邊掉漆、刮痕、鏽水、泥巴都跟著變多。省略 = 0，只有 `stains` 那幾處有磨損 */
+  /** 整台用得多舊，0…2：稜邊掉漆、刮痕、鏽水、泥巴都跟著變多，超過 1 的部分是漏油與褪色（白漆底下的不算）。省略 = 0，只有 `stains` 那幾處有磨損 */
   readonly used?: number
-  /** 車身兩側的白星（`plate`、`cab` 那幾個零件上）：中心的 y、z 與半徑；`hood` 是引擎蓋上那一顆的 z（大三成）。m */
+  /** 車身兩側的白星（`plate`、`cab`、`cast` 那幾個零件上）：中心的 y、z 與半徑；`hood` 是引擎蓋上那一顆的 z（大三成），省略 = 沒有。m */
   readonly star?: {
-    readonly y: number; readonly z: number; readonly r: number; readonly hood: number
+    readonly y: number; readonly z: number; readonly r: number; readonly hood?: number
+    /** 顏色（sRGB）。省略 = 灰白 */
+    readonly color?: number
     /** 引擎蓋那一顆外面加一圈，保險桿中間多一顆小的 */
     readonly ringed?: boolean
   }
@@ -157,6 +161,43 @@ function blur(src: Float32Array, n: readonly number[], axis: number, r: number):
   return out
 }
 
+/** 凸塊：最長的一邊、最薄的一邊（m）與離地多高才算 */
+const LUMP = { long: 1.25, thin: 0.05, above: 0.5 }
+/** 一台最多幾塊凸塊；多的不畫 */
+export const SKIN_LUMPS = 32
+/** 會被當成凸塊的種類。著色器在凸塊自己的下緣畫髒的也是這幾種（`render/groundSkin.ts`） */
+const LUMP_KINDS: ReadonlySet<number> = new Set([SKIN.paint, SKIN.cast, SKIN.manhole])
+
+/**
+ * 貼在車身上的小凸塊（艙門、護蓋、鉤座、工具箱）下緣積的髒：每一塊沿著最低的那一邊一條。
+ * 只有整台用得舊的（`used` ≥ 1）才有。零件由頂點的 `skinPart`、`skinSize` 認出來，幾何併過也可以
+ */
+export function lumpStains(parts: readonly BufferGeometry[], spec: GroundSkinSpec): SkinStain[] {
+  if ((spec.used ?? 0) < 1) return []
+  const lumps = new Map<string, { floor: number; size: Vector3; low: Vector3[] }>()
+  for (const g of parts) {
+    const at = g.getAttribute('skinAt'), part = g.getAttribute('skinPart'), kind = g.getAttribute('skinKind')
+    const box = g.getAttribute('skinSize')
+    for (let i = 0; i < at.count; i++) {
+      if (!LUMP_KINDS.has(kind.getX(i))) continue
+      const size = new Vector3().fromBufferAttribute(box, i)
+      const floor = at.getY(i) - part.getY(i)
+      if (Math.max(size.x, size.y, size.z) > LUMP.long || Math.min(size.x, size.y, size.z) < LUMP.thin || floor < LUMP.above) continue
+      const key = [at.getX(i) - part.getX(i), floor, at.getZ(i) - part.getZ(i), size.x, size.y, size.z].map((v) => v.toFixed(2)).join()
+      let lump = lumps.get(key)
+      if (lump === undefined) lumps.set(key, lump = { floor, size, low: [] })
+      if (part.getY(i) < 0.03 + 0.1 * size.y) lump.low.push(new Vector3().fromBufferAttribute(at, i))
+    }
+  }
+  return [...lumps.values()].map(({ low }) => {
+    const span = (a: 'x' | 'z'): number => Math.max(...low.map((p) => p[a])) - Math.min(...low.map((p) => p[a]))
+    const axis = span('x') > span('z') ? 'x' : 'z'
+    low.sort((a, b) => a[axis] - b[axis])
+    const from = low[0]!, to = low[low.length - 1]!
+    return { from: from.toArray(), to: to.toArray(), radius: 0.3, grime: 0.35 }
+  })
+}
+
 /**
  * 一台的四個通道（0…255）：近處（約 0.15 m）與附近（約 0.5 m）有多滿、燻黑與油污、磨損。
  * 模型是空殼，外面淹不到的格子算實心；地面（y < 0）也算實心，車底與輪子旁邊才會暗。
@@ -223,7 +264,7 @@ export function skinVolume(parts: readonly BufferGeometry[], L: GroundSkinLayout
     out[i * 4] = Math.round(near[i]! * 255)
     out[i * 4 + 1] = Math.round(wide[i]! * 255)
   }
-  for (const s of L.spec.stains) {
+  for (const s of [...L.spec.stains, ...lumpStains(parts, L.spec)]) {
     const d = [s.to[0] - s.from[0], s.to[1] - s.from[1], s.to[2] - s.from[2]] as const
     const long = d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
     for (let i = 0; i < total; i++) {
