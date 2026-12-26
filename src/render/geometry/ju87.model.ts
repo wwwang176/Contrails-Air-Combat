@@ -4,7 +4,7 @@ import type { GlbAircraft } from './glb'
 /**
  * Ju 87 B-2 Stuka 的 GLB 外型 —— 真機全長 11.1 m、翼展 13.8 m、螺旋槳直徑 3.40 m。
  *
- * 網格：7,434 個三角形，翼展 13.80、全長 11.33、主翼面積 29.27 m²（不含襟副翼）。
+ * 網格：7,650 個三角形，翼展 13.80、全長 11.32、主翼面積 29.27 m²（不含襟副翼）。
  * 倒鷗翼：內段下反約 11°、折點在 x 1.5、外段上反約 8°。起落架是固定式的。
  *
  * GLB 的座標系就是機體座標：X 對稱於 0、Z 的原點落在機翼四分之一弦線（翼根前緣
@@ -15,7 +15,7 @@ import type { GlbAircraft } from './glb'
  */
 export const JU87_MODEL: GlbAircraft = {
   url: '/models/ju87.glb',
-  /** 史實全長 11.1 m。網格是整流罩尖 3.618 到方向舵後緣 −7.711 = 11.33。 */
+  /** 史實全長 11.1 m。網格是整流罩尖 3.618 到方向舵後緣 −7.706 = 11.32。 */
   realLength: 11.1,
 
   /**
@@ -43,12 +43,13 @@ export const JU87_MODEL: GlbAircraft = {
   /**
    * 貼圖由 tools/livery/ju87.py 畫。版面：
    *   scale 70   上視那一格 1024 px 要裝下翼展 13.8 m（966 px）
-   *   planZ 2.05 機首 −3.618 到方向舵後緣 7.711 的中點
+   *   planZ 2.05 機首 −3.618 到方向舵後緣 7.706 的中點
    *   sideY −0.19 輪胎底 −2.315 到垂尾頂 1.93 的中點
    */
   livery: { url: '/textures/ju87.png', scale: 70, planZ: 2.05, sideY: -0.19 },
   /** 冬季：同一張版面，白色水性漆斑駁地蓋在原本的迷彩上（`tools/livery/ju87.py --winter`） */
   liveryVariants: { winter: '/textures/ju87_winter.png' },
+  frameVariants: { winter: 0xd8dcda },
   /** 兩種塗裝共用 */
   skin: {
     ao: '/textures/ju87_ao.png', bodyHalf: 0.55,
