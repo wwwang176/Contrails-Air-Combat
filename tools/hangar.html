@@ -42,7 +42,7 @@
       .row.chk input { cursor: pointer; }
       #stats { margin-top: 10px; padding-top: 9px; border-top: 1px solid #2b3f52;
         color: #8ea6bb; white-space: pre; }
-      #hint { position: fixed; bottom: 12px; left: 12px; color: #5f7e99; }
+      #hint { position: fixed; bottom: 12px; left: 12px; color: #22384c; }
     </style>
   </head>
   <body>
@@ -61,11 +61,16 @@
         <button id="vFront">前視</button>
       </div>
       <div class="row">
+        <button id="smooth" class="on">平滑</button>
+        <button id="reflect" class="on">反射</button>
+        <button id="livery" class="on">塗裝</button>
+        <button id="skin" class="on">蒙皮細節</button>
+      </div>
+      <div class="row">
         <button id="wire">線框</button>
-        <button id="env">環境反射</button>
         <button id="axes">軸向</button>
         <button id="arcs">射界</button>
-        <button id="lit">打光</button>
+        <button id="lit">補光</button>
       </div>
       <div id="shipArcControls" hidden>
         <div class="row"><label for="shipMount">檢視砲座</label><button id="mountFocus">定位</button></div>
