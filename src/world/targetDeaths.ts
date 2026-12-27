@@ -2,7 +2,7 @@ import { Vector3 } from 'three'
 import { envelopeCenter, type Balloon } from './balloons'
 import { pushImpact, type ImpactEvents } from './events'
 import type { GroundTarget } from './groundTargets'
-import type { Ship } from './ships'
+import { beginList, type Ship } from './ships'
 
 const BALLOON_C = /* @__PURE__ */ new Vector3()
 
@@ -11,6 +11,7 @@ export function sinkIfDead(sh: Ship, killer: number, events: ImpactEvents): void
   if (!sh.alive || sh.hp > 0) return
   sh.alive = false
   for (const g of sh.guns) g.alive = false
+  beginList(sh)
   pushImpact(
     events, sh.position.x, sh.position.y, sh.position.z,
     sh.index, killer, 0,

@@ -1,4 +1,6 @@
 import { Quaternion, Vector3 } from 'three'
+import { hash01 } from '../core/hash'
+import { DEG } from '../core/math'
 import { boundingRadius, type Box } from './hit'
 import { SHIP_AA_ZONES, type ShipAAZone } from './shipAA'
 import type { RandomBurstCycle } from '../weapons/burst'
@@ -141,6 +143,19 @@ export interface ShipGun extends RandomBurstCycle {
   readonly box: Box
 }
 
+/** 沉沒之後的傾斜。`beginList` 決定往哪邊，`stepShips` 慢慢斜過去 */
+export interface ShipList {
+  /** 往下沉的方向，艦體座標的水平單位向量：+z 是艦尾、+x 是右舷 */
+  x: number
+  z: number
+  /** 最後斜多少，rad */
+  angle: number
+  /** 支點離船中心多遠，m：往下那一邊的對面船緣 */
+  reach: number
+  /** 開始斜了幾秒 */
+  seconds: number
+}
+
 /**
  * 場上的一艘船。**同時是 AI 的打擊目標**（`StrikeTarget`）：`hull`、
  * `impactY`、`value` 三格是艦級資料的複本，建船時填一次 —— 打擊那一層
@@ -164,10 +179,11 @@ export interface Ship extends StrikeTarget {
    */
   readonly vital: boolean
   readonly cls: ShipClass
-  /** 世界座標，水線。**y 恆為 0** —— 船不隨浪起伏（spec §12）。 */
+  /** 世界座標，水線。浮著的時候 **y 恆為 0** —— 船不隨浪起伏（spec §12）；沉沒傾斜時往下（`ShipList`）。 */
   readonly position: Vector3
-  /** 只有艏向（繞 Y）。船不橫搖、不縱搖、**也不轉向**。 */
+  /** 浮著的時候只有艏向（繞 Y）：不橫搖、不縱搖、**也不轉向**。沉沒之後慢慢傾斜（`ShipList`） */
   readonly orientation: Quaternion
+  readonly list: ShipList
   /** 開局位置。`resetShip` 抄回去 —— 沒有波次的關重開不重建 World。 */
   readonly spawn: Vector3
   readonly heading: number
@@ -419,6 +435,7 @@ export function createShip(
     value: cls.hp,
     position: new Vector3(x, 0, z),
     orientation: new Quaternion().setFromAxisAngle(UP, heading),
+    list: { x: 0, z: 1, angle: 0, reach: 0, seconds: 0 },
     spawn: new Vector3(x, 0, z),
     heading,
     speed,
@@ -441,6 +458,8 @@ export function createShip(
  */
 export function resetShip(s: Ship): void {
   s.position.copy(s.spawn)
+  s.orientation.setFromAxisAngle(UP, s.heading)
+  s.list.angle = s.list.reach = s.list.seconds = 0
   // 【航速也要抄回去】它會被沉沒後的滑行減到 0。少了這一行，第二場的
   // 沉船從 0 起步 —— 而 `rematch` 那一組護欄比的是耗時，抓不到
   s.speed = s.cruiseSpeed
@@ -451,6 +470,8 @@ export function resetShip(s: Ship): void {
 
 /** 給 `stepShips` 用的暫存。模組私有，禁止跨模組共用。 */
 const FWD = /* @__PURE__ */ new Vector3()
+const TILT = /* @__PURE__ */ new Quaternion()
+const TILT_AXIS = /* @__PURE__ */ new Vector3()
 
 /**
  * 沉沒之後的減速度，m/s²。**起始值，待試飛。**
@@ -462,22 +483,63 @@ const FWD = /* @__PURE__ */ new Vector3()
  */
 export const COAST_DECEL = 0.3
 
+/** 沉沒之後花多久斜到底，s；斜到底的角度，rad，每一艘在這之間取一個。**由試飛裁定。** */
+export const LIST_SECONDS = 90
+export const LIST_MIN = 7 * DEG
+export const LIST_MAX = 10 * DEG
+/** 擱淺的 LST 底下是淺灘，沉不深：角度乘這個，最多 5 度 */
+export const LIST_BEACHED = 0.5
+
+/**
+ * 船沉了：決定往哪個方向斜，360 度都可能。種子含沉沒時的位置，每一場不一樣，重播時相同。
+ * 擱淺的 LST 艦首在沙灘上，只往艦尾斜
+ */
+export function beginList(s: Ship): void {
+  const L = s.list
+  const seed = Math.round((s.position.x + s.position.z) * 100) + s.index * 7919
+  const beached = s.cls.id === 'lst'
+  const way = beached ? 0 : hash01(seed + 1) * 2 * Math.PI
+  L.angle = (LIST_MIN + (LIST_MAX - LIST_MIN) * hash01(seed)) * (beached ? LIST_BEACHED : 1)
+  L.x = Math.sin(way)
+  L.z = Math.cos(way)
+  L.reach = 0
+  for (const b of s.hull) {
+    L.reach = Math.max(L.reach,
+      b.half.x * Math.abs(L.x) + b.half.z * Math.abs(L.z) - b.center.x * L.x - b.center.z * L.z)
+  }
+  L.seconds = 0
+}
+
+/**
+ * 斜一步。支點在水線上、往下那一邊的正對面船緣：那一緣留在原來的高度，其他地方都往下，船底不會露出水面
+ */
+function stepList(s: Ship, dt: number): void {
+  const L = s.list
+  L.seconds = Math.min(LIST_SECONDS, L.seconds + dt)
+  const t = L.seconds / LIST_SECONDS
+  const angle = L.angle * t * t * (3 - 2 * t)
+  s.orientation.setFromAxisAngle(UP, s.heading)
+    .multiply(TILT.setFromAxisAngle(TILT_AXIS.set(L.z, 0, -L.x), angle))
+  s.position.y = -L.reach * Math.sin(angle)
+}
+
 /**
  * 推進一步：等速直線，固定艏向。
  *
  * 【為什麼這麼簡單】任務中的船緩慢向前、不閃避。轉向與損管都不在這一期。
  *
  * 【沉了之後滑行到停】一萬噸的船在同一個物理步之內從 8 m/s 變成 0，畫面上
- * 像撞到牆。停下來之後 `speed === 0`，這個迴圈就跳過它了。
+ * 像撞到牆。停下來、也斜到底之後就跳過它了。
  */
 export function stepShips(ships: readonly Ship[], dt: number): void {
   for (const s of ships) {
+    if (!s.alive && s.list.reach > 0 && s.list.seconds < LIST_SECONDS) stepList(s, dt)
     if (s.speed === 0) continue
     if (!s.alive) {
       const v = s.speed - COAST_DECEL * dt
       s.speed = v > 0 ? v : 0
     }
-    FWD.set(0, 0, -1).applyQuaternion(s.orientation)
+    FWD.set(0, 0, -1).applyAxisAngle(UP, s.heading)
     s.position.addScaledVector(FWD, s.speed * dt)
   }
 }

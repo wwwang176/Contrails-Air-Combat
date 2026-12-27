@@ -191,6 +191,7 @@ export function stepShipFires(
     // 的畫面只會出現一次，多放的幾朵疊在同一個位置
     do { t += gap } while (t <= 0)
     f.puff[i] = t
-    puff(P.x, P.y, P.z)
+    // 沉船斜下去，火點會沒入水中：剩下的油在水面上燒
+    puff(P.x, Math.max(0, P.y), P.z)
   }
 }

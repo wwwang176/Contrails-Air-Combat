@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest'
+import { Vector3 } from 'three'
+import { sinkIfDead } from '../../src/world/targetDeaths'
+import { createImpacts } from '../../src/world/events'
 import { SHIP_GUN_SPECS } from '../../src/world/shipGuns'
 import {
-  SHIP_CLASSES, createShip, deckHeightOf, resetShip, stepShips,
+  LIST_MAX, LIST_SECONDS, SHIP_CLASSES, createShip, deckHeightOf, resetShip, stepShips,
 } from '../../src/world/ships'
 import { SHIP_AA_ZONES } from '../../src/world/shipAA'
 import { boundingRadius } from '../../src/world/hit'
@@ -175,6 +178,78 @@ describe('stepShips', () => {
     const s = createShip(0, SHIP_CLASSES.wichita, 'red', 0, 0, 0, 8)
     for (let i = 0; i < 60 * 240; i++) stepShips([s], 1 / 240)
     expect(s.speed).toBe(8)
+  })
+})
+
+describe('沉沒之後的傾斜', () => {
+  const UP = new Vector3(0, 1, 0)
+  /** 擊沉一艘停在 x 的船 */
+  const sunk = (id: keyof typeof SHIP_CLASSES, x: number) => {
+    const s = createShip(0, SHIP_CLASSES[id], 'red', x, 0, 0.7, 0)
+    s.hp = 0
+    sinkIfDead(s, -1, createImpacts(4))
+    return s
+  }
+  const tilt = (s: ReturnType<typeof sunk>): number => UP.angleTo(new Vector3(0, 1, 0).applyQuaternion(s.orientation))
+  /** 船體盒角落的世界高度，`low` = 只看盒底 */
+  const corners = (s: ReturnType<typeof sunk>, low: boolean): number[] => s.hull.flatMap((b) => [-1, 1].flatMap((x) => [-1, 1].map((z) =>
+    new Vector3(b.center.x + x * b.half.x, b.center.y + (low ? -1 : 1) * b.half.y, b.center.z + z * b.half.z)
+      .applyQuaternion(s.orientation).add(s.position).y)))
+
+  it('慢慢斜到最多 10 度；全程船底不會浮上來，另一邊往下沉', () => {
+    const ways = new Set<number>()
+    for (const id of ['fletcher', 'wichita', 'essex'] as const) for (let x = 0; x < 40; x++) {
+      const s = sunk(id, x * 13)
+      const before = corners(s, true), draft = Math.min(...before)
+      let last = 0
+      for (let t = 0; t < LIST_SECONDS + 5; t++) {
+        stepShips([s], 1)
+        const now = tilt(s)
+        expect(now - last).toBeLessThan(0.2 * Math.PI / 180)
+        expect(now).toBeGreaterThanOrEqual(last - 1e-9)
+        last = now
+        corners(s, true).forEach((y, i) => { if (before[i]! < 0) expect(y).toBeLessThan(0.95 * before[i]!) })
+      }
+      expect(last).toBeGreaterThan(5 * Math.PI / 180)
+      expect(last).toBeLessThanOrEqual(LIST_MAX + 1e-6)
+      expect(Math.min(...corners(s, true))).toBeLessThan(draft - 1)
+      // 水線上的船緣：最高的那一點就是支點，留在水面；最低的那一點在它對面
+      const rim = s.hull.flatMap((b) => [-1, 1].flatMap((i) => [-1, 1].map((j) =>
+        new Vector3(b.center.x + i * b.half.x, 0, b.center.z + j * b.half.z).applyQuaternion(s.orientation).add(s.position).y)))
+      expect(Math.max(...rim)).toBeCloseTo(0, 5)
+      const down = new Vector3(0, 1, 0).applyQuaternion(s.orientation)
+        .applyAxisAngle(UP, -s.heading)
+      ways.add(Math.floor((Math.atan2(down.x, down.z) / Math.PI + 1) * 4) % 8)
+    }
+    // 一圈切八份，每一份都有船往那邊斜
+    expect(ways.size).toBe(8)
+  })
+
+  it('擱淺的登陸艦只往艦尾沉、最多 5 度，艦首留在沙灘上', () => {
+    for (let x = 0; x < 20; x++) {
+      const s = sunk('lst', x * 13)
+      for (let t = 0; t < LIST_SECONDS; t++) stepShips([s], 1)
+      const at = (z: number): number => new Vector3(0, 0, z).applyQuaternion(s.orientation).add(s.position).y
+      const bow = Math.min(...s.hull.map((b) => b.center.z - b.half.z))
+      expect(at(bow)).toBeCloseTo(0, 5)
+      expect(at(-bow)).toBeLessThan(-3)
+      expect(tilt(s)).toBeLessThanOrEqual(5 * Math.PI / 180 + 1e-6)
+    }
+  })
+
+  it('浮著的不斜；重開一場擺正、回到水面', () => {
+    const s = createShip(0, SHIP_CLASSES.wichita, 'red', 5, 0, 0.7, 8), fresh = s.orientation.clone()
+    for (let t = 0; t < 20; t++) stepShips([s], 1)
+    expect([tilt(s), s.position.y]).toEqual([0, 0])
+    s.hp = 0
+    sinkIfDead(s, -1, createImpacts(4))
+    for (let t = 0; t < 40; t++) stepShips([s], 1)
+    expect(tilt(s)).toBeGreaterThan(0.01)
+    resetShip(s)
+    expect(s.orientation.angleTo(fresh)).toBeLessThan(1e-9)
+    expect(s.position.y).toBe(0)
+    stepShips([s], 1)
+    expect(tilt(s)).toBe(0)
   })
 })
 

@@ -470,12 +470,12 @@ describe('擊沉', () => {
     expect(s.speed).toBeGreaterThan(0)
     expect(s.speed).toBeLessThan(8)
 
-    // 再跑一分鐘就停住，而且停住之後真的不動
+    // 再跑一分鐘就停住：不再往前，只剩傾斜往下沉
     for (let i = 0; i < 60 * 240; i++) w.step(DT)
     expect(s.speed).toBe(0)
     const rest = s.position.clone()
     for (let i = 0; i < 5 * 240; i++) w.step(DT)
-    expect(s.position.distanceTo(rest)).toBe(0)
+    expect([s.position.x, s.position.z]).toEqual([rest.x, rest.z])
   })
 
   it('沉了之後不再擋子彈', () => {
