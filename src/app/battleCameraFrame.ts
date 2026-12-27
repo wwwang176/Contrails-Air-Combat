@@ -16,6 +16,7 @@ import type { World } from '../world/World'
 import { solveImpact, type BombState, type Impact } from '../world/bomb'
 import type { Loadout } from '../weapons/stores'
 import { canRelease, envelopeFor } from '../weapons/releaseEnvelope'
+import type { CockpitView } from './cockpitView'
 import type { createTerrain } from '../render/terrain'
 
 export interface BattleCameraFrameOutput {
@@ -38,7 +39,11 @@ export interface BattleCameraFrameScratch {
 
 export interface BattleCameraFrameDependencies {
   readonly ctx: Pick<SceneContext, 'camera'>
-  readonly rig: Pick<CameraRig, 'update' | 'magnification'>
+  readonly rig: Pick<CameraRig, 'update' | 'magnification' | 'viewBase'>
+  /** 座艙視角；省略 = 只有機外 */
+  readonly cockpit?: Pick<CockpitView, 'ready' | 'place' | 'leave'>
+  /** 鏡頭被別的東西佔著（開場導覽）：這時不坐進座艙 */
+  readonly cameraTaken?: () => boolean
   readonly godCam: GodCameraState
   readonly godTarget: Vector3
   readonly godBlend: CameraBlend
@@ -105,6 +110,9 @@ export function updateBattleCameraFrame(
   // 【掛彈的戰鬥機從質心投】沒有瞄具眼點；`World.releaseBombs` 本來就從質心放
   else if (input.bombRelease) bombEye.copy(renderPos)
 
+  // 【投彈瞄具優先】按 B 進機腹瞄具，再按一次回到原來的座艙或機外
+  const seated = input.cockpit && !input.godView && !input.dead && input.viewMode === 'third'
+    && deps.cockpit?.ready(aircraft.spec) === true && deps.cameraTaken?.() !== true
   let bombTarget: Vector3 | null = null
   let bombState: 'off' | 'solved' | 'none' = 'off'
   if (input.godView) {
@@ -153,9 +161,16 @@ export function updateBattleCameraFrame(
       // 【只有自己用搖桿飛的時候跟著滾】代飛與死亡鏡頭不是玩家在飛，維持水平
       input.stickActive && !input.playerAi && !input.dead,
     )
+    // 【排在 `rig.update` 之後】望遠的進度由它推進；機外的彈簧照常追，切出來時鏡頭已經在位置上
+    if (seated) {
+      deps.cockpit!.place(ctx.camera, input, renderPos, renderQuat, rig.magnification, rig.viewBase, worldSeconds)
+      // 從上帝視角回來時直接回到座位，鏡頭不從遠處滑進機身
+      godBlend.active = false
+    }
     // 【望遠時自由視角跟著變細】畫面放大幾倍，自由視角每像素轉的角度就除以幾
     input.lookScale = 1 / rig.magnification
   }
+  if (!seated) deps.cockpit?.leave(input)
   // 【排在兩個分支之後】上面算出來的是這一幀的目的姿態，過渡把它往按 G
   // 那一刻的姿態拉回一部分；過渡結束後這一行什麼都不做
   applyBlend(godBlend, ctx.camera, worldSeconds)

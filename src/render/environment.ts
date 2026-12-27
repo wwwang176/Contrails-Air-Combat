@@ -200,6 +200,18 @@ export function registerReflective(m: MeshStandardMaterial, kind: ReflectKind): 
   apply(m, entry)
 }
 
+/**
+ * 複製出來的材質跟著原本那一份反射：換時段、開關反光時一起換。原本那一份沒登記就不做事。
+ * 著色器的改寫由呼叫端照抄
+ */
+export function mirrorReflective(copy: MeshStandardMaterial, source: MeshStandardMaterial): void {
+  const entry = REFLECTIVE.get(source)
+  if (entry === undefined) return
+  REFLECTIVE.set(copy, entry)
+  copy.addEventListener('dispose', () => { REFLECTIVE.delete(copy) })
+  apply(copy, entry)
+}
+
 /** 換環境圖（`null`：不反射） */
 export function setEnvironmentMap(tex: Texture | null): void {
   current = tex

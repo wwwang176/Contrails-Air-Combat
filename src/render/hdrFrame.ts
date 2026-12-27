@@ -70,13 +70,22 @@ export interface HdrOptions {
   motionBlur: MotionBlur
 }
 
+/**
+ * 疊在世界上面的一趟，畫到目前的渲染目標。`under` 不是 null 時要跟著同一次 `render` 先畫：它是把
+ * 世界鋪回去的全螢幕四邊形（`renderOrder` 最前、不管深度）。
+ *
+ * 【不能分兩次畫】多重取樣的畫面每次 `render` 結束就解析、顏色緩衝作廢
+ */
+export type SceneOverlay = (under: Mesh | null) => void
+
 export interface HdrFrame {
   /** 實際的設定（取樣數是裝置支援之後的） */
   readonly options: Readonly<HdrOptions>
   /** 場景畫進的半浮點畫面（暖機要把目標設成它再編譯） */
   readonly target: WebGLRenderTarget
   /** 畫場景到半浮點畫面，再跑輸出趟到畫布 */
-  draw(scene: Object3D, camera: Camera): void
+  /** `overlay`：世界畫完之後再疊一趟，見 `SceneOverlay` */
+  draw(scene: Object3D, camera: Camera, overlay?: SceneOverlay | null): void
   /** 只跑輸出趟（半浮點畫面已經畫好） */
   present(): void
   /** 跟著畫布的繪圖緩衝尺寸（像素） */
@@ -341,20 +350,53 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
   applySamples()
   applyShader()
 
+  /** 把一張畫面原樣鋪回 `target`（值已經是 sRGB 編碼的，不再轉） */
+  const copyMaterial = new ShaderMaterial({
+    uniforms: { tDiffuse: { value: null as Texture | null } },
+    vertexShader: OUTPUT_VERTEX,
+    fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { gl_FragColor = texture2D( tDiffuse, vUv ); }',
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  })
+  const copyQuad = new Mesh(quadGeometry, copyMaterial)
+  copyQuad.frustumCulled = false
+  copyQuad.renderOrder = -1000
+
+  /**
+   * 在畫好的世界上面再畫一趟（座艙），畫進 `target`。`world` 是世界（動態模糊過的或原本的）。
+   *
+   * 【自動曝光只量世界】暗的座艙算進去的話，低頭看儀表時外面會變亮
+   * 【先把世界鋪回去】動態模糊的結果在另一張畫面上；多重取樣時 `target` 的顏色緩衝在解析之後就作廢，
+   * 不鋪回去的話疊出來的底是未定義的
+   */
+  function drawOver(world: Texture, overlay: SceneOverlay): void {
+    const { autoReset } = renderer.info
+    renderer.info.autoReset = false
+    if (options.autoExposure) meter(target.texture, null)
+    renderer.setRenderTarget(target)
+    copyMaterial.uniforms['tDiffuse']!.value = world
+    overlay(world !== target.texture || target.samples > 0 ? copyQuad : null)
+    renderer.info.autoReset = autoReset
+  }
+
+  /** 自動曝光照兩幀之間的牆鐘時間適應 */
+  function meter(shown: Texture, glow: Texture | null): void {
+    const now = performance.now()
+    const dt = lastPresent < 0 ? 0 : (now - lastPresent) / 1000
+    exposure.update(shown, glow, options.bloomStrength, dt)
+    material.uniforms['tAdapt']!.value = exposure.texture
+    lastPresent = now
+  }
+
   /**
    * 光暈（開著時）＋輸出趟畫到畫布；畫完還原呼叫前的渲染目標。`shown` 是輸出趟讀的畫面
-   * （糊過的或原本的）；光暈與自動曝光一律讀原本的
+   * （糊過的或原本的）；光暈與自動曝光一律讀原本的。`metered`：曝光已經量過了
    */
-  function present(shown: Texture = target.texture): void {
+  function present(shown: Texture = target.texture, metered = false): void {
     material.uniforms['tDiffuse']!.value = shown
     if (options.bloom) bloom.render(target.texture)
-    const now = performance.now()
-    if (options.autoExposure) {
-      const dt = lastPresent < 0 ? 0 : (now - lastPresent) / 1000
-      exposure.update(target.texture, options.bloom ? bloom.texture : null, options.bloomStrength, dt)
-      material.uniforms['tAdapt']!.value = exposure.texture
-    }
-    lastPresent = now
+    if (options.autoExposure && !metered) meter(target.texture, options.bloom ? bloom.texture : null)
     const autoReset = renderer.info.autoReset
     const previous = renderer.getRenderTarget()
     renderer.info.autoReset = false
@@ -372,7 +414,7 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
     target,
     outputScene,
     outputCamera,
-    draw(scene, camera) {
+    draw(scene, camera, overlay = null) {
       const previous = renderer.getRenderTarget()
       renderer.setRenderTarget(target)
       renderer.render(scene, camera)
@@ -387,8 +429,12 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
           renderer.info.autoReset = autoReset
         }
       }
+      if (overlay !== null) {
+        drawOver(shown, overlay)
+        shown = target.texture
+      }
       renderer.setRenderTarget(previous)
-      present(shown)
+      present(shown, overlay !== null)
     },
     present: () => present(),
     setSize(width, height) {
@@ -416,6 +462,7 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       target.dispose()
       depthTexture.dispose()
       material.dispose()
+      copyMaterial.dispose()
       quadGeometry.dispose()
       bloom.dispose()
       exposure.dispose()

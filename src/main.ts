@@ -118,6 +118,7 @@ import {
 import { bodyColorOf } from './render/geometry/buildAircraft'
 import { clearImpacts, createImpacts, pushImpact } from './world/events'
 import { preloadLiveryVariants } from './render/geometry/buildAircraft'
+import { createCockpitView } from './app/cockpitView'
 import { createAircraftVisuals } from './render/aircraftVisuals'
 import { Hud } from './hud/Hud'
 import { createAudioMeter, type AudioMeter } from './hud/audioMeter'
@@ -545,7 +546,7 @@ function fillBattleMotion(followsPlayer: boolean): void {
   for (let i = 0; i < list.length; i++) {
     const c = list[i]!
     const v = visuals.get(c)
-    if (v === undefined || v.wrecked) continue
+    if (v === undefined || v.wrecked || (c === player && cockpit.active)) continue
     motionMovers.push(v.model.group)
     if (v.lod !== null) motionMovers.push(v.lod.group)
     if (!followsPlayer || c !== player) continue
@@ -658,6 +659,12 @@ function syncBombLoad(): void {
   if (m.bombPoint !== null) rig.options.bombPoint.copy(m.bombPoint)
   if (!input.bombCapable && input.viewMode === 'bomb') input.viewMode = 'third'
   resetBombBay(player.bombBay, playerLoadout)
+}
+
+/** 備好玩家這一架的座艙內裝。沒備好之前按 C 留在機外 */
+function prepareCockpit(): Promise<void> {
+  const { spec } = player.aircraft
+  return cockpit.prepare(spec, battle.cfg.liveries?.[spec.id])
 }
 
 // 【擊墜表現：+4 個 draw call】火球、黑煙、噴濺、零件。殘骸接管既有的
@@ -1011,6 +1018,9 @@ const renderPositions = aircraftVisuals.positions
 const renderQuaternions = aircraftVisuals.quaternions
 
 const rig = new CameraRig()
+const cockpit = createCockpitView(ctx)
+/** 上一幀鏡頭在不在座艙裡 */
+let wasSeated = false
 
 const godCam = createGodCameraState()
 /** G 進出兩個方向共用的鏡頭過渡 */
@@ -1039,7 +1049,9 @@ const battleCameraFrameScratch: BattleCameraFrameScratch = {
 const battleCameraFrameDeps: BattleCameraFrameDependencies = {
   ctx, rig, godCam, godTarget, godBlend, cameraShake,
   scratch: battleCameraFrameScratch,
-  surfaceAt: rainGroundAt,
+  surfaceAt: rainGroundAt, cockpit,
+  // 【一顆固定的函式】導覽建得比這裡晚
+  cameraTaken: () => missionIntro.busy,
 }
 const battleCameraFrameOutput: BattleCameraFrameOutput = {
   attitude: hudAttitude,
@@ -1239,6 +1251,7 @@ function fitCameraToPlayer(): void {
 }
 
 function leaveBattle(): void {
+  cockpit.leave(input)
   cameraSmoke.reset()
   audio.stopAll()
   missionIntro.stop()
@@ -1410,6 +1423,7 @@ async function loadBattle(): Promise<void> {
     const cfg = battleConfig()
     await preloadLiveryVariants(cfg.liveries)
     startWorld(cfg)
+    await prepareCockpit()
     // 【地面與植被在載入畫面裡備好】田色的三張貼圖第一次烘、烘圖的著色器第一次編，
     // 植被每幀只補十幾格 —— 留到開場的話第一幀卡半秒，接著兩秒樹一片片長出來。
     // 以玩家的出生點（開場第一幀地形跟著的那一點）先更新一次、把植被排乾
@@ -1735,6 +1749,19 @@ function updateAudio(worldSeconds: number): void {
     input.godView || missionIntro.busy, hudFrame.arenaShow && arena.outside,
     0.5 + 0.5 * missionIntro.returnWeight)
 }
+/** 把戰場畫到畫布，坐在座艙裡時再疊上座艙。暫停時只重畫也走這裡 */
+function drawBattle(): void {
+  const overlay = cockpit.active ? cockpit.overlay : null
+  if (ctx.hdr !== null) {
+    ctx.draw(ctx.scene, ctx.camera, overlay)
+    return
+  }
+  // 【沒有畫面效果時煙是另外一趟】座艙要蓋在煙上面
+  ctx.draw(ctx.scene, ctx.camera)
+  cameraSmoke.render(ctx.renderer)
+  overlay?.(null)
+}
+
 /**
  * 戰鬥中的一幀：推進、內插、特效、HUD、記分板。
  *
@@ -1793,6 +1820,7 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
     // 換了機體就換了位置，上一個座位的地形承諾不再適用
     playerAi.clearTerrainState()
     syncBombLoad()
+    void prepareCockpit()
     fitCameraToPlayer()
     // 【瞄準點要放回機首】不放的話它還指著舊機體墜落前指的地方（多半是
     // 海面），接手的第一瞬間新機就被硬扯下去 —— 與 `I` 交還操縱時把瞄準點
@@ -1867,6 +1895,20 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
     releaseEnv,
   } = battleCameraFrameOutput
   updateAudio(worldSeconds)
+  if (cockpit.active !== wasSeated) {
+    wasSeated = cockpit.active
+    // 鏡頭瞬間換了位置，上一幀的畫面不能拿來算速度
+    ctx.hdr?.resetMotion()
+  }
+  if (cockpit.active) {
+    // 【自己的外觀只在座艙那一趟畫】世界這一趟的近平面會把它切開
+    const mine = visuals.get(player)!
+    mine.model.group.visible = false
+    if (mine.lod !== null) mine.lod.group.visible = false
+    cockpit.update(player, renderPos, renderQuat, propRotation, worldSeconds)
+  }
+  hudFrame.cockpit = cockpit.active
+  hudFrame.cockpitSight = cockpit.active && cockpit.hasSight
 
   tracers.update(world.projectiles)
   bombVisuals.update(world.bombs, alpha)
@@ -1888,8 +1930,7 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
 
   cameraSmoke.update(ctx.scene, ctx.camera, frameSeconds, worldSeconds)
   fillBattleMotion(!input.godView && !missionIntro.active)
-  ctx.draw(ctx.scene, ctx.camera)
-  cameraSmoke.render(ctx.renderer)
+  drawBattle()
 
   // 兩個準星都從**內插後的機身位置**往外投影 1000 m，所以它們的分離距離
   // 就是指揮儀正在追的角度誤差，而不是被相機視差污染過的東西。
@@ -2477,8 +2518,7 @@ function frame(now: number) {
         logTelemetry()
       }
     } else {
-      ctx.draw(ctx.scene, ctx.camera)
-      cameraSmoke.render(ctx.renderer)
+      drawBattle()
     }
   } else {
     // 【短片定格時全域時間也停】海浪與火星讀的是它，照走的話截到的不是那一秒

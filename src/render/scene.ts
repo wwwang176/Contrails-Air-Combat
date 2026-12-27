@@ -1,6 +1,7 @@
 import {
   Color,
   PerspectiveCamera,
+  PCFSoftShadowMap,
   Scene,
   WebGLRenderer,
   type Camera,
@@ -9,7 +10,7 @@ import {
   type Object3D,
 } from 'three'
 import { installHdrChunks } from './hdrChunks'
-import { createHdrFrame, hdrSupported, type HdrFrame } from './hdrFrame'
+import { createHdrFrame, hdrSupported, type HdrFrame, type SceneOverlay } from './hdrFrame'
 import { syncGlowGains } from './glowGain'
 import { CLOUD_LDR_UNIFORM } from './clouds'
 import { createEnvironment, enableReflection } from './environment'
@@ -83,8 +84,10 @@ export interface SceneContext {
    * 畫一幀到畫布。畫面效果關著時就是 `renderer.render(scene, camera)`；開著時畫進半浮點
    * 畫面再跑輸出趟。**畫到畫布一律走這裡** —— 直接呼叫 `renderer.render` 的那一處在開著時
    * 會跳過色調曲線，而且霧色是編碼過的值、整張畫面偏亮。
+   *
+   * `overlay` 疊在世界上面再畫一趟（座艙），不糊動態模糊
    */
-  draw(scene: Object3D, camera: Camera): void
+  draw(scene: Object3D, camera: Camera, overlay?: SceneOverlay | null): void
   /** 畫面效果的畫面；關著（或裝置不支援）時是 null */
   readonly hdr: HdrFrame | null
 }
@@ -136,7 +139,10 @@ export function createScene(
   // 沒登記時近海會退回逐片段自己算（畫面相同，只是比較慢）
   setOceanRenderer(renderer)
   let quality = DEFAULT_QUALITY
-  renderer.shadowMap.enabled = false // M1 不啟用陰影，見 spec §15
+  // 【世界沒有影子】只有座艙那一趟自己開（`cockpit/pit.ts`）。種類先定好：它是每個材質的程式
+  // 參數，中途改會讓全部重編
+  renderer.shadowMap.enabled = false
+  renderer.shadowMap.type = PCFSoftShadowMap
 
   const scene = new Scene()
   const sky = createSky()
@@ -207,8 +213,8 @@ export function createScene(
   }
 
   const draw = hdr === null
-    ? (s: Object3D, c: Camera): void => { renderer.render(s, c) }
-    : (s: Object3D, c: Camera): void => { hdr.draw(s, c) }
+    ? (s: Object3D, c: Camera, overlay: SceneOverlay | null = null): void => { renderer.render(s, c); overlay?.(null) }
+    : (s: Object3D, c: Camera, overlay: SceneOverlay | null = null): void => { hdr.draw(s, c, overlay) }
 
   return { renderer, scene, camera, sky, lights, setPalette, resize, setQuality, draw, hdr }
 }

@@ -1,7 +1,11 @@
 import { Vector3 } from 'three'
+import type { LookFrame } from '../camera/pilotHead'
 
 /** 油門初始值：巡航設定（spec 中的「預設 1 倍速」）。 */
 export const CRUISE_THROTTLE = 0.7
+
+/** 座艙的垂直視野：預設，度 */
+export const COCKPIT_FOV = 75
 
 /** 操控方式：滑鼠瞄準（指方向，指揮儀飛過去）／滑鼠搖桿（滑鼠是一支搖桿） */
 export type ControlMode = 'aim' | 'stick'
@@ -75,6 +79,17 @@ export interface InputState {
   lookPitch: number
   /** `third` 機外、`bomb` 機腹投彈瞄具（`B` 切換） */
   viewMode: 'third' | 'bomb'
+  /** 想坐在座艙裡（`C` 切換）。真的在不在要看內裝有沒有備好、投彈瞄具、陣亡等，見 `head` */
+  cockpit: boolean
+  /** 座艙裡畫面跟著機身傾斜多少：1 跟著機身、0.5 一半、0 地平線永遠是平的（`X` 輪流切） */
+  headTilt: number
+  /** 座艙的垂直視野，度（滾輪） */
+  cockpitFov: number
+  /**
+   * 這一幀鏡頭在座艙裡時是飛行員的頭，否則 null。**由鏡頭每幀寫入**；右鍵轉頭照它換算拖曳方向，
+   * `X` 與滾輪只在它不是 null 時作用
+   */
+  head: LookFrame | null
   /**
    * 按住望遠（鍵盤 `V`、觸控的望遠鈕）：鏡頭留在機外、視野收窄（`CameraRig`）。
    * 陣亡、放掉按住的鍵（`clearHolds`）時清掉；投彈瞄具與上帝視角下鏡頭不吃它
@@ -221,6 +236,10 @@ export function createInputState(): InputState {
     lookYaw: 0,
     lookPitch: 0,
     viewMode: 'third',
+    cockpit: false,
+    headTilt: 1,
+    cockpitFov: COCKPIT_FOV,
+    head: null,
     zoom: false,
     lookScale: 1,
     mouseSensitivity: 1,

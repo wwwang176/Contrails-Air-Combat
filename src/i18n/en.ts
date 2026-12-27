@@ -433,8 +433,10 @@ export const en: Record<MessageKey, string> = {
   'touch.back': 'Back',
   'touch.sight': 'Sight',
 
-  'hud.keys': 'W/S throttle   V Zoom   Right mouse free look   I autopilot   G god view   H readouts   F3 perf   ESC pause',
-  'hud.keysStick': 'W/S throttle   A/D rudder   V Zoom   Right mouse free look   I autopilot   G god view   H readouts   F3 perf   ESC pause',
+  'hud.keys': 'W/S throttle   C cockpit   V Zoom   Right mouse free look   I autopilot   G god view   H readouts   F3 perf   ESC pause',
+  'hud.keysStick': 'W/S throttle   A/D rudder   C cockpit   V Zoom   Right mouse free look   I autopilot   G god view   H readouts   F3 perf   ESC pause',
+  'hud.keysCockpit': 'W/S throttle   C outside   V Zoom   Wheel field of view   X tilt   Right mouse look around   I autopilot   G god view   H readouts   ESC pause',
+  'hud.keysCockpitStick': 'W/S throttle   A/D rudder   C outside   V Zoom   Wheel field of view   X tilt   Right mouse look around   I autopilot   G god view   H readouts   ESC pause',
   'hud.godKeys': 'Mouse look   WASD move   R/F up/down   Shift fast   Tab scores   G exit   ESC pause',
   'hud.aiBanner': 'AI is flying. Press I to take back control',
   'hud.godBanner': 'God view. AI is flying. Press G to return to the cockpit',

@@ -63,3 +63,19 @@ describe('十字準星與前機槍熱度', () => {
     expect(c.strokes[0]!.color).toBe(HUD_COLORS.primary)
   })
 })
+
+describe('座艙裡有瞄準具', () => {
+  it('不畫十字；過熱改畫一圈，熱：黃、過熱：紅且會閃，冷的時候沒有', () => {
+    const strokes = (heat: 'cool' | 'warn' | 'hot', blink = true): string[] => {
+      const c = fakeCtx(), f = frame(heat, blink)
+      f.cockpitSight = true
+      drawReticle(c.ctx, LAYOUT, f)
+      expect(cross(c.strokes)).toHaveLength(0)
+      return c.strokes.map((s) => s.color)
+    }
+    expect(strokes('cool')).toEqual([])
+    expect(strokes('warn')).toEqual([HUD_COLORS.warn])
+    expect(strokes('hot')).toEqual([HUD_COLORS.danger])
+    expect(strokes('hot', false)).toEqual([])
+  })
+})

@@ -72,6 +72,57 @@ function drawStickGauge(ctx: CanvasRenderingContext2D, L: HudLayout, f: HudFrame
   ctx.fill()
 }
 
+/** 命中的 `X`，畫在 (nx, ny) */
+function drawHitMark(ctx: CanvasRenderingContext2D, L: HudLayout, f: HudFrame, nx: number, ny: number): void {
+  // 0（剛命中）→ 1（收縮走完）。之後停在 NEAR 直到標記消失。
+  const elapsed = HIT_FLASH_SECONDS - f.hitFlash
+  const t = Math.min(1, elapsed / HIT_X_SHRINK_SECONDS)
+  const d = (HIT_X_FAR + (HIT_X_NEAR - HIT_X_FAR) * t) * L.scale
+  const w = 3.5 * L.scale
+  // 【黃而不是紅】紅是 HUD 上「你有麻煩」的顏色（失速的圓、受擊的邊框、
+  // 敵機的框）。打中人是好事，用同一個紅會讓一個正面回饋長得像警告
+  ctx.strokeStyle = HUD_COLORS.warn
+  ctx.lineWidth = HIT_X_WIDTH * L.scale
+  ctx.beginPath()
+  for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+    ctx.moveTo(nx + sx * d, ny + sy * d)
+    ctx.lineTo(nx + sx * (d + w), ny + sy * (d + w))
+  }
+  ctx.stroke()
+}
+
+/** 座艙裡滑鼠指的方向：小圓點的半徑，與外面那圈過熱警示的半徑，px（未乘 `L.scale`） */
+const SIGHTED_DOT_RADIUS = 2.2
+const HEAT_RING_RADIUS = 9
+
+/**
+ * 座艙裡有瞄準具的機種：機首方向看瞄準具，不畫十字。滑鼠圓圈縮成一個點 —— 飛機自己飛過去，沒有它
+ * 就不知道指到哪了；失速的變色跟著它走。
+ *
+ * 【過熱警示是點外面的一圈】十字不在了，而玩家的眼睛一直跟著這個點：黃 = 快過熱、紅色閃爍 = 打不出去。
+ * 搖桿模式沒有點，畫在畫面中央
+ */
+function drawSightedAim(ctx: CanvasRenderingContext2D, L: HudLayout, f: HudFrame): void {
+  const x = f.aimVisible ? L.cx + f.aimX * L.unit : L.cx
+  const y = f.aimVisible ? L.cy - f.aimY * L.unit : L.cy
+  if (f.aimVisible) {
+    ctx.fillStyle = stallColor(f)
+    ctx.beginPath()
+    ctx.arc(x, y, SIGHTED_DOT_RADIUS * L.scale, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  if (f.gunHeat === 'warn' || (f.gunHeat === 'hot' && f.gunHeatBlink)) {
+    ctx.strokeStyle = f.gunHeat === 'hot' ? HUD_COLORS.danger : HUD_COLORS.warn
+    ctx.lineWidth = CIRCLE_WIDTH * L.scale
+    ctx.beginPath()
+    ctx.arc(x, y, HEAT_RING_RADIUS * L.scale, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  if (f.noseVisible && f.hitFlash > 0) {
+    drawHitMark(ctx, L, f, L.cx + (f.noseX * L.width) / 2, L.cy - (f.noseY * L.height) / 2)
+  }
+}
+
 /**
  * 滑鼠準星（圓）與飛機準星（十字）。兩者的分離距離就是「飛機跟不上意圖」的視覺化。
  *
@@ -84,6 +135,10 @@ export function drawReticle(
   f: HudFrame,
 ): void {
   if (f.stickMode) drawStickGauge(ctx, L, f)
+  if (f.cockpitSight) {
+    drawSightedAim(ctx, L, f)
+    return
+  }
   // 滑鼠準星（圓形）。接近失速時轉為警示色
   const mx = L.cx + f.aimX * L.unit
   const my = L.cy - f.aimY * L.unit
@@ -117,23 +172,7 @@ export function drawReticle(
     // 命中回饋：`X` 標記。血量在二戰題材上說不通——你看不出對方的結構
     // 完整度——所以回饋就是這個標記，那是這個世界裡真的存在的東西
     // （彈著的閃光）。0.15 s，期間再命中則重新計時（spec §8）。
-    if (f.hitFlash > 0) {
-      // 0（剛命中）→ 1（收縮走完）。之後停在 NEAR 直到標記消失。
-      const elapsed = HIT_FLASH_SECONDS - f.hitFlash
-      const t = Math.min(1, elapsed / HIT_X_SHRINK_SECONDS)
-      const d = (HIT_X_FAR + (HIT_X_NEAR - HIT_X_FAR) * t) * L.scale
-      const w = 3.5 * L.scale
-      // 【黃而不是紅】紅是 HUD 上「你有麻煩」的顏色（失速的圓、受擊的邊框、
-      // 敵機的框）。打中人是好事，用同一個紅會讓一個正面回饋長得像警告
-      ctx.strokeStyle = HUD_COLORS.warn
-      ctx.lineWidth = HIT_X_WIDTH * L.scale
-      ctx.beginPath()
-      for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-        ctx.moveTo(nx + sx * d, ny + sy * d)
-        ctx.lineTo(nx + sx * (d + w), ny + sy * (d + w))
-      }
-      ctx.stroke()
-    }
+    if (f.hitFlash > 0) drawHitMark(ctx, L, f, nx, ny)
 
     // 兩準星之間的連線，強化「跟不上」的感受。從十字的缺口邊緣畫起；兩者
     // 近到還沒出缺口時不畫 —— 那時本來就對準了

@@ -14,7 +14,7 @@ import {
 
 function fixture() {
   const camera = new PerspectiveCamera(65, 16 / 9, 1, 60000)
-  const rig = { update: vi.fn<CameraRig['update']>(), magnification: 1 }
+  const rig = { update: vi.fn<CameraRig['update']>(), magnification: 1, viewBase: new Quaternion() }
   const deps: BattleCameraFrameDependencies = {
     ctx: { camera }, rig,
     godCam: createGodCameraState(), godTarget: new Vector3(),
@@ -146,5 +146,28 @@ describe('戰鬥幀的鏡頭', () => {
     f.step()
     expect(f.output.bombState).toBe('none')
     expect(f.output.bombTarget).toBeNull()
+  })
+})
+
+describe('座艙視角', () => {
+  it('備好內裝才坐進去；投彈瞄具、陣亡、開場導覽時在機外', () => {
+    const f = fixture()
+    const cockpit = { ready: vi.fn(() => false), place: vi.fn(), leave: vi.fn() }
+    let taken = false
+    Object.assign(f.deps, { cockpit, cameraTaken: () => taken })
+    const seated = (): boolean => { cockpit.place.mockClear(); f.step(); return cockpit.place.mock.calls.length > 0 }
+    f.input.cockpit = true
+    expect(seated()).toBe(false)
+    cockpit.ready.mockReturnValue(true)
+    expect(seated()).toBe(true)
+    f.input.viewMode = 'bomb'
+    expect(seated()).toBe(false)
+    f.input.viewMode = 'third'
+    taken = true
+    expect(seated()).toBe(false)
+    taken = false
+    f.input.dead = true
+    expect(seated()).toBe(false)
+    expect(cockpit.leave).toHaveBeenCalled()
   })
 })

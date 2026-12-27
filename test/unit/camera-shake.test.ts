@@ -334,8 +334,8 @@ describe('main.ts 的接線', () => {
     const blend = CAMERA.indexOf('applyBlend(godBlend')
     const apply = MAIN.indexOf('applyCameraShake(cameraShake')
     const intro = MAIN.indexOf('missionIntro.applyCamera(')
-    // 第一個 render 是戰鬥每一幀那一次；檔案後面的是暫停與機庫畫面的
-    const render = MAIN.indexOf('ctx.draw(ctx.scene, ctx.camera)')
+    // 第一次呼叫是戰鬥每一幀那一次；檔案後面的是暫停時重畫的
+    const render = MAIN.indexOf('\n  drawBattle()')
     expect(blend).toBeGreaterThan(0)
     expect(CAMERA).not.toContain('applyCameraShake(')
     expect(MAIN.match(/applyCameraShake\(cameraShake/g)).toHaveLength(1)

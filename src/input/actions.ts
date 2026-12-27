@@ -18,13 +18,21 @@ const LOOK_PITCH_LIMIT = 80 * (Math.PI / 180)
  * 自由視角轉一段，單位螢幕半高。滑鼠右鍵與觸控右半邊共用。
  *
  * 【死亡鏡頭下不轉】視線由 `deathCamAim` 接管，轉頭會把它從擊殺者身上拉走
+ * 【座艙裡照畫面拖】畫面相對頭轉了一個角度時（`headTilt` 不是 1），拖曳方向先轉回去
  * 【望遠時慢下來】乘上 `lookScale`（1 / 望遠倍率）
  */
 export function slewLook(
-  state: Pick<InputState, 'dead' | 'lookYaw' | 'lookPitch' | 'lookScale'>, dx: number, dy: number,
+  state: Pick<InputState, 'dead' | 'lookYaw' | 'lookPitch' | 'lookScale' | 'head'>, dx: number, dy: number,
 ): void {
   if (state.dead) return
   const k = LOOK_SENSITIVITY * state.lookScale
+  if (state.head !== null) {
+    const { viewRoll, pitch } = state.head
+    const c = Math.cos(viewRoll), s = Math.sin(viewRoll)
+    // 抬頭或低頭時，左右轉同樣角度在畫面上走得比較短
+    const near = Math.max(0.3, Math.cos(pitch + state.lookPitch));
+    [dx, dy] = [(dx * c + dy * s) / near, dy * c - dx * s]
+  }
   state.lookYaw = clamp(state.lookYaw - dx * k, -LOOK_YAW_LIMIT, LOOK_YAW_LIMIT)
   state.lookPitch = clamp(state.lookPitch - dy * k, -LOOK_PITCH_LIMIT, LOOK_PITCH_LIMIT)
 }
@@ -34,6 +42,26 @@ export function endLook(state: Pick<InputState, 'lookActive' | 'lookYaw' | 'look
   state.lookActive = false
   state.lookYaw = 0
   state.lookPitch = 0
+}
+
+/** 座艙畫面傾斜的三檔，照這個順序輪流 */
+const HEAD_TILTS = [1, 0.5, 0] as const
+
+/** `X`：換畫面傾斜的程度。只在座艙裡作用 */
+export function cycleHeadTilt(state: Pick<InputState, 'head' | 'headTilt'>): void {
+  if (state.head === null) return
+  state.headTilt = HEAD_TILTS[(HEAD_TILTS.indexOf(state.headTilt as 1) + 1) % HEAD_TILTS.length]!
+}
+
+/** 座艙視野的範圍與滾輪一格，度 */
+const COCKPIT_FOV_MIN = 40
+const COCKPIT_FOV_MAX = 95
+const COCKPIT_FOV_STEP = 3
+
+/** 滾輪：座艙的視野。`direction` 正 = 變寬 */
+export function stepCockpitFov(state: Pick<InputState, 'head' | 'cockpitFov'>, direction: number): void {
+  if (state.head === null) return
+  state.cockpitFov = clamp(state.cockpitFov + Math.sign(direction) * COCKPIT_FOV_STEP, COCKPIT_FOV_MIN, COCKPIT_FOV_MAX)
 }
 
 /**

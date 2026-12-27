@@ -1,7 +1,7 @@
 import type { InputState } from './InputState'
 import { applyThrottleRate } from './throttle'
 import { clearInputHolds, type ThrottleHold, type TouchHold } from './holdState'
-import { endLook, pressBomb, slewLook } from './actions'
+import { cycleHeadTilt, endLook, pressBomb, slewLook, stepCockpitFov } from './actions'
 
 export { endLook, pressBomb, slewLook } from './actions'
 export type { ThrottleHold, TouchHold } from './holdState'
@@ -134,6 +134,8 @@ export function attachInput(
       case 'KeyB': pressBomb(state, e.repeat); break
       // 按住望遠；陣亡時鏡頭在看殘骸，不望遠
       case 'KeyV': if (!state.dead) state.zoom = true; break
+      case 'KeyC': if (!e.repeat) state.cockpit = !state.cockpit; break
+      case 'KeyX': if (!e.repeat) cycleHeadTilt(state); break
       case 'KeyI': state.playerAi = !state.playerAi; break
       case 'Tab': state.scoreboardHeld = true; break
       default: return
@@ -160,12 +162,18 @@ export function attachInput(
 
   const onContextMenu = (e: Event) => e.preventDefault()
 
+  // 【只在指標鎖定時】暫停選單的捲動不該改到視野
+  const onWheel = (e: WheelEvent) => {
+    if (document.pointerLockElement === canvas) stepCockpitFov(state, e.deltaY)
+  }
+
   canvas.addEventListener('mousedown', onMouseDown)
   window.addEventListener('mouseup', onMouseUp)
   window.addEventListener('mousemove', onMouseMove)
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
   canvas.addEventListener('contextmenu', onContextMenu)
+  canvas.addEventListener('wheel', onWheel, { passive: true })
 
   return {
     clearHolds,
@@ -176,6 +184,7 @@ export function attachInput(
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       canvas.removeEventListener('contextmenu', onContextMenu)
+      canvas.removeEventListener('wheel', onWheel)
     },
     tick(dt: number, touch?: TouchHold) {
       // 切出視窗會失去指標鎖，但 mouseup 不見得送得到——不清的話扳機會卡住，

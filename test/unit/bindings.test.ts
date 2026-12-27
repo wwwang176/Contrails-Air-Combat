@@ -209,27 +209,20 @@ describe('attachInput：自由視角（右鍵）不得移動瞄準點', () => {
 describe('attachInput：鍵盤旗標與解除綁定', () => {
   const key = (code: string) => ({ code, preventDefault: () => {} })
 
-  it('C 與 R 都不再有任何作用 —— 換機種與重開都由選單擁有', () => {
-    // 【為什麼要留一條測試守兩個「不做事」的鍵】它們曾經有行為，而且是
-    // M2 時代那種「一個鍵一個功能」的臨時鷹架：
-    //
-    // - `C` 寫死成「P-51 ⇄ Bf 109」二選一、與陣營無關 —— 選了軸心國之後
-    //   按下去，玩家會在藍隊裡開著一台跟敵人一模一樣的 P-51。M10 起機種
-    //   由遭遇戰設定頁決定（`battle/skirmish.ts`）。
-    // - `R` 的行為本身沒壞，但它只出現在 HUD 提示那一行 —— 一個能用卻沒
-    //   寫在任何地方的鍵。M10 起「重新開始」長在暫停選單上。
-    //
-    // 沒有這一條，哪天有人把 `KeyC`／`KeyR` 接到別的功能上，不會有任何
-    // 東西提醒他這兩個鍵有過歷史。
+  it('C 切換座艙，按住不連續切；R 沒有作用', () => {
     const dom = setupDom()
     const state = createInputState()
     attachInput(dom.canvas as unknown as HTMLCanvasElement, state)
-
+    const press = (code: string, repeat = false): void =>
+      dom.win.fire('keydown', { ...key(code), repeat })
+    press('KeyC')
+    expect(state.cockpit).toBe(true)
+    press('KeyC', true)
+    expect(state.cockpit).toBe(true)
+    press('KeyC')
+    expect(state.cockpit).toBe(false)
     const before = JSON.stringify(state)
-    for (const code of ['KeyC', 'KeyR']) {
-      dom.win.fire('keydown', key(code))
-      dom.win.fire('keyup', key(code))
-    }
+    press('KeyR')
     expect(JSON.stringify(state)).toBe(before)
   })
 

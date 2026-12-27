@@ -19,7 +19,7 @@ interface InspectionState {
 
 interface BattleInspectionDependencies {
   readState(): InspectionState
-  readonly input: Pick<InputState, 'playerAi'>
+  readonly input: InputState
   readonly playerAi: Pick<AiController,
     'groundStrafePhase' | 'groundStrafeReattackRange' | 'groundTarget' | 'hudOverride'
     | 'hudPhase' | 'intent' | 'mode' | 'profile' | 'recoveryCapture' | 'recoveryUrgency'
@@ -252,5 +252,8 @@ export function createBattleInspection({
     }
   }
 
-  return { __probe, __seats, __ground, __ships }
+  /** 玩家的輸入狀態，可以直接改：座艙截圖要把頭轉到指定的角度 */
+  const __input = (): InputState => input
+
+  return { __probe, __seats, __ground, __ships, __input }
 }
