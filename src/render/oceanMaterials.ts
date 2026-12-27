@@ -186,7 +186,7 @@ export function createOceanMaterials(
     uGlintTilt: { value: 0.08 },
     uGlintFill: { value: 0.35 },
     uFoamDepth: { value: 2 },
-    // 白沫顆粒尺寸倍率，基準為 0.45 m
+    // 浪頭白沫與岸邊碎浪的顆粒尺寸倍率，1 = foamGrain 的原尺寸
     uFoamGrain: { value: 1 },
   }
   ;(globalThis as unknown as { __foam?: unknown }).__foam = (o: Record<string, number>) => {

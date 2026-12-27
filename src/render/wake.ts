@@ -390,6 +390,8 @@ export function createWakes(
     // 濃淡此消彼長，交替的時間差由第三次（放大、模糊）的讀值決定，所以每一塊各自起伏。
     // 不能用偏移捲動 —— 捲動的速度照紋理比例算，一張蓋 160 m 時每秒走 8 m，跟船速
     // 差不多，看起來整層泡沫被船拖著走。兩層是同一個等比縮放，泡沫團不會被拉扁。
+    // 【接上海面時不畫泡沫】帶子只畫進俯視遮罩，寫的是「這裡有多少泡沫」；碎成什麼樣子
+    // 由海面著色器逐像素算（oceanShaders 的航跡那一段），遮罩的格子太粗，畫了也是糊的
     // 【橫向分布像射流】剛翻出來的一段（年齡小）整片濃；往後中間淡下去、只剩兩條外緣
     // 亮 —— 船尾的湍流先是一團，散開之後泡沫堆在兩側的浪脊上。`aAcross` 是離中線多遠
     // （−1…1），`aAge` 是年齡比例；兩者都與帶寬無關
@@ -402,11 +404,12 @@ export function createWakes(
       .replace('#include <common>',
         '#include <common>\nuniform float uFoamTime;\nvarying float vAcross;\nvarying float vAge;')
       .replace('#include <map_fragment>', /* glsl */`
+${ocean !== null ? '        float churn = 0.45;' : /* glsl */`
         vec4 foamA = texture2D( map, vMapUv );
         vec4 foamB = texture2D( map, vMapUv * 1.7 + vec2( 0.53, 0.37 ) );
         float phase = texture2D( map, vMapUv * 0.37 + vec2( 0.21, 0.66 ), 2.0 ).a;
         float swap = 0.5 + 0.5 * sin( uFoamTime * 0.9 + phase * 12.0 );
-        float churn = foamA.a * ( 1.3 - swap ) + foamB.a * ( 0.3 + swap );
+        float churn = foamA.a * ( 1.3 - swap ) + foamB.a * ( 0.3 + swap );`}
         float across = abs( vAcross );
         float soft = 1.0 - smoothstep( 0.8, 1.0, across );
         float ridge = smoothstep( 0.35, 0.8, across ) * soft;

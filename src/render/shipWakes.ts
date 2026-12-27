@@ -143,7 +143,7 @@ export function createShipWakes(ships: readonly WakeShip[], foam: Texture | null
     bow.widen(k, halfBeam)
   }
   let heights: OceanHeightUniforms | null = null
-  const sides = foam ? createHullFoam(slots, foam) : null
+  const sides = foam ? createHullFoam(slots) : null
   let surface: ShipWakeSurface | undefined
   let mask: ReturnType<typeof createShipWakeMask> | undefined
   const object = new Group()

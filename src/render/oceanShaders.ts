@@ -244,6 +244,17 @@ ${OCEAN_HEIGHT_GLSL}
                mix(oceanHash(i + vec2(0, 1)), oceanHash(i + vec2(1, 1)), f.x), f.y);
   }
 
+  // 泡沫的細顆粒，航跡、浪頭白沫、岸邊碎浪共用。p 是水面座標（m），pixel 是一個像素
+  // 蓋住多大一塊水面，warp 把格子推歪。用柔邊的雜訊，不能用硬邊的小格：邊緣會鋸齒跳動，
+  // 貼近看是馬賽克。太細的先平均成 0.5，才不會在像素之間閃
+  float foamGrain(vec2 p, float pixel, float warp) {
+    if (pixel >= 0.6) return 0.5;
+    float speck = pixel < 0.17
+      ? mix(foamNoise(p.yx / 0.17 + 3.0 * warp), 0.5, smoothstep(0.04, 0.17, pixel)) : 0.5;
+    return mix(0.55 * foamNoise(p / 0.55 + 2.0 * warp) + 0.45 * speck, 0.5,
+      smoothstep(0.14, 0.6, pixel));
+  }
+
 `
 
 /**
@@ -533,12 +544,10 @@ export const FACE_FRAGMENT = /* glsl */ `
           vec2 drift = xz - uTime * vec2(1.3, 0.45);
           float patches = foamNoise(drift / max(uFoamClump, 0.1));
           float detail = foamNoise(drift * 0.51 + patches);
-          // 固定世界尺寸的小三角，遠處逐漸取平均，避免飛行時顆粒跳級。
-          vec2 grid = drift / max(0.45 * uFoamGrain, 0.05);
-          vec2 f = fract(grid);
-          float grain = oceanHash(floor(grid) + 0.5 * step(1.0, f.x + f.y));
-          grain = mix(grain, 0.5, smoothstep(130.0, 650.0, oceanDist));
-          float flecks = 0.45 * patches + 0.35 * detail + 0.2 * grain;
+          // 浪頭白沫很薄，顆粒的對比要拉開才碎得開，不然是一抹霧
+          float grain = smoothstep(0.22, 0.78, foamGrain(drift / max(uFoamGrain, 0.1), seaPixel, detail));
+          detail = mix(detail, 0.5, smoothstep(0.5, 2.0, seaPixel));
+          float flecks = 0.38 * patches + 0.3 * detail + 0.32 * grain;
 
           // 沿主浪方向拉出斷續的細浪頭，實際水面高度決定何時消散。
           float caps = 0.0;
@@ -584,8 +593,26 @@ export const FACE_FRAGMENT = /* glsl */ `
               trail = mix(fine, trail, smoothstep(0.38, 0.5, edge));
             }
           }
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, uTrailColor,
-            min(1.0, trail / uTrailColor.r) * fade);
+          float thick = min(1.0, trail / uTrailColor.r);
+          if (thick > 0.004) {
+            // 【遮罩只說這裡有多少泡沫】碎成什麼樣子在這裡逐像素算：濃的地方幾乎全白，
+            // 越淡門檻越高、只剩零星的塊與顆粒。花紋釘在世界座標上 —— 跟著風或船走的話
+            // 看起來整條航跡在水面上滑
+            vec2 at = vOceanWorld.xz;
+            float clump = foamNoise(at / 7.0 + 0.35 * sin(uTime * 0.25 + at.yx * 0.11));
+            float curl = foamNoise(at / 1.9 + 2.5 * clump);
+            float grain = foamGrain(at, seaPixel, curl);
+            // 再遠整片換回平均的濃淡
+            curl = mix(curl, 0.5, smoothstep(0.5, 2.0, seaPixel));
+            float bubble = 0.4 * clump + 0.34 * curl + 0.26 * grain;
+            float gate = mix(0.82, 0.12, sqrt(thick));
+            // 邊緣也跟著放寬，蓋住的水面越大過渡越軟
+            float soft = 0.12 + 0.12 * smoothstep(0.1, 1.5, seaPixel);
+            float broken = smoothstep(gate - soft, gate + soft, bubble) * mix(0.55, 1.0, thick)
+              * mix(0.62, 1.0, smoothstep(0.2, 0.75, 0.6 * curl + 0.4 * grain));
+            float foam = mix(broken, thick * 0.85, smoothstep(1.2, 6.0, seaPixel));
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, uTrailColor, foam * fade);
+          }
         }
       }
       float sparkleGlow = 1.0 + (pow( uGlowSea, 2.4 ) - 1.0) * smoothstep(0.85, 1.0, sparkleLit);
@@ -729,6 +756,11 @@ export const sparkleFragment = (face: string): string => /* glsl */ `
   {
     // 視線量在 SEA_DIM_FRAGMENT 就算好了 —— 那一段必須排在這之前。
     float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, oceanDist);
+
+    // 一個像素蓋住多大一塊水面，m。泡沫的細顆粒照它淡掉，不能照距離：貼著海面看時
+    // 視線幾乎是平的，幾十公尺外一個像素就蓋住好幾顆，留著會閃。抗鋸齒只管模型的邊，
+    // 管不到這裡。導數不能放在分支裡，所以在這裡先算
+    float seaPixel = max(length(dFdx(vOceanWorld.xz)), length(dFdy(vOceanWorld.xz)));
 
     // 水面法線 = 內插的頂點法線：近海由浪的坡度算出（oceanMaterials 的頂點段），遠海是 +Y
     //

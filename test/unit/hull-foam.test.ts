@@ -1,11 +1,10 @@
 ﻿import { expect, it } from 'vitest'
-import { Texture } from 'three'
 import { createHullFoam } from '../../src/render/hullFoam'
 import { SHIP_CLASSES, createShip } from '../../src/world/ships'
 
 it('舷浪隨速度變寬、變濃，停船不留下遮罩範圍', () => {
   const ship = createShip(0, SHIP_CLASSES.fletcher, 'red', 0, 0, 0, 3)
-  const sides = createHullFoam(1, new Texture())
+  const sides = createHullFoam(1)
   const g = sides.mesh.geometry
   const positions = g.getAttribute('position')
   const alpha = g.getAttribute('aAlpha')
@@ -27,7 +26,7 @@ it('舷浪隨速度變寬、變濃，停船不留下遮罩範圍', () => {
 it('轉向後兩舷仍沿船身展開，擱淺登陸艦不產生舷浪', () => {
   const ship = createShip(0, SHIP_CLASSES.wichita, 'red', 100, 200, Math.PI / 2, 10)
   const lst = createShip(1, SHIP_CLASSES.lst, 'red', 0, 0, 0, 0)
-  const sides = createHullFoam(2, new Texture())
+  const sides = createHullFoam(2)
   sides.update([ship, lst], {}, 0, 0.5)
   const g = sides.mesh.geometry
   const p = g.getAttribute('position')

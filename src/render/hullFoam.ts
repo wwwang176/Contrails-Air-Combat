@@ -1,6 +1,5 @@
 import {
   BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Mesh, ShaderMaterial,
-  type Texture,
 } from 'three'
 import type { Ship, ShipClassId } from '../world/ships'
 import { OCEAN_HEIGHT_GLSL } from './oceanShaders'
@@ -20,7 +19,7 @@ const INDICES = SECTIONS * 6
 type Hull = Pick<Ship, 'cls' | 'position' | 'orientation' | 'speed' | 'index'>
 
 /** 左右兩舷共用一次遮罩繪製，船身內側多蓋一公尺，避免水線隨浪高改變時露縫。 */
-export function createHullFoam(slots: number, foam: Texture) {
+export function createHullFoam(slots: number) {
   const count = slots * 2 * VERTICES
   const pos = new BufferAttribute(new Float32Array(count * 3), 3).setUsage(DynamicDrawUsage)
   const uv = new BufferAttribute(new Float32Array(count * 2), 2).setUsage(DynamicDrawUsage)
@@ -35,7 +34,7 @@ export function createHullFoam(slots: number, foam: Texture) {
   geometry.setAttribute('uv', uv)
   geometry.setAttribute('aAlpha', alpha)
   const material = new ShaderMaterial({
-    uniforms: { foam: { value: foam }, red: { value: new Color(WAKE_COLOR).r } },
+    uniforms: { red: { value: new Color(WAKE_COLOR).r } },
     transparent: true, depthWrite: false, depthTest: false, side: DoubleSide, forceSinglePass: true,
     vertexShader: /* glsl */ `
       ${OCEAN_HEIGHT_GLSL}
@@ -48,13 +47,12 @@ export function createHullFoam(slots: number, foam: Texture) {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D foam;
       uniform float red;
       varying vec3 band;
       void main() {
-        float bubbles = texture2D(foam, vec2(band.x * 0.18, band.y)).a;
         float edge = 1.0 - smoothstep(0.24, 1.0, band.x);
-        float opacity = band.z * edge * smoothstep(0.02, 0.44, bubbles);
+        // 只寫泡沫有多濃，碎成什麼樣子由海面著色器算
+        float opacity = band.z * edge;
         gl_FragColor = vec4(red, 0.0, 0.0, min(1.0, opacity));
       }`,
   })
