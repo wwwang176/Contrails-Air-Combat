@@ -5,6 +5,49 @@ import { OCEAN_RING_SEGMENTS } from './oceanGeometry'
 const LONGEST_WAVE = WAVES.reduce((a, w) => (w.wavelength > a ? w.wavelength : a), 0)
 
 /**
+ * 浪高函式的本體。`slope` = false：`oceanWaveHeight`，只回浪高；true：`oceanWave`，回
+ * (浪高, x 方向坡度, z 方向坡度)，頂點法線用。**兩支由同一段字串產生**，浪高的算式不會漂開。
+ *
+ * 坡度是浪高對座標的導數，含座標扭曲與浪高包絡；隨距離淡出的那一份變化很慢，不計。它只跟位置
+ * 有關、與網格無關，所以兩層網格共用的頂點法線相同
+ */
+const waveGlsl = (slope: boolean): string => /* glsl */ `
+  ${slope ? 'vec3 oceanWave' : 'float oceanWaveHeight'}(vec2 rawXZ, float vCell) {
+    // 【格子粗過最長那道波就一定是平的，先收】遠海的每一個片段都會走這裡
+    // （逐面的重心高度），而淺俯角時遠海是大半個畫面。收掉之後那裡只剩
+    // floor/fract 與兩次 hash，九次 sin 一次都不跑。
+    if (vCell >= ${LONGEST_WAVE.toFixed(1)} * uVertFadeHi) return ${slope ? 'vec3(0.0)' : '0.0'};
+    vec2 p = rawXZ + oceanWarp(rawXZ, uTime);
+    float envG = oceanEnvField(rawXZ, uTime);
+    float h = 0.0;${slope ? `
+    vec2 grad = vec2(0.0);
+    // 扭曲後的座標對原座標的導數，一欄一個方向
+    float wt = uTime * uWarpSpd;
+    mat2 bend = mat2(
+      1.0 + cos(rawXZ.x * uWarp2.y - wt * uWarp2.y + 1.7) * uWarp2.x * uWarp2.y,
+      cos(rawXZ.x * uWarp.z - wt * uWarp.z) * uWarp.x * uWarp.z,
+      cos(rawXZ.y * uWarp.y + wt * uWarp.y) * uWarp.x * uWarp.y,
+      1.0 + cos(rawXZ.y * uWarp2.z + wt * uWarp2.z + 4.1) * uWarp2.x * uWarp2.z);
+    vec2 envA = vec2(rawXZ.x * uEnv.y + wt * uEnv.y, rawXZ.y * uEnv.z - wt * uEnv.z * 0.7);
+    vec2 envGrad = vec2(cos(envA.x) * sin(envA.y) * uEnv.y, sin(envA.x) * cos(envA.y) * uEnv.z)
+      * 0.5 * (1.0 - uEnvLo) * uEnv.x;` : ''}
+    for (int i = 0; i < ${WAVES.length}; i++) {
+      float k = 6.28318530718 / uWaveLen[i];
+      float lod = 1.0 - smoothstep(
+        uWaveLen[i] * uVertFadeLo, uWaveLen[i] * uVertFadeHi, vCell);
+      float amp = uWaveAmp[i] * oceanEnv(envG, float(i)) * lod;
+      float phase = k * dot(uWaveDir[i], p) - uWaveSpd[i] * k * uTime;
+      h += amp * sin(phase);${slope ? `
+      // 網格用直線接起來的面比真正的坡度緩，格子越粗差越多；不壓的話遠處的浪紋比網格的起伏還強
+      float chord = 0.5 * k * vCell;
+      grad += amp * cos(phase) * k * (sin(chord) / chord) * (uWaveDir[i] * bend)
+        + uWaveAmp[i] * lod * sin(phase) * cos(envG * uEnv.x + float(i) * 2.399963) * envGrad;` : ''}
+    }
+    return ${slope ? 'vec3(h, grad)' : 'h'};
+  }
+`
+
+/**
  * 頂點與片段共用的宣告。兩個材質都要。
  *
  * 【為什麼波高是一支函數而不是兩段抄寫】頂點著色器要它算位移、片段著色器要它
@@ -71,24 +114,11 @@ export const OCEAN_HEIGHT_GLSL = /* glsl */ `
    * 【網格表現不出來的波，從幾何裡拿掉】見 OCEAN_VERT_FADE_LO。上界 0.5 是
    * Nyquist（格子＝半波長），是硬上限不是美學選擇。
    */
-  float oceanWaveHeight(vec2 rawXZ, float vCell) {
-    // 【格子粗過最長那道波就一定是平的，先收】遠海的每一個片段都會走這裡
-    // （逐面的重心高度），而淺俯角時遠海是大半個畫面。收掉之後那裡只剩
-    // floor/fract 與兩次 hash，九次 sin 一次都不跑。
-    if (vCell >= ${LONGEST_WAVE.toFixed(1)} * uVertFadeHi) return 0.0;
-    vec2 p = rawXZ + oceanWarp(rawXZ, uTime);
-    float envG = oceanEnvField(rawXZ, uTime);
-    float h = 0.0;
-    for (int i = 0; i < ${WAVES.length}; i++) {
-      float k = 6.28318530718 / uWaveLen[i];
-      float lod = 1.0 - smoothstep(
-        uWaveLen[i] * uVertFadeLo, uWaveLen[i] * uVertFadeHi, vCell);
-      h += uWaveAmp[i] * oceanEnv(envG, float(i)) * lod
-        * sin(k * dot(uWaveDir[i], p) - uWaveSpd[i] * k * uTime);
-    }
-    return h;
-  }
+${waveGlsl(false)}
 `
+
+/** 近海頂點法線用的 `oceanWave`；接在 `OCEAN_HEIGHT_GLSL` 之後 */
+export const OCEAN_SLOPE_GLSL = waveGlsl(true)
 
 export const SPARKLE_COMMON = /* glsl */ `
 ${OCEAN_HEIGHT_GLSL}
@@ -149,6 +179,7 @@ ${OCEAN_HEIGHT_GLSL}
   uniform float uFoamDepth;
   uniform float uFoamGrain;
   varying vec3 vOceanWorld;
+  varying float vOceanHeight;   // 浪高；遠海是 0，不是遠海那片網格的高度
 
   /**
    * 格距 cell 那一層在世界座標 world 處要往外一層過渡多少：0 = 自己，1 = 完全
@@ -334,14 +365,17 @@ export const FACE_FRAGMENT = /* glsl */ `
       align = mix(narrow, tail, uTailWeight);
     }
 
+    // 細反光自己切小三角，不看網格的面：海面照內插的浪高連續變化，不分面
+    bool perFace = uFoamMode <= 0.5;
+
     // 第 0 套是這一層的面，第 1 套是外一層的面（只在過渡帶裡算）
     float tintA = 1.0;
     float tintB = 1.0;
     float litA = 0.0;
     float litB = 0.0;
     float pickB = 0.0;
-    float glintHeight = 0.0;
-    for (int facePass = 0; facePass < 2; facePass++) {
+    float glintHeight = vOceanHeight;
+    for (int facePass = 0; perFace && facePass < 2; facePass++) {
       if (facePass == 1 && faceBand <= 0.0) break;
       float faceLevel = faceLevel0 + float(facePass);
       float faceCell = uBaseCell * exp2(faceLevel);
@@ -448,7 +482,8 @@ export const FACE_FRAGMENT = /* glsl */ `
       }
     }
 
-    gl_FragColor.rgb *= mix(tintA, tintB, faceBand);
+    gl_FragColor.rgb *= perFace ? mix(tintA, tintB, faceBand)
+      : 1.0 + clamp(vOceanHeight / uCrestRef, -1.0, 1.0) * uFaceLift;
 
     if (fade > 0.0) {
       // 【遠處的反光要暗下來】霧淡的時段霧不夠壓，碎光自己補這段大氣消光 ——
@@ -640,6 +675,7 @@ export const FACE_TABLE_FRAGMENT = /* glsl */ `
 export const FACE_TABLE_VERTEX = /* glsl */ `
   void main() {
     vOceanWorld = vec3(0.0);
+    vOceanHeight = 0.0;
     gl_Position = vec4(position.xy, 0.0, 1.0);
   }
 `
@@ -694,8 +730,7 @@ export const sparkleFragment = (face: string): string => /* glsl */ `
     // 視線量在 SEA_DIM_FRAGMENT 就算好了 —— 那一段必須排在這之前。
     float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, oceanDist);
 
-    // 水面法線 = **這個三角面自己的法線**。材質是 flatShading，所以 three
-    // 給的 normal 已經是面法線，不是內插的頂點法線。
+    // 水面法線 = 內插的頂點法線：近海由浪的坡度算出（oceanMaterials 的頂點段），遠海是 +Y
     //
     // 【一定要轉回世界空間】three 的 normal 是 **view space**，而
     // uSunDirection、oceanV、天空反射全部是世界空間。直接用的話漫射與反射
@@ -706,10 +741,16 @@ export const sparkleFragment = (face: string): string => /* glsl */ `
     // 引用它是「undeclared identifier」，整片海不編譯。
     vec3 oceanNormal = normalize(inverseTransformDirection(normal, viewMatrix));
 
-    // 【暗處】面法線從沒進過 three 的光照鏈，補一階 Lambert 差 ——
+    // 【小波紋】網格最短只畫得出一百多公尺的浪，中間的細節由貼圖補：坡度改明暗與天空
+    // 反射，高低改深淺。碎光不吃它 —— 反光的疏密照大浪走
+    vec3 ripple = oceanRipple(vOceanWorld.xz);
+    vec3 rippleNormal = normalize(oceanNormal - vec3(ripple.x, 0.0, ripple.y) * uRippleSlope);
+
+    // 【暗處】小波紋的法線從沒進過 three 的光照鏈，補一階 Lambert 差 ——
     // 見 SEA_SHADE_GAIN。**必須排在加碎光之前**，否則亮面也會被調暗。
     gl_FragColor.rgb *= 1.0
-      + (dot(oceanNormal, uSunDirection) - uSunDirection.y) * uShadeGain;
+      + (dot(rippleNormal, uSunDirection) - uSunDirection.y) * uShadeGain;
+    gl_FragColor.rgb *= 1.0 + ripple.z * uRippleTint;
 
 ${face}
     // ── 天空反射（菲涅耳）──────────────────────────────────────────
@@ -737,9 +778,9 @@ ${face}
     // 【排在大氣透視之前】大氣消光作用在「已經反射出來的光」上，順序反了
     // 就會變成先把海洗淡、再疊上完整強度的天空。
     {
-      float cosVN = clamp(dot(oceanNormal, oceanV), 0.0, 1.0);
+      float cosVN = clamp(dot(rippleNormal, oceanV), 0.0, 1.0);
       float fres = uReflectF0 + (1.0 - uReflectF0) * pow(1.0 - cosVN, 5.0);
-      vec3 refl = reflect(-oceanV, oceanNormal);
+      vec3 refl = reflect(-oceanV, rippleNormal);
       float t = clamp(refl.y * 0.5 + 0.5, 0.0, 1.0);
       vec3 skyCol = mix(uSkyHorizon, uSkyZenith, pow(t, uSkyPower));
       gl_FragColor.rgb = mix(gl_FragColor.rgb, skyCol, fres * uReflectStrength);

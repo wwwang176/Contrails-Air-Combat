@@ -5,6 +5,7 @@ import {
   UnsignedByteType, Vector2, Vector3, WebGLRenderTarget,
   type WebGLProgramParametersWithUniforms,
 } from 'three'
+import { OCEAN_RIPPLE_GLSL, rippleTexture } from './oceanRipple'
 import { shipWakeUniforms } from './shipWakeMask'
 import { GLOW_GAIN } from './glowGain'
 import { SKY_GRADIENT_POWER, SKY_HORIZON, SKY_ZENITH } from './sky'
@@ -24,12 +25,12 @@ import {
   SEA_COLOR, SEA_HORIZON_COLOR, SEA_ROUGHNESS, SEA_SPECULAR, SUN_DIR, SPARKLE_SIGMA_BASE,
   SPARKLE_SIGMA_TAIL, SPARKLE_TAIL_WEIGHT, SPARKLE_DENSITY, SHORE_DENSITY, SPARKLE_P_MAX,
   SPARKLE_CREST_BIAS, SPARKLE_CREST_REF, SPARKLE_TWINKLE, SPARKLE_STRENGTH, SPARKLE_ENVELOPE_POW,
-  FACE_TINT, FACE_CREST_LIFT, SPARKLE_ATTEN_NEAR, SPARKLE_ATTEN_FAR, SPARKLE_FAR_DIM,
+  FACE_TINT, FACE_CREST_LIFT, RIPPLE_SLOPE, RIPPLE_TINT, SPARKLE_ATTEN_NEAR, SPARKLE_ATTEN_FAR, SPARKLE_FAR_DIM,
   SPARKLE_FADE_START, SPARKLE_FADE_END, SEA_DIM_LO, SEA_DIM_HI, SEA_DIM_FLOOR, SEA_SHADE_GAIN,
   SEA_REFLECT_F0, SEA_REFLECT_STRENGTH, SEA_AERIAL_HI, SEA_AERIAL_LO, SEA_AERIAL_STRENGTH,
 } from './oceanStyle'
 import {
-  SPARKLE_COMMON, SEA_DIM_FRAGMENT, FACE_FRAGMENT, FACE_TABLE_WIDTH, FACE_TABLE_HEIGHT,
+  OCEAN_SLOPE_GLSL, SPARKLE_COMMON, SEA_DIM_FRAGMENT, FACE_FRAGMENT, FACE_TABLE_WIDTH, FACE_TABLE_HEIGHT,
   FACE_TABLE_FRAGMENT, FACE_TABLE_VERTEX, FACE_FRAGMENT_TABLE, sparkleFragment,
 } from './oceanShaders'
 
@@ -42,7 +43,6 @@ export function createOceanMaterials(
     roughness: SEA_ROUGHNESS,
     metalness: 0.05,
     specularIntensity: SEA_SPECULAR,
-    flatShading: true,
     // 【海面吃霧】與陸地同一層霧 —— 霧濃的時段遠山化進天色而海面清清楚楚，
     // 看起來是假的。遠海因此往天空色靠、海天那一階變軟。
     // **兩個材質必須一起開**，只開一個就會在 5 km 處出現一條色帶。
@@ -95,6 +95,7 @@ export function createOceanMaterials(
    * 碎光的 uniform。**細浪面與遠海共用同一組物件** —— 同 `SEA_COLOR` 的理由，
    * 兩份會漂開，症狀是近海與遠海的接縫兩側顏色不一樣。
    */
+  const rippleMap = rippleTexture()
   const shipWake = shipWakeUniforms()
   const sparkle = {
     ...shipWake,
@@ -119,6 +120,9 @@ export function createOceanMaterials(
     uEnvelopePow: { value: SPARKLE_ENVELOPE_POW },
     uFaceTint: { value: FACE_TINT },
     uFaceLift: { value: FACE_CREST_LIFT },
+    uRippleMap: { value: rippleMap },
+    uRippleSlope: { value: RIPPLE_SLOPE },
+    uRippleTint: { value: RIPPLE_TINT },
     uShoreMap: { value: shoreTexture },
     // 【尺是 size × cell 而不是 (size − 1) × cell】見 FACE_FRAGMENT 的推導。
     // 沒有陸地時給 1，只是為了不要除以 0 —— 那張貼圖處處是 0
@@ -250,7 +254,7 @@ export function createOceanMaterials(
         .replace(
           '#include <common>',
           `#include <common>
-${SPARKLE_COMMON}${displace ? '\n  attribute float oceanCell;' : ''}`,
+${SPARKLE_COMMON}${displace ? `${OCEAN_SLOPE_GLSL}\n  attribute float oceanCell;` : ''}`,
         )
         .replace(
           '#include <begin_vertex>',
@@ -265,12 +269,13 @@ ${SPARKLE_COMMON}${displace ? '\n  attribute float oceanCell;' : ''}`,
                 // 【兩層共用的頂點高度相同】交界上的同一點，兩層算出來的
                 // vCell 完全相同（都只吃離中心的距離），淡出量因此逐位元一致。
                 // 細層多出來的那些頂點靠下面的幾何過渡對齊，見 OCEAN_MORPH_START
-                float waveH = oceanWaveHeight(rawXZ, oceanVCell(transformed.xz));
+                vec3 wave = oceanWave(rawXZ, oceanVCell(transformed.xz));
 
                 // 【幾何過渡】細層在外緣那一段把「粗層沒有的頂點」拉到兩旁粗
                 // 頂點的平均高度 —— 那正是粗層在那一點的高度（粗層的邊是直線、
                 // 粗層的對角線切法見 clipmapLevelGeometry）。拉滿時細網格與粗網格
-                // 完全重合，交界沒有高低差
+                // 完全重合，交界沒有高低差。坡度一起拉：粗層在那一點的法線也是兩端
+                // 內插出來的，只拉高度的話交界兩側的明暗會差一截
                 float morph = oceanMorph(oceanCell, rawXZ);
                 if (morph > 0.0) {
                   vec2 odd = mod(floor(transformed.xz / oceanCell + 0.5), 2.0);
@@ -281,18 +286,21 @@ ${SPARKLE_COMMON}${displace ? '\n  attribute float oceanCell;' : ''}`,
                       ? vec2(oceanCell, -oceanCell) : odd * oceanCell;
                     vec2 a = transformed.xz + s;
                     vec2 b = transformed.xz - s;
-                    float coarse = 0.5 * (oceanWaveHeight(a + uOrigin, oceanVCell(a))
-                      + oceanWaveHeight(b + uOrigin, oceanVCell(b)));
-                    waveH = mix(waveH, coarse, morph);
+                    vec3 coarse = 0.5 * (oceanWave(a + uOrigin, oceanVCell(a))
+                      + oceanWave(b + uOrigin, oceanVCell(b)));
+                    wave = mix(wave, coarse, morph);
                   }
                 }
-                transformed.y += waveH;`
-             : ''}
+                transformed.y += wave.x;
+                vOceanHeight = wave.x;
+                // 【不先歸一】內插之後片段才歸一，粗細兩層的中點才會一樣
+                vNormal = normalMatrix * vec3(-wave.y, 1.0, -wave.z);`
+             : 'vOceanHeight = 0.0;'}
            vOceanWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
         )
 
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${SPARKLE_COMMON}${
+        .replace('#include <common>', `#include <common>\n${SPARKLE_COMMON}${OCEAN_RIPPLE_GLSL}${
           wantTable ? '\n  uniform highp sampler2D uFaceTable;' : ''}`)
         // 【順序非有不可】基色那一段宣告了碎光要用的視線量，見
         // SEA_DIM_FRAGMENT。color_fragment 在 opaque_fragment 之前展開。
@@ -374,6 +382,7 @@ ${SPARKLE_COMMON}${displace ? '\n  attribute float oceanCell;' : ''}`,
       // 【貼圖要自己收】material.dispose() 不會去收 uniform 裡的貼圖
       shoreTexture.dispose()
       groundTexture.dispose()
+      rippleMap.dispose()
       tableTarget?.dispose()
       tableMaterial?.dispose()
       tableQuad?.geometry.dispose()

@@ -699,6 +699,19 @@ describe('層與層之間的過渡帶', () => {
     expect(FACE_FRAGMENT).toContain('float faceBand = oceanMorph(uBaseCell * exp2(faceLevel0), vOceanWorld.xz);')
   })
 
+  /** 【法線要跟高度一起過渡】只拉高度的話，交界兩側的明暗差一截，看起來就是一條接縫 */
+  it('法線由過渡之後的坡度算，遠海與近海都不是一面一面的', () => {
+    const vs = nearVertex()
+    const blend = vs.indexOf('wave = mix(wave, coarse, morph);')
+    expect(blend).toBeGreaterThan(0)
+    expect(vs.indexOf('vNormal = normalMatrix * vec3(-wave.y, 1.0, -wave.z);')).toBeGreaterThan(blend)
+    const o = createOcean(null)
+    for (const m of [o.mesh.children[0] as Mesh, o.farMesh]) {
+      expect((m.material as MeshStandardMaterial).flatShading).toBe(false)
+    }
+    o.dispose()
+  })
+
   /**
    * 【兩軸都是奇數的頂點落在粗格的對角線上】clipmapLevelGeometry 的索引是
    * a,c,b 與 b,c,d，對角線是 b(i+1, j) 到 c(i, j+1)，也就是 (+c, −c) 與

@@ -256,8 +256,8 @@ export function clipmapLevelGeometry(
   blockStart[OCEAN_BLOCK_GRID * OCEAN_BLOCK_GRID] = idx.length
   const g = new BufferGeometry()
   g.setAttribute('position', new BufferAttribute(pos, 3))
-  // 【法線一律 +Y】材質是 flatShading，three 會用導數自己算面法線，這個
-  // attribute 只是為了讓 built-in 的 shader chunk 有東西可以綁
+  // 【法線一律 +Y】頂點著色器用浪的坡度蓋掉它（oceanMaterials），這個 attribute
+  // 只是為了讓 built-in 的 shader chunk 有東西可以綁
   const nrm = new Float32Array(n * n * 3)
   for (let k = 0; k < n * n; k++) nrm[k * 3 + 1] = 1
   g.setAttribute('normal', new BufferAttribute(nrm, 3))
