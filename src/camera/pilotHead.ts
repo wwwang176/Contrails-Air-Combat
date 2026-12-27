@@ -10,8 +10,11 @@ const HEAD_RATE = 9
 /** 右鍵轉頭的時間常數，s：拖曳中、放開回正 */
 const LOOK_TIME = 0.04
 const RETURN_TIME = 0.15
-/** 畫面轉平的時間常數，s */
-const ROLL_TIME = 0.05
+/**
+ * 畫面轉平的最快速度，rad/s。比飛機滾轉快，滾轉時地平線不會落後；倒飛換邊或切換傾斜程度時才看得到
+ * 它在轉
+ */
+const ROLL_RATE = 14
 
 const Q = new Quaternion(), TURN = new Quaternion()
 const V = new Vector3(), U = new Vector3()
@@ -83,7 +86,8 @@ function compose(
   const want = Math.atan2(-rightY, upY) * (1 - tilt) * Math.min(1, (1 - Math.abs(forwardY)) / 0.05)
   // 倒飛時要轉的方向會由一側跳到另一側，沿最短的一邊追過去
   const d = Math.atan2(Math.sin(want - roll), Math.cos(want - roll))
-  const now = roll + d * (dt > 0 ? 1 - Math.exp(-dt / ROLL_TIME) : 1)
+  const step = dt > 0 ? ROLL_RATE * dt : Infinity
+  const now = roll + clamp(d, -step, step)
   out.multiply(TURN.setFromAxisAngle(Z, now))
   return now
 }

@@ -35,6 +35,17 @@ describe('座艙裡的頭', () => {
     expect(Math.abs(right(out).y)).toBeGreaterThan(0.5)
   })
 
+  it('傾斜 0：飛機每秒滾 200 度時地平線仍是平的', () => {
+    const head = new PilotHead(), body = new Quaternion(), out = new Quaternion(), base = new Quaternion()
+    const aim = new Vector3(0, 0.1, -1).normalize(), axis = new Vector3(0, 0, 1)
+    head.update(body, aim, 0, 0, 0, 0, out, base)
+    for (let i = 1; i <= 90; i++) {
+      body.setFromAxisAngle(axis, i / 60 * 200 * DEG)
+      head.update(body, aim, 0, 0, 0, 1 / 60, out, base)
+      expect(Math.abs(right(out).y)).toBeLessThan(0.02)
+    }
+  })
+
   it('右鍵轉頭只轉畫面，不動滑鼠用的那一份姿態', () => {
     const head = new PilotHead(), out = new Quaternion(), base = new Quaternion()
     const aim = new Vector3(0, 0, -1)
