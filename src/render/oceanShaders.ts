@@ -1,3 +1,4 @@
+import { FOAM_NOISE_GLSL } from './foamNoise'
 import { WAVES } from '../core/oceanWaves'
 import { OCEAN_RING_SEGMENTS } from './oceanGeometry'
 
@@ -236,14 +237,7 @@ ${OCEAN_HEIGHT_GLSL}
     return visible * strength * pow(max(sin(fract(cycle) * 3.14159265), 1e-6), uEnvelopePow);
   }
 
-  float foamNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(oceanHash(i), oceanHash(i + vec2(1, 0)), f.x),
-               mix(oceanHash(i + vec2(0, 1)), oceanHash(i + vec2(1, 1)), f.x), f.y);
-  }
-
+${FOAM_NOISE_GLSL}
   // 泡沫的細顆粒，航跡、浪頭白沫、岸邊碎浪共用。p 是水面座標（m），pixel 是一個像素
   // 蓋住多大一塊水面，warp 把格子推歪。用柔邊的雜訊，不能用硬邊的小格：邊緣會鋸齒跳動，
   // 貼近看是馬賽克。太細的先平均成 0.5，才不會在像素之間閃
@@ -251,7 +245,9 @@ ${OCEAN_HEIGHT_GLSL}
     if (pixel >= 0.6) return 0.5;
     float speck = pixel < 0.17
       ? mix(foamNoise(p.yx / 0.17 + 3.0 * warp), 0.5, smoothstep(0.04, 0.17, pixel)) : 0.5;
-    return mix(0.55 * foamNoise(p / 0.55 + 2.0 * warp) + 0.45 * speck, 0.5,
+    // 轉一個角度，重複的方向才不會跟大塊的花紋對齊
+    const mat2 turn = mat2(0.777, 0.629, -0.629, 0.777);
+    return mix(0.55 * foamNoise(turn * p / 0.55 + 2.0 * warp) + 0.45 * speck, 0.5,
       smoothstep(0.14, 0.6, pixel));
   }
 

@@ -5,6 +5,7 @@ import {
   UnsignedByteType, Vector2, Vector3, WebGLRenderTarget,
   type WebGLProgramParametersWithUniforms,
 } from 'three'
+import { foamNoiseTexture } from './foamNoise'
 import { OCEAN_RIPPLE_GLSL, rippleTexture } from './oceanRipple'
 import { shipWakeUniforms } from './shipWakeMask'
 import { GLOW_GAIN } from './glowGain'
@@ -96,6 +97,7 @@ export function createOceanMaterials(
    * 兩份會漂開，症狀是近海與遠海的接縫兩側顏色不一樣。
    */
   const rippleMap = rippleTexture()
+  const foamNoise = foamNoiseTexture()
   const shipWake = shipWakeUniforms()
   const sparkle = {
     ...shipWake,
@@ -121,6 +123,7 @@ export function createOceanMaterials(
     uFaceTint: { value: FACE_TINT },
     uFaceLift: { value: FACE_CREST_LIFT },
     uRippleMap: { value: rippleMap },
+    uFoamNoise: { value: foamNoise },
     uRippleSlope: { value: RIPPLE_SLOPE },
     uRippleTint: { value: RIPPLE_TINT },
     uShoreMap: { value: shoreTexture },
@@ -383,6 +386,7 @@ ${SPARKLE_COMMON}${displace ? `${OCEAN_SLOPE_GLSL}\n  attribute float oceanCell;
       shoreTexture.dispose()
       groundTexture.dispose()
       rippleMap.dispose()
+      foamNoise.dispose()
       tableTarget?.dispose()
       tableMaterial?.dispose()
       tableQuad?.geometry.dispose()
