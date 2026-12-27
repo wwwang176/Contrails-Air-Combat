@@ -1,15 +1,16 @@
 import {
-  BufferAttribute, BufferGeometry, Group, LineBasicMaterial, LineSegments, Quaternion, Vector3,
-  type Object3D,
+  BufferAttribute, BufferGeometry, Group, LineBasicMaterial, LineSegments, Mesh, MeshStandardMaterial, Quaternion,
+  Vector3, type Object3D,
 } from 'three'
 import { createGltfLoader } from './geometry/gltfLoader'
+import { CREASE_DEG, smoothNormals } from './geometry/smoothNormals'
 import { assetUrl } from '../core/asset'
 import { BALLOON_ENVELOPE, type Balloon } from '../world/balloons'
 
 /**
  * # 防空氣球的畫面
  *
- * 氣囊用 `models-src/balloon.glb`，材質照 GLB 原樣畫 —— 與船同一個做法。鋼索是一條 1 像素的線：真的鋼索在幾百公尺外
+ * 氣囊用 `models-src/balloon.glb`，顏色照 GLB，外皮的法線載入時平滑（`smoothSkin`）。鋼索是一條 1 像素的線：真的鋼索在幾百公尺外
  * 細得看不見，但遊戲要讓人看得到它在哪。
  *
  * 【破了之後】氣球起火往下掉：愈掉愈快（到終端速度為止）、艇首慢慢垂下，每隔
@@ -24,10 +25,29 @@ export const BALLOON_MODEL_COUNT = 1
 
 let template: Object3D | null = null
 
+/** 外皮的材質名。吊索細得看不出曲面，不必平滑 */
+const SKIN_MATERIAL = 'BLN_Skin'
+
+/**
+ * 外皮的法線平滑：氣囊是圓的，尾翼根部的折角保留硬邊。GLB 沒有帶法線，載入器會給一面一個顏色的
+ * 材質（`flatShading`），要一起關掉，否則算好的法線不會被用到
+ */
+export function smoothSkin(root: Object3D): void {
+  root.traverse((o) => {
+    if (!(o instanceof Mesh) || !(o.material instanceof MeshStandardMaterial) || o.material.name !== SKIN_MATERIAL) return
+    const flat = o.geometry as BufferGeometry
+    o.geometry = smoothNormals(flat, CREASE_DEG)
+    flat.dispose()
+    o.material.flatShading = false
+    o.material.needsUpdate = true
+  })
+}
+
 /** 開場 await 一次。重複呼叫是 no-op */
 export async function preloadBalloonModel(onLoaded: () => void = () => {}): Promise<void> {
   if (template === null) {
     const gltf = await createGltfLoader().loadAsync(assetUrl(BALLOON_GLB_URL))
+    smoothSkin(gltf.scene)
     template = gltf.scene
   }
   onLoaded()
