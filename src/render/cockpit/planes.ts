@@ -231,4 +231,23 @@ export const COCKPITS: Readonly<Record<string, CockpitConfig>> = {
       Needle_Radio: { src: 'heading', per: 360 },
     },
   },
+  g4m: {
+    eye: [-0.36, 0.935, -2.28],
+    clipX: 0.8,
+    ownFrames: false,
+    engine: { map: [18, 42], rpm: [1000, 2450] },
+    stick: [20, 16],
+    ball: 0.017,
+    compass: true,
+    needles: {
+      Needle_Asi: { src: 'ias_kt', table: [[40, -155], [340, 520]] },
+      Needle_Alt: { src: 'alt_m', table: [[0, 180], [12000, 1044]] },
+      Needle_Climb: { src: 'climb_ms', table: [[-10, -270], [10, 90]] },
+      Needle_Turn: { src: 'turn_dps', table: [[-5, -40], [5, 40]] },
+      Needle_Man: { src: 'map', table: [[14.172, -180], [41.731, 135]] },
+      Needle_Man2: { src: 'map', table: [[14.172, -180], [41.731, 135]] },
+      Needle_Rpm: { src: 'rpm', table: [[0, -150], [3500, 150]] },
+      Needle_Rpm2: { src: 'rpm', table: [[0, -150], [3500, 150]] },
+    },
+  },
 }
