@@ -11,7 +11,7 @@ import { TURRET_FLASH_SECONDS } from '../world/turrets'
 import { shipFarTemplate, shipTemplates, shipNumberDecal } from './shipAssets'
 import { createShipGunModels, type ShipGunShot } from './shipGunModels'
 export {
-  buildShipNumberDecals, liveryVariantOf, applyShipLivery, dressShipModel,
+  buildShipNumberDecals, dressShipModel,
   shipModelTop, preloadShipModels,
 } from './shipAssets'
 

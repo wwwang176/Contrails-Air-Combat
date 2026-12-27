@@ -8,7 +8,7 @@ import { DETAIL_LAYER, groundDetailUniforms } from './groundDetail'
 import { SKIN_NOISE } from './groundSkin'
 
 /**
- * # 船的表面（`ShipLiveryDef.skin` 有登記的艦級）
+ * # 船的表面（參數在 `ShipLiveryDef.skin`）
  *
  * 頂點色是零件的深淺（`partTones`），這裡逐像素上漆並加上：外板與甲板的板縫、肋骨之間微微下陷的鋼板、
  * 鏽水與鹽漬、水線的黑帶、走道的磨痕、水密門、舷窗、救生筏、錨鏈、煙囪的燻黑、凹處的暗部。不加三角形。

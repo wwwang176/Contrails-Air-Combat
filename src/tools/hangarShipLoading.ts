@@ -1,6 +1,6 @@
 import { LineSegments, Mesh, type BufferGeometry, type Material, type Object3D } from 'three'
 
-/** 僅釋放這次載入擁有的幾何與材質；塗裝貼圖由 shipAssets 共用。 */
+/** 僅釋放這次載入擁有的幾何與材質。 */
 export function disposeHangarShip(root: Object3D): void {
   const geometries = new Set<BufferGeometry>()
   const materials = new Set<Material>()

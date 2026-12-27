@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  BufferGeometry, Float32BufferAttribute, Texture, type Group, type Mesh, type Object3D,
+  BufferGeometry, Float32BufferAttribute, type Group, type Mesh, type Object3D,
 } from 'three'
-import { applyShipLivery, buildShipNumberDecals } from '../../src/render/ships'
+import { applyShipSurface, buildShipNumberDecals } from '../../src/render/shipAssets'
 import { createGltfLoader } from '../../src/render/geometry/gltfLoader'
 import {
   DIGIT_SEGMENTS, buildNumberDecal, glyphRects, numberBox, numberMaterial, shipNumber,
@@ -225,7 +225,7 @@ describe.each(['fletcher', 'lst', 'essex'] as const)('%s 的號碼', (id) => {
   it('套過塗裝的樣板建得出號碼貼花', async () => {
     const def = SHIP_LIVERIES[id]!
     const scene = await loadShip(id)
-    applyShipLivery(scene, def, new Texture())
+    applyShipSurface(scene, def)
     const g = buildShipNumberDecals(scene, def.numbers!)
     expect(g.getAttribute('position').count).toBeGreaterThan(0)
     expect(g.getAttribute('uv').count).toBe(g.getAttribute('position').count)

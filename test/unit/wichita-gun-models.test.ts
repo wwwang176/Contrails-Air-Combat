@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three'
 import { createGltfLoader } from '../../src/render/geometry/gltfLoader'
 import { prepareShipGuns, SHIP_GUN_PREFIX } from '../../src/render/geometry/shipGuns'
-import { applyShipLivery } from '../../src/render/shipAssets'
+import { applyShipSurface } from '../../src/render/shipAssets'
 import { SHIP_LIVERIES } from '../../src/render/shipLiveries'
 import { createShipGunModels } from '../../src/render/shipGunModels'
 import { WICHITA_GUN_MOUNTS } from '../../src/specs/wichitaGunMounts'
@@ -19,7 +19,7 @@ let original: Object3D
 beforeAll(async () => {
   const bytes = readFileSync('models-src/wichita.glb')
   original = (await createGltfLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene
-  applyShipLivery(original, SHIP_LIVERIES.wichita!, null)
+  applyShipSurface(original, SHIP_LIVERIES.wichita!)
 })
 function model(): Object3D {
   const root = original.clone(true)

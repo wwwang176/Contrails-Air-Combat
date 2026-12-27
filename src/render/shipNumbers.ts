@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, MeshStandardMaterial, type Texture } from 'three'
-import { shipParts } from './shipLivery'
+import { shipParts } from './shipParts'
 
 /**
  * # 船的號碼
@@ -8,7 +8,7 @@ import { shipParts } from './shipLivery'
  * 左右各兩豎），直角相接 —— 美國海軍戰時的船身與甲板號碼就是這種字，不是圓弧的
  * 印刷字。
  *
- * 同艦級共用一張塗裝貼圖，號碼畫進去的話每一艘都同一號；所以號碼是**貼花**：從船殼
+ * 同艦級共用材質，號碼畫進去的話每一艘都同一號；所以號碼是**貼花**：從船殼
  * 挑出號碼框附近、朝那一面的三角形，照原樣複製、往外推一點，UV 照號碼框投影。貼花
  * 因此跟著船殼的曲面走。字的貼圖一艘一張（`numberCanvas`），框外是透明的。
  *

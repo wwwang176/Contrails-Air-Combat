@@ -1,9 +1,9 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Object3D } from 'three'
+import { Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three'
 import { createGltfLoader } from '../../src/render/geometry/gltfLoader'
 import { prepareShipGuns, SHIP_GUN_PREFIX } from '../../src/render/geometry/shipGuns'
-import { applyShipLivery } from '../../src/render/shipAssets'
+import { applyShipSurface } from '../../src/render/shipAssets'
 import { SHIP_LIVERIES } from '../../src/render/shipLiveries'
 import { createShipGunModels } from '../../src/render/shipGunModels'
 import { LST_GUN_MOUNTS } from '../../src/specs/lstGunMounts'
@@ -19,7 +19,7 @@ let original: Object3D
 beforeAll(async () => {
   const bytes = readFileSync('models-src/lst.glb')
   original = (await createGltfLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene
-  applyShipLivery(original, SHIP_LIVERIES.lst!, null)
+  applyShipSurface(original, SHIP_LIVERIES.lst!)
 })
 function model(): Object3D {
   const root = original.clone(true)
@@ -58,8 +58,7 @@ describe('LST original gun models', () => {
         for (const mesh of [body, barrel]) {
           const n = mesh.geometry.getAttribute('position').count
           expect(mesh.geometry.getAttribute('color').count).toBe(n)
-          expect(mesh.geometry.getAttribute('uv').count).toBe(n)
-          expect((mesh.material as MeshStandardMaterial).flatShading).toBe(true)
+          expect(mesh.geometry.getAttribute('skinAt').count).toBe(n)
         }
       }
       const count = root.children.length

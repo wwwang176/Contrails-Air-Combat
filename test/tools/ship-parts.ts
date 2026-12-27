@@ -4,12 +4,12 @@
  *
  *   npx vite-node test/tools/ship-parts.ts -- <艦級 id> [網格名的一部分]
  *
- * 零件的切法走 `shipLivery.ts` 的同一支 `shipParts`。
+ * 零件的切法走 `shipParts.ts` 的同一支 `shipParts`。
  */
 import { readFileSync } from 'node:fs'
 import type { Group, Mesh, Object3D } from 'three'
 import { createGltfLoader } from '../../src/render/geometry/gltfLoader'
-import { shipParts } from '../../src/render/shipLivery'
+import { shipParts } from '../../src/render/shipParts'
 import { SHIP_CLASSES, type ShipClassId } from '../../src/world/ships'
 
 const argv = process.argv.slice(2).filter((a) => a !== '--')

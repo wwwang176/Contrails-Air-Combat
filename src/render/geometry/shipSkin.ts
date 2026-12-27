@@ -1,5 +1,5 @@
 import { BufferAttribute, type BufferGeometry } from 'three'
-import type { ShipParts } from '../shipLivery'
+import type { ShipParts } from '../shipParts'
 import { fullness } from './ground/skin'
 import type { ShipCamoPattern } from './shipCamo'
 

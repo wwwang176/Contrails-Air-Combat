@@ -5,7 +5,7 @@ import type { ShipClassId } from '../../world/ships'
 export const SHIP_GUN_PREFIX = 'shipGun.'
 const EPSILON = 0.00015
 
-/** Split animated mounts after livery projection so UVs and vertex tones survive. */
+/** Split animated mounts after the surface is applied so its attributes and vertex tones survive. */
 export function prepareShipGuns(root: Object3D, shipClass: ShipClassId): void {
   const layout = SHIP_GUN_LAYOUTS[shipClass]
   if (!layout) return

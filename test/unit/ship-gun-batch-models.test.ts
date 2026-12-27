@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { BatchedMesh, Matrix4, Mesh, Vector3 } from 'three'
 import { createGltfLoader } from '../../src/render/geometry/gltfLoader'
 import { prepareShipGuns, SHIP_GUN_PREFIX } from '../../src/render/geometry/shipGuns'
-import { applyShipLivery } from '../../src/render/shipAssets'
+import { applyShipSurface } from '../../src/render/shipAssets'
 import { SHIP_LIVERIES } from '../../src/render/shipLiveries'
 import { createShipGunModels } from '../../src/render/shipGunModels'
 import { createShip, SHIP_CLASSES } from '../../src/world/ships'
@@ -13,7 +13,7 @@ import { stepShipMounts } from '../../src/world/shipGunMounts'
 it.each(['fletcher', 'wichita', 'lst'] as const)('%s batches its physical guns without changing geometry, livery or articulation', async id => {
   const bytes = readFileSync(`models-src/${id}.glb`)
   const template = (await createGltfLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene
-  applyShipLivery(template, SHIP_LIVERIES[id]!, null)
+  applyShipSurface(template, SHIP_LIVERIES[id]!)
   prepareShipGuns(template, id)
   const root = template.clone(true)
   const ship = createShip(0, SHIP_CLASSES[id], 'red', 120, -65, 1.3, 0)

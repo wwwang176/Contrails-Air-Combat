@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { BatchedMesh, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three'
 import { createGltfLoader } from '../../src/render/geometry/gltfLoader'
 import { prepareShipGuns, SHIP_GUN_PREFIX } from '../../src/render/geometry/shipGuns'
-import { applyShipLivery } from '../../src/render/shipAssets'
+import { applyShipSurface } from '../../src/render/shipAssets'
 import { SHIP_LIVERIES } from '../../src/render/shipLiveries'
 import { createShipGunModels } from '../../src/render/shipGunModels'
 import { ESSEX_GUN_MOUNTS } from '../../src/specs/essexGunMounts'
@@ -19,7 +19,7 @@ let original: Object3D
 beforeAll(async () => {
   const bytes = readFileSync('models-src/essex.glb')
   original = (await createGltfLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene
-  applyShipLivery(original, SHIP_LIVERIES.essex!, null)
+  applyShipSurface(original, SHIP_LIVERIES.essex!)
 })
 function model(): Object3D {
   const root = original.clone(true)
@@ -124,7 +124,7 @@ describe('Essex measured gun models', () => {
         expect(barrel.position.distanceTo(mount.elevationPivot!)).toBeLessThan(1e-6)
         for (const mesh of [body, barrel]) {
           expect(mesh.geometry.getAttribute('color').count).toBe(mesh.geometry.getAttribute('position').count)
-          expect(mesh.geometry.getAttribute('uv').count).toBe(mesh.geometry.getAttribute('position').count)
+          expect(mesh.geometry.getAttribute('skinAt').count).toBe(mesh.geometry.getAttribute('position').count)
         }
       }
       const count = root.children.length

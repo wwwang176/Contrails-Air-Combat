@@ -1,7 +1,7 @@
 import { ESSEX_GUN_MOUNTS } from '../specs/essexGunMounts'
 import { LST_GUN_MOUNTS } from '../specs/lstGunMounts'
 import type { ShipClassId } from '../world/ships'
-import type { ShipLiveryLayout, ShipPartKind } from './shipLivery'
+import type { ShipPartKind } from './shipParts'
 import type { ShipNumbersDef } from './shipNumbers'
 import type { ShipSkinSpec } from './geometry/shipSkin'
 import { LST_CAMO } from './lstCamo'
@@ -9,9 +9,8 @@ import { LST_CAMO } from './lstCamo'
 /**
  * # 各艦級的塗裝
  *
- * 版面、材質角色、細部顏色與零件種類表。套用的程式在 `ships.ts` 的
- * `applyShipLivery`，版面與零件的算法在 `shipLivery.ts`，貼圖由
- * `tools/livery/ship_<艦級>.py` 畫。
+ * 材質角色、零件種類表、號碼與表面的參數。套用的程式在 `shipAssets.ts` 的
+ * `applyShipSurface`，零件的算法在 `shipParts.ts`，表面畫在 `shipSkin.ts`。
  *
  * **零件的色階在 0.6 … 1.4 之間（±40%，畫面亮度），起始值，由截圖裁定。**
  * 上層結構偏亮、砲械偏暗：大塊的淺面墊底，砲、機砲、桅這些細件壓深，疊在上面
@@ -21,38 +20,30 @@ import { LST_CAMO } from './lstCamo'
  * 框與各艦 GLB 的零件位置一致，GLB 換了要跟著對。依順序取第一個符合的。
  */
 
-/** GLB 材質在塗裝裡的角色：船身與甲板吃貼圖，細部換成單色 */
+/** GLB 材質在塗裝裡的角色：船身、甲板、細部（砲與小件） */
 export type ShipMaterialKind = 'body' | 'deck' | 'accent'
 
 export interface ShipLiveryDef {
-  readonly layout: ShipLiveryLayout
-  /** GLB 材質名 → 角色。沒列到的材質照 GLB 原樣 */
+  /** GLB 材質名 → 角色。每一種材質都要列到，漏了會丟錯 */
   readonly kinds: Readonly<Record<string, ShipMaterialKind>>
-  /** 細部的顏色（sRGB） */
-  readonly accentColor: number
   /**
-   * 網格名 → 那個網格的零件種類表（見 `shipLivery.ts` 的 `partTones`）。列到的網格
+   * 網格名 → 那個網格的零件種類表（見 `shipParts.ts` 的 `partTones`）。列到的網格
    * 每一塊零件都要認得出種類；同材質沒列到的網格（船殼）維持原色。
    *
    * 【一個網格一張表】砲桶與坐在桶裡的 20 mm 重心幾乎重合，混成一張表的話先列的
    * 那一種會把兩者都吃掉。
    */
   readonly parts: Readonly<Record<string, readonly ShipPartKind[]>>
-  /**
-   * 同一種版面的其他圖案（貼圖路徑）。**省略 = 只有 `layout.url` 那一種。**
-   * 每一艘照 `liveryVariant` 選一種；UV 與零件深淺不變，只換貼圖。
-   */
-  readonly variants?: readonly string[]
   /** 舷號或甲板號碼（貼花，見 `shipNumbers.ts`）。**省略 = 不畫** */
   readonly numbers?: ShipNumbersDef
-  /** 用 `shipSkin.ts` 逐像素的表面，不讀塗裝貼圖。**省略 = 吃 `layout` 的貼圖** */
-  readonly skin?: ShipSkinSpec
+  /** 逐像素的表面（`shipSkin.ts`）用的顏色與位置 */
+  readonly skin: ShipSkinSpec
   /** 遠處換成這一支低模：路徑，與離鏡頭多遠開始換（m）。零件種類表與正式模型共用。**省略 = 不換** */
   readonly far?: { readonly url: string; readonly distance: number }
 }
 
 /**
- * 第 `index` 艘船用第幾種圖案（0 = `layout.url`，1 起是 `variants`）。
+ * 第 `index` 艘船用第幾種迷彩。
  *
  * 【輪流而不是亂數】編號相鄰的船在場上多半擺在一起（灘頭的 LST 兩三艘一組），
  * 輪流保證相鄰的兩艘不同；亂數會讓兩艘並排的船偶爾一模一樣。
@@ -121,15 +112,10 @@ const FLETCHER_GUN_PARTS: readonly ShipPartKind[] = [
  * Fletcher：Measure 21（立面一律 5-N 海軍藍、水平面 20-B 甲板藍）。細部是立面，
  * 所以也是 5-N：規範的孟塞爾 5PB 3.4/3 換成 sRGB 是 (70, 81, 103)。
  * 範圍包住整個船身與甲板：船殼 z −57.0 … 56.9、y −4.0 … 6.4，上層結構頂到 14.8，
- * 甲板半寬 6.0。17 px/m 是約 6 cm 一格。
+ * 甲板半寬 6.0。
  */
 const FLETCHER: ShipLiveryDef = {
-  layout: {
-    url: '/textures/ship_fletcher.png', scale: 17,
-    zMin: -57.5, zMax: 57.5, yMin: -4.2, yMax: 15, halfBeam: 6.2,
-  },
   kinds: { FLETCHER_Body: 'body', FLETCHER_Deck: 'deck', FLETCHER_Accent: 'accent' },
-  accentColor: 0x465167,
   parts: { FLETCHER_Super: FLETCHER_SUPER_PARTS, FLETCHER_Guns: FLETCHER_GUN_PARTS },
   /**
    * 艦首兩舷的白色舷號（1943 年 Measure 21 的照片：深色船身上的白字）。號碼是
@@ -238,15 +224,9 @@ const WICHITA_GUN_PARTS: readonly ShipPartKind[] = [
  * 5-H 霧灰；水平面 20-B 甲板藍。細部都在線上，所以是霧灰：孟塞爾 5PB 6/2 換成
  * sRGB 是 (141, 148, 159)。
  * 範圍：船殼 z −92.6 … 91.3、y −7.5 … 7.6，上層結構頂到 21.3，連砲桶半寬 10.0。
- * 10.8 px/m 是約 9 cm 一格。
  */
 const WICHITA: ShipLiveryDef = {
-  layout: {
-    url: '/textures/ship_wichita.png', scale: 10.8,
-    zMin: -92.9, zMax: 91.5, yMin: -7.7, yMax: 21.5, halfBeam: 10.2,
-  },
   kinds: { WICHITA_Body: 'body', WICHITA_Deck: 'deck', WICHITA_Accent: 'accent' },
-  accentColor: 0x8d949f,
   parts: {
     WICHITA_Super: WICHITA_SUPER_PARTS, WICHITA_Guns: WICHITA_GUN_PARTS,
     // 5 吋砲每座是獨立的節點
@@ -344,17 +324,11 @@ const ESSEX_GUN_PARTS: readonly ShipPartKind[] = [
  * 立面 5-N 海軍藍、水平面與木飛行甲板 20-B 甲板藍（飛行甲板用的 Flight Deck Stain 21
  * 與 20-B 同色）。細部是立面，所以是 5-N。
  *
- * 範圍：船殼與飛行甲板 z −132.8 … 132.7、y −9.5 … 18.3，桅頂到 47；甲板條要包住左舷的
- * 舷側升降機（伸到 x −25.0）。5.9 px/m 是約 17 cm 一格 —— 艦島把側條撐到 57 m 高，
- * 三條要擠進 1024。
+ * 範圍：船殼與飛行甲板 z −132.8 … 132.7、y −9.5 … 18.3，桅頂到 47，左舷的舷側升降機
+ * 伸到 x −25.0。
  */
 const ESSEX: ShipLiveryDef = {
-  layout: {
-    url: '/textures/ship_essex.png', scale: 5.8,
-    zMin: -133, zMax: 133, yMin: -9.7, yMax: 47.3, halfBeam: 25.3,
-  },
   kinds: { ESSEX_Body: 'body', ESSEX_Deck: 'deck', ESSEX_Accent: 'accent' },
-  accentColor: 0x465167,
   parts: {
     ESSEX_Island: ESSEX_ISLAND_PARTS,
     ESSEX_Guns: ESSEX_GUN_PARTS,
@@ -479,18 +453,10 @@ const LST_BODY_PARTS: readonly ShipPartKind[] = [
  * 與水平面是海軍綠底加海綠斑塊。
  *
  * 範圍：船身 z −50.7 … 50.8、y −1.5 … 26.7（桅頂），甲板與跳板 z −53.5 … 50.3，
- * 半寬 7.6（螺旋槳護欄 7.7）。13 px/m 是約 8 cm 一格。
+ * 半寬 7.6（螺旋槳護欄 7.7）。
  */
 const LST: ShipLiveryDef = {
-  layout: {
-    url: '/textures/ship_lst.png', scale: 13,
-    zMin: -54, zMax: 51, yMin: -1.7, yMax: 27, halfBeam: 7.7,
-  },
   kinds: { LST_Body: 'body', LST_Deck: 'deck', LST_Steel: 'accent', LST_Raft: 'accent', LST_Hold: 'accent' },
-  accentColor: 0x3d4b3e,
-  // 【三種圖案輪流】灘頭十艘兩三艘一組並排，同一種的話看起來是複製的。另兩種不是
-  // 史實的設計，照同一套手法排（見 `ship_lst.py`）
-  variants: ['/textures/ship_lst_b.png', '/textures/ship_lst_c.png'],
   /**
    * 艦首與艦尾兩舷的白色舷號（LST-942 1944 年的照片：艦尾那一段、船殼半高）。
    * **號碼是示意的**，不是雷伊泰灘頭那十艘的真實編號。位置與字高是起始值
@@ -530,7 +496,7 @@ const LST: ShipLiveryDef = {
   far: { url: '/models/lst_lod2.glb', distance: 1100 },
 }
 
-/** 有塗裝貼圖的艦級。**沒列到的照 GLB 的單色材質。** */
+/** 有塗裝的艦級。**沒列到的照 GLB 的單色材質。** */
 export const SHIP_LIVERIES: Partial<Record<ShipClassId, ShipLiveryDef>> = {
   fletcher: FLETCHER,
   wichita: WICHITA,
