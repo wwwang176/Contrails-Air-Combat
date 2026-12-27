@@ -35,7 +35,7 @@ type WakeShip = Pick<Ship, 'cls' | 'position' | 'orientation' | 'speed' | 'alive
  * 節點數要蓋得住「航速 × 壽命 ÷ 間隔」：15 m/s × 70 s ÷ 10 m = 105。
  */
 export const SHIP_STERN_WAKE: WakeStyle = {
-  nodes: 128, spacing: 10, life: 70, halfFrom: 0.7, halfTo: 8.0, spread: 0.5, alpha: 1.0,
+  nodes: 128, spacing: 10, life: 70, halfFrom: 0.7, halfTo: 8.0, spread: 0.5, alpha: 0.65,
   foamTile: 160, columns: 9, fadeIn: 1.6,
 }
 
