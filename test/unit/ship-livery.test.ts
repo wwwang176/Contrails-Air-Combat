@@ -333,12 +333,9 @@ const SHIPS: readonly (readonly [ShipClassId, Readonly<Record<string, number>>])
     house: 53, tub: 20, bridge: 11, funnel: 4, barbette: 5, boat: 4, turret: 18, aa: 66, catapult: 5, fitting: 45,
     director: 9, mast: 13, crane: 23, mouth: 2, secondary: 40,
   }],
-  // 艦島 8（四層、煙囪、主桅、雷達板、方位儀）、走廊 39 段、舷台 11 加支撐平台 19；
-  // 5 吋 28（八座砲塔、十二根砲管、八個耳軸）、
-  // 機砲 76（40 mm 砲座與砲管、20 mm 砲身與砲管）
   ['essex', {
-    bridge: 4, funnel: 1, mast: 1, radar: 1, director: 1, gallery: 39, sponson: 30,
-    gun: 28, aa: 76,
+    bridge: 9, funnel: 1, tub: 7, barbette: 10, director: 18, mouth: 2, mast: 7, radar: 12, radio: 100,
+    gallery: 23, sponson: 18, hangar: 19, boat: 11, fitting: 31, anchor: 6, gun: 44, aa: 342,
   }],
   // 船殼 4（船殼、兩扇艏門、防浪牆）、砲桶 8、艦橋 2（艦橋、指揮塔）、
   // 甲板室 3（前後甲板室、艙口）、桅 6（主桅三件、探照燈塔三件）、小艇 2、

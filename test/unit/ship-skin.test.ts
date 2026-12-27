@@ -109,6 +109,43 @@ describe('有逐像素表面的艦級', () => {
   })
 })
 
+describe('Essex 的逐像素表面', () => {
+  const part = (root: Object3D, name: string): Mesh => root.getObjectByName(name) as Mesh
+  let essex: Object3D, skin: ShipSkinned
+  beforeAll(async () => {
+    essex = await load(SHIP_CLASSES.essex.url)
+    skin = applyShipSurface(essex, SHIP_LIVERIES.essex!)
+  })
+
+  it('飛行甲板與舷側升降機是飛行甲板，機庫底下船殼上的甲板不是', () => {
+    for (const name of ['ESSEX_Deck', 'ESSEX_Elevator']) expect([...kinds(part(essex, name))], name).toEqual([SHIP_SKIN.flight])
+    expect(kinds(essex)).toContain(SHIP_SKIN.deck)
+    expect(deckHeight(skin.layout, 0)).toBeLessThan(10)
+  })
+
+  it('轉了角度停放的砲座，表面讀到的是艦體座標的法線', () => {
+    const mesh = part(essex, 'ESSEX_mount_flak_s1')
+    essex.updateMatrixWorld(true)
+    const own = mesh.geometry.getAttribute('normal'), ship = mesh.geometry.getAttribute('skinNormal')
+    let turned = 0
+    for (let i = 0; i < own.count; i++) {
+      const n = new Vector3().fromBufferAttribute(own, i), want = n.clone().transformDirection(mesh.matrixWorld)
+      expect(want.distanceTo(new Vector3().fromBufferAttribute(ship, i))).toBeLessThan(1e-3)
+      if (want.distanceTo(n) > 0.5) turned++
+    }
+    expect(turned).toBeGreaterThan(0)
+  })
+
+  it('登記的升降機與彈射器都在飛行甲板的範圍裡', () => {
+    const f = SHIP_LIVERIES.essex!.skin!.flight!
+    for (const [z, x, hz, hx] of f.lifts) {
+      expect(Math.abs(z) + hz).toBeLessThan(128)
+      expect(Math.abs(x) + hx).toBeLessThan(f.starboard[4])
+    }
+    expect(f.catapults[1]).toBeGreaterThan(skin.layout.zMin)
+  })
+})
+
 describe('遠處換低模', () => {
   it('遠的畫低模、近的畫正式模型，門檻附近不來回換；沒給鏡頭就畫正式模型', async () => {
     vi.resetModules()

@@ -2,7 +2,7 @@ import {
   Color, Data3DTexture, LinearFilter, RGFormat, UnsignedByteType, Vector2, Vector3, Vector4, type MeshStandardMaterial,
 } from 'three'
 import { registerReflective } from './environment'
-import { SHIP_DECK_SAMPLES, SHIP_ITEM, SHIP_RAFTS, SHIP_SKIN, type ShipSkinLayout } from './geometry/shipSkin'
+import { SHIP_DECK_SAMPLES, SHIP_DOORS, SHIP_ITEM, SHIP_LIFTS, SHIP_RAFTS, SHIP_SKIN, type ShipFlightSpec, type ShipSkinLayout } from './geometry/shipSkin'
 import { DETAIL_LAYER, groundDetailUniforms } from './groundDetail'
 import { SKIN_NOISE } from './groundSkin'
 
@@ -30,6 +30,7 @@ const S = DETAIL_LAYER.soil.toFixed(1)
 
 const VERTEX_PARS = `
 attribute vec3 skinAt;
+attribute vec3 skinNormal;
 attribute vec3 skinKind;
 attribute vec3 skinPart;
 attribute vec3 skinSize;
@@ -42,7 +43,7 @@ flat varying mat3 vSkinTurn;
 `
 const VERTEX = `
 vSkinAt = skinAt;
-vSkinN = normal;
+vSkinN = skinNormal;
 vSkinKind = skinKind;
 vSkinPart = skinPart;
 vSkinSize = skinSize;
@@ -75,8 +76,21 @@ uniform vec4 uShipHigh; // 分界線以上的漆，w 是線的高度
 uniform vec4 uShipSide; // 兩排舷窗的高度，軌道兩端的 z
 uniform float uShipWood;
 uniform vec2 uShipAnchor;
+#ifdef SHIP_FLIGHT
+uniform vec4 uShipLifts[${SHIP_LIFTS}]; // 中心 z、x，半長、半寬
+uniform vec4 uShipDoors[${SHIP_DOORS}]; // 前後端 z，哪一舷（0 = 沒有），拉起多少
+uniform vec2 uShipDoorY;
+uniform vec4 uShipWires;
+uniform vec3 uShipCats;
+uniform vec3 uShipStripes;
+uniform vec2 uShipStripeEnds;
+uniform vec4 uShipPortEdge;
+uniform vec4 uShipStarEdge;
+uniform vec4 uShipWide; // 左舷的窄與寬，右舷的窄與寬
+#endif
 uniform float uShipSkin;
 float skinAo = 1.0;
+float skinPit = 0.0; // 看進黑暗的裡面：連陽光的反光都沒有
 vec3 skinSlope = vec3(0.0);
 ${SKIN_NOISE}
 float shipDeckY(float z) {
@@ -314,14 +328,207 @@ if (uShipSkin > 0.5) {
       col = mix(col, vec3(0.004), shipFill(max(eye, -(iron - 0.5)), 0.3, px));
       rust += 0.6 * (1.0 - smoothstep(0.12, 0.4 + 0.2 * mid.w, eye)) * smoothstep(0.1, 0.14, eye) * smoothstep(-0.2, 0.5, fine.w);
     }
+#ifdef SHIP_FLIGHT
+  } else if (${is(K.flight)}) {
+    if (up > 0.5) {
+      // 染成甲板藍的橫向木板，每 1.22 m 一條嵌進木板的繫留鐵條
+      float row = floor(at.z / 0.152), butt = at.x / 4.9 + skinHash(vec2(row, 3.0));
+      float tint = skinHash(vec2(row, floor(butt)));
+      float close = 1.0 - smoothstep(0.03, 0.14, px);
+      float bay = floor(at.z / 1.22), field = skinHash(vec2(bay, floor(at.x / 7.3 + 0.5 * mod(bay, 2.0))));
+      col *= 1.0 + 0.3 * (tint - 0.5) * close + 0.12 * (field - 0.5);
+      col *= 1.0 - 0.55 * max(shipLine((0.5 - abs(fract(at.z / 0.152) - 0.5)) * 0.152, 0.007, px), shipLine((0.5 - abs(fract(butt) - 0.5)) * 4.9, 0.008, px));
+      // 起降的中線踩得最多：染色磨掉露出木色，前後拉長的胎痕與油漬
+      float lane = 1.0 - smoothstep(5.0, 12.0, abs(at.x + 0.6));
+      vec4 streak = skinNoise(vec3(at.x / 2.1, 0.37, at.z / 46.0), vec3(0.0, 1.0, 0.0), ${G});
+      vec4 patches = skinNoise(at / 19.0 + 0.63, W, ${G});
+      float bare = smoothstep(0.1, 0.9, 0.55 * mid.w + 0.8 * patches.w + 0.2 * fine.w + 0.4 * lane);
+      col = mix(col, vec3(0.1, 0.092, 0.08) * (0.8 + 0.4 * tint), 0.26 * bare);
+      float tyre = smoothstep(0.15, 0.7, streak.w + 0.35 * mid.w) * lane;
+      col *= 1.0 - 0.38 * tyre * mix(0.55, 1.0, smoothstep(10.0, 60.0, at.z));
+      grime += 0.4 * smoothstep(0.45, 1.1, patches.w + 0.5 * mid.w + 0.15 * fine.w);
+      // 鐵條：槽形鋼，裡面一個個繫留的橫桿；磨亮的程度每一條不同
+      float strip = shipLine((fract(at.z / 1.22) - 0.5) * 1.22, 0.05, px);
+      float shine = skinHash(vec2(bay, 11.0));
+      vec3 steel = mix(uShipDeckPaint * 0.8, vec3(0.15, 0.155, 0.16), 0.35 + 0.65 * shine * smoothstep(-0.7, 0.4, mid.w + 0.4 * patches.w));
+      float slot = shipFill(shipBox(vec2((fract(at.x / 0.3) - 0.5) * 0.3, (fract(at.z / 1.22) - 0.5) * 1.22), vec2(0.1, 0.022), 0.015), 0.022, px);
+      col = mix(col, mix(steel, vec3(0.008), slot), 0.85 * strip);
+      rust += 0.14 * strip * smoothstep(0.3, 0.8, fine.w + 0.6 * mid.w);
+      // 兩道伸縮縫
+      float joint = min(abs(at.z + 38.0), abs(at.z - 23.0));
+      col *= 1.0 - 0.75 * shipLine(joint, 0.05, px);
+      col = mix(col, vec3(0.1, 0.105, 0.11), shipLine(joint - 0.13, 0.05, px));
+      // 升降機：四周一道縫與鋼邊，四角的鎖；台面另外鋪，顏色差一點
+      for (int i = 0; i < ${SHIP_LIFTS}; i++) {
+        vec2 p = at.xz - uShipLifts[i].yx;
+        float d = shipBox(p, uShipLifts[i].wz, 0.15);
+        if (d > 1.0) continue;
+        col *= 1.0 - 0.16 * shipFill(d, 1.0, px);
+        col = mix(col, vec3(0.095, 0.1, 0.105) * (1.0 + 0.4 * mid.w), shipLine(abs(d) - 0.13, 0.08, px));
+        col = mix(col, vec3(0.004), shipLine(d, 0.045, px));
+        grime += 0.5 * (1.0 - smoothstep(0.1, 0.9, abs(d) + 0.3 * fine.w));
+      }
+      // 舷側升降機與甲板之間的縫
+      if (at.z > -25.2 && at.z < -5.4 && at.x < -18.0) {
+        col = mix(col, vec3(0.004), shipLine(at.x + 19.35, 0.06, px));
+        col = mix(col, vec3(0.1, 0.105, 0.11), shipLine(at.x + 19.7, 0.12, px));
+      }
+      // 攔阻索：鋼索橫在甲板上，底下一道壓痕，兩端的滑輪座；攔阻網是平放的粗一點的索與立柱的蓋
+      float n = floor((at.z - uShipWires.x) / uShipWires.z + 0.5), stop = at.z - uShipWires.x - n * uShipWires.z;
+      float some = step(-0.5, n) * step(uShipWires.x + n * uShipWires.z, uShipWires.y);
+      float m = floor((at.z - uShipWires.w) / 5.5 + 0.5), fence = at.z - uShipWires.w - m * 5.5;
+      float net = step(-0.5, m) * step(m, 4.5);
+      float span = step(abs(at.x + 0.6), 12.6);
+      float shadow = max(some * shipLine(stop + 0.03, 0.05, px), net * max(shipLine(fence + 0.03, 0.05, px), shipLine(fence - 0.42, 0.04, px))) * span;
+      float cable = max(some * shipLine(stop, 0.02, px), net * max(shipLine(fence, 0.022, px), shipLine(fence - 0.45, 0.018, px))) * span;
+      col = mix(col * (1.0 - 0.6 * shadow), vec3(0.17, 0.17, 0.165), cable);
+      float sheave = shipBox(vec2(abs(at.x + 0.6) - 12.9, mix(fence, stop, some)), vec2(0.5, 0.28), 0.06);
+      col = mix(col, vec3(0.05, 0.053, 0.058), shipFill(sheave, 0.28, px) * max(some, net));
+      col *= 1.0 - 0.6 * shipLine(sheave, 0.02, px) * max(some, net);
+      // 彈射器：兩條滑軌的縫，兩旁是鋼蓋板
+      if (at.z > uShipCats.y && at.z < uShipCats.z) {
+        float t = abs(abs(at.x + 0.6) - uShipCats.x);
+        vec3 plate = vec3(0.055, 0.06, 0.066) * (1.0 + 0.3 * mid.w);
+        col = mix(col, plate, shipFill(t - 0.42, 0.42, px));
+        col *= 1.0 - 0.5 * shipLine((fract(at.z / 1.83) - 0.5) * 1.83, 0.015, px) * step(t, 0.42);
+        col = mix(col, vec3(0.004), shipLine(t, 0.035, px));
+        grime += 0.45 * (1.0 - smoothstep(0.3, 1.5 + 0.8 * mid.w, t));
+      }
+      // 甲板緣：鋼的排水槽，內側一道擋輪的木條；兩端往下彎的鋼板
+      vec4 bend = at.x < 0.0 ? uShipPortEdge : uShipStarEdge;
+      vec2 reach = at.x < 0.0 ? uShipWide.xy : uShipWide.zw;
+      float rim = mix(reach.x, reach.y, smoothstep(bend.x, bend.y, at.z) * (1.0 - smoothstep(bend.z, bend.w, at.z))) - abs(at.x);
+      float gutter = shipFill(rim - 0.3, 0.3, px) * step(-0.4, rim);
+      col = mix(col, uShipPaint * 1.15 * (1.0 + 0.2 * mid.w), 0.8 * gutter);
+      col *= 1.0 - 0.5 * shipLine(rim - 0.34, 0.03, px);
+      float lip = min(at.z - uShipEnds.x - 1.1, uShipEnds.y - 3.0 - at.z);
+      float ramp = 1.0 - smoothstep(3.0 - px, 3.0 + px, lip);
+      col = mix(col, vec3(0.105, 0.115, 0.128) * (1.0 + 0.25 * mid.w), 0.75 * ramp);
+      col *= 1.0 - 0.4 * ramp * shipLine((fract(at.x / 1.83) - 0.5) * 1.83, 0.014, px);
+      col *= 1.0 - 0.5 * shipLine(lip - 3.0, 0.03, px);
+      rust += 0.3 * ramp * smoothstep(0.3, 0.8, mid.w + 0.6 * fine.w);
+      // 標線：三條淺色虛線，3 m 一段、空 3 m；漆被輪子磨薄，鐵條上最先掉
+      float middle = shipLine(at.x - uShipStripes.y, 0.2, px) * step(uShipStripeEnds.x, at.z) * step(at.z, uShipStripeEnds.y);
+      float dash = shipFill(abs(fract(at.z / 6.0) - 0.5) * 6.0 - 1.5, 1.5, px) * step(3.0, lip);
+      float stripe = max(middle, max(shipLine(at.x - uShipStripes.x, 0.2, px), shipLine(at.x - uShipStripes.z, 0.2, px))) * dash;
+      stripe *= (0.88 - 0.4 * smoothstep(0.1, 0.8, mid.w + 0.7 * fine.w)) * (1.0 - 0.4 * strip);
+      col = mix(col, vec3(0.44, 0.45, 0.43), stripe);
+      grime *= 1.0 - 0.5 * stripe;
+      // 島與砲座的牆腳
+      under = 0.8 * smoothstep(0.15, 0.6, nook + 0.25 * mid.w + 0.2 * fine.w) * near;
+      grime += 0.5 * smoothstep(0.3, 1.1, 1.3 * tuck + 0.4 * mid.w + 0.3 * fine.w);
+      rough = 0.9;
+    } else {
+      // 甲板的厚度是鋼樑；底面看得到一道道橫樑
+      col = uShipPaint * tone * (1.0 + 0.2 * mid.w);
+      col *= 1.0 - 0.45 * shipLine((fract(across / 1.22) - 0.5) * 1.22, 0.03, px) * side;
+      float beam = shipLine((fract(at.z / 2.44) - 0.5) * 2.44, 0.14, px) * (1.0 - side);
+      col = mix(col, col * 1.7, beam);
+      col *= 1.0 - 0.5 * shipLine((fract(at.z / 2.44 + 0.08) - 0.5) * 2.44, 0.1, px) * (1.0 - side);
+      rust += 0.6 * side * smoothstep(0.35, 0.9, mid.w + 0.6 * fine.w);
+      grime += 0.4 * side * shipRun(across, vSkinSize.y - vSkinPart.y, 1.1, 0.9, 101.0, px);
+    }
+  } else if (${is(K.hangar)}) {
+    float down = vSkinSize.y - vSkinPart.y;
+    // 牆板：直的板縫與外露的肋，兩道橫縫；上緣走道底下常年滴水
+    float bay = floor(across / 3.66), q = (fract(across / 3.66) - 0.5) * 3.66;
+    float seam = max(shipLine(1.83 - abs(q), 0.014, px), max(shipLine(at.y - 11.6, 0.014, px), shipLine(at.y - 14.6, 0.014, px))) * side;
+    float which = skinHash(vec2(bay, floor((at.y - 8.6) / 3.0) + 7.0 * sign(at.x)));
+    col *= 1.0 + 0.14 * (which - 0.5) * side;
+    col *= 1.0 - 0.45 * seam;
+    skinSlope.z += side * W.x * 0.04 * (1.0 - smoothstep(0.1, 0.3, px)) * sin(at.z * 6.2831853 / 0.92);
+    float drip = shipRun(across, down, 1.7, 5.5, 103.0 + sign(at.x), px) + 0.7 * shipRun(across + 0.6, down, 0.8, 3.0, 107.0 + sign(at.x), px);
+    grime += 0.7 * drip * side;
+    rust += 0.75 * side * shipRun(across + 2.2, down - 0.4, 4.1, 5.0, 109.0 + sign(at.x), px);
+    rust += 0.4 * smoothstep(0.35, 0.7, mid.w + 0.6 * fine.w) * seam;
+    if (vSkinSize.z > 100.0 && W.x > 0.5) {
+      float busy = 0.0;
+      for (int i = 0; i < ${SHIP_DOORS}; i++) {
+        vec4 g = uShipDoors[i];
+        if (g.z * at.x < 0.5) continue;
+        vec2 mid2 = vec2(0.5 * (g.x + g.y), 0.5 * (uShipDoorY.x + uShipDoorY.y)), b = vec2(0.5 * (g.y - g.x), 0.5 * (uShipDoorY.y - uShipDoorY.x));
+        vec2 p = vec2(at.z, at.y) - mid2;
+        float d = shipBox(p, b, 0.05);
+        if (d > 1.6) continue;
+        busy = max(busy, step(d, 0.5));
+        // 門框外一圈加強的角鐵，框底往下的鏽
+        col = mix(col, col * 1.45 + 0.004, shipLine(d - 0.12, 0.07, px));
+        col *= 1.0 - 0.5 * shipLine(d - 0.24, 0.05, px);
+        float inside = shipFill(d, 0.5, px);
+        float edge = mix(-b.y, b.y - 0.35, g.w);
+        float gap = shipFill(p.y - edge, 0.3, px);
+        // 捲門：橫的條板，直的導軌
+        float slat = 0.5 + 0.5 * cos(at.y * 6.2831853 / 0.16);
+        vec3 shutter = uShipPaint * 1.05 * (1.0 + 0.2 * mid.w) * mix(1.0 - 0.45 * slat, 0.78, smoothstep(0.03, 0.09, px));
+        shutter *= 1.0 - 0.5 * shipLine((fract((at.z - g.x) / 4.9) - 0.5) * 4.9, 0.07, px);
+        shutter = mix(shutter, uShipPaint * 1.7, shipLine(p.y - edge - 0.1, 0.1, px));
+        // 機庫裡面：暗的，隱約看得到地板與對面的肋
+        float floorLight = 1.0 - smoothstep(0.0, 1.6, p.y + b.y);
+        vec3 dark = vec3(0.0035, 0.0042, 0.0052) * (1.0 + 2.2 * floorLight);
+        dark += vec3(0.004, 0.005, 0.006) * shipLine((fract(at.z / 2.44) - 0.5) * 2.44, 0.12, px);
+        col = mix(col, mix(shutter, dark, gap), inside);
+        float hole = inside * gap;
+        grime = mix(grime, 0.35 * smoothstep(0.0, 0.8, mid.w + 0.6 * fine.w), inside) * (1.0 - hole);
+        rust = mix(rust, 0.25 * smoothstep(0.4, 0.9, mid.w + 0.6 * fine.w), inside) * (1.0 - hole);
+        rough = mix(rough, 1.0, hole);
+        skinPit = max(skinPit, hole);
+        rust += 0.55 * (1.0 - inside) * shipRun(at.z, -p.y - b.y, 1.9, 1.4, 113.0, px);
+      }
+      // 沒有開口的地方：水密門、救生筏、梯子、管線
+      float cell = floor(at.z / 5.2), u = (fract(at.z / 5.2) - 0.5) * 5.2, pick = skinHash(vec2(cell, 31.0 + sign(at.x)));
+      float free = 1.0 - busy;
+      for (int i = 0; i < ${SHIP_DOORS}; i++) {
+        vec4 g = uShipDoors[i];
+        if (g.z * at.x > 0.5 && (cell + 1.0) * 5.2 > g.x - 0.4 && cell * 5.2 < g.y + 0.4) free = 0.0;
+      }
+      if (free > 0.5) {
+        if (pick < 0.3) {
+          float dbox = shipBox(vec2(u, at.y - 10.15), vec2(0.42, 0.95), 0.2);
+          float leaf = shipFill(dbox, 0.42, px);
+          col = mix(col, mix(col * 1.15, vec3(0.006), step(pick, 0.06)), leaf);
+          col = mix(col, col * 1.4 + 0.004, shipLine(dbox + 0.02, 0.045, px));
+          col *= 1.0 - 0.45 * shipLine(dbox - 0.07, 0.04, px);
+          under = max(under, shipUnder(vec2(u, at.y - 10.15), vec2(0.42, 0.95), cell, px));
+        } else if (pick < 0.5) {
+          float rail = shipLine(abs(u) - 0.22, 0.024, px), rung = shipLine((fract(at.y / 0.33) - 0.5) * 0.33, 0.018, px) * step(abs(u), 0.22);
+          col *= 1.0 - 0.45 * shipLine(abs(u - 0.07) - 0.22, 0.03, px);
+          col = mix(col, uShipPaint * 1.9 + 0.008, 0.8 * max(rail, rung));
+        }
+        // 走道底下掛的救生筏：疊著的橢圓帆布圈，中間是繩網
+        if (pick > 0.42) {
+          vec2 p = vec2((fract(at.z / 2.6) - 0.5) * 2.6, at.y - 13.15);
+          float ring = shipBox(p, vec2(1.0, 0.56), 0.5);
+          float tube = shipFill(abs(ring + 0.16) - 0.16, 0.16, px), inner = shipFill(ring + 0.32, 0.25, px);
+          col *= 1.0 - 0.6 * (1.0 - smoothstep(0.0, 0.3, shipBox(p + vec2(0.0, 0.15), vec2(1.0, 0.56), 0.5))) * (1.0 - max(tube, inner));
+          vec2 lattice = abs(fract(vec2(p.x + p.y, p.x - p.y) / 0.24) - 0.5) * 0.24;
+          col = mix(col, mix(vec3(0.011, 0.012, 0.014), vec3(0.08, 0.072, 0.056), shipLine(0.12 - max(lattice.x, lattice.y), 0.014, px)), inner);
+          float lash = shipLine((fract((p.x + sign(p.x) * p.y) / 0.42) - 0.5) * 0.42, 0.03, px);
+          col = mix(col, mix(uShipPaint * 1.7 + 0.01, vec3(0.115, 0.11, 0.095), 0.3 + 0.3 * mid.w) * (1.0 - 0.45 * lash) * (1.0 + 0.2 * fine.w), tube);
+          under = max(under, 0.7 * shipUnder(p, vec2(0.85, 0.56), cell + 5.0, px) * (1.0 - max(tube, inner)));
+        }
+        float pipe = shipLine(at.y - 12.15, 0.06, px);
+        col *= 1.0 - 0.45 * shipLine(at.y - 12.0, 0.07, px);
+        col = mix(col, col * 1.45, pipe);
+      }
+    }
+    // 牆腳接船殼的一道
+    rust += 0.45 * side * (1.0 - smoothstep(0.0, 0.5, vSkinPart.y - 0.2 * fine.w)) * smoothstep(-0.1, 0.5, mid.w + 0.4 * fine.w);
+    col = mix(col, uShipPaint * 0.6, 0.6 * (1.0 - side) * (1.0 - up));
+#endif
   } else if (${is(K.house, K.bridge)}) {
-    float h = at.y - foot, roof = vSkinSize.y - vSkinPart.y;
+#ifdef SHIP_FLIGHT
+    // 艦島一塊方塊有好幾層樓：每一層各排一次門窗
+    float level = vSkinSize.y > 4.0 ? floor((at.y - foot) / 2.7) : 0.0;
+#else
+    const float level = 0.0;
+#endif
+    float h = at.y - foot - 2.7 * level, roof = vSkinSize.y - vSkinPart.y;
     float U = W.x > W.z ? vSkinSize.z : vSkinSize.x, u = W.x > W.z ? vSkinPart.z : vSkinPart.x;
     float face = W.x > W.z ? sign(N.x) : 2.0 + sign(N.z);
     float cells = max(1.0, floor(U / 2.3)), wide = U / cells;
     float c = min(floor(u / wide), cells - 1.0);
     float q = u - (c + 0.5) * wide;
-    float pick = skinHash(vec2(c + 17.0 * face, floor(vSkinSize.z * 7.0) + floor(foot)));
+    float pick = skinHash(vec2(c + 17.0 * face + 41.0 * level, floor(vSkinSize.z * 7.0) + floor(foot)));
     float wall = side * step(0.5, max(W.x, W.z)) * step(1.8, vSkinSize.y);
     // 牆板的接縫與鉚釘
     float seam = max(shipLine(0.5 * wide - abs(q), 0.012, px), shipLine(h - 2.15, 0.012, px)) * wall;
@@ -414,7 +621,7 @@ if (uShipSkin > 0.5) {
     grime += 0.6 * side * (shipRun(across + 5.0, roof, 1.4, 2.4, 21.0 + face, px) + 0.6 * shipRun(across, roof, 0.55, 1.3, 27.0 + face, px)) * (1.0 - raft);
     rust += 0.55 * side * shipRun(across + 2.0, roof, 3.1, 1.9, 33.0 + face, px) * (1.0 - raft);
     // 牆腳一圈髒，頂緣磨淡
-    float low = 1.0 - smoothstep(0.03, 0.35 + 0.25 * mid.w, h);
+    float low = 1.0 - smoothstep(0.03, 0.35 + 0.25 * mid.w, at.y - foot);
     grime += 0.55 * low * side;
     rust += 0.5 * low * side * smoothstep(0.0, 0.5, fine.w + 0.5 * mid.w);
     col = mix(col, col * 1.35 + 0.008, 0.6 * shipLine(roof, 0.05, px) * side);
@@ -447,10 +654,16 @@ if (uShipSkin > 0.5) {
       rough = 0.5;
     } else {
       // 五吋砲塔：頂緣與背緣一排鉚釘、側門、正面兩片蓋板、砲管的豎槽
-      float back = vSkinKind.y < 0.0 ? vSkinSize.z - vSkinPart.z : vSkinPart.z;
+#ifdef SHIP_FLIGHT
+      // 航母的砲塔在右舷，停放時朝舷外：前後是 x、左右是 z
+      vec3 gp = vSkinPart.zyx, gs = vSkinSize.zyx, gn = N.zyx, gw = W.zyx;
+#else
+      vec3 gp = vSkinPart, gs = vSkinSize, gn = N, gw = W;
+#endif
+      float back = vSkinKind.y < 0.0 ? gs.z - gp.z : gp.z;
       float high = vSkinPart.y, stand = at.y - max(foot, at.y - high);
-      float front = N.z * vSkinKind.y;
-      if (W.x > 0.5) {
+      float front = gn.z * vSkinKind.y;
+      if (gw.x > 0.5) {
         vec2 p = vec2(back - 0.62, high - 1.55);
         float dbox = shipBox(p, vec2(0.36, 0.62), 0.05);
         float leaf = shipFill(dbox, 0.36, px);
@@ -468,8 +681,18 @@ if (uShipSkin > 0.5) {
       // 鉚釘
       float rowUp = vSkinSize.y - high;
       float stud = shipFill(length(vec2(rowUp - 0.55, (fract(across / 0.14) - 0.5) * 0.14)) - 0.022, 0.022, px) * side
-        + shipFill(length(vec2(back - 0.08, (fract(high / 0.14) - 0.5) * 0.14)) - 0.022, 0.022, px) * step(0.5, W.x);
+        + shipFill(length(vec2(back - 0.08, (fract(high / 0.14) - 0.5) * 0.14)) - 0.022, 0.022, px) * step(0.5, gw.x);
       col *= 1.0 - 0.45 * clamp(stud, 0.0, 1.0);
+#ifdef SHIP_FLIGHT
+      if (front < -0.5) {
+        // 背面兩扇門
+        vec2 p = vec2(abs(gp.x - 0.5 * gs.x) - 0.95, high - 1.35);
+        float dbox = shipBox(p, vec2(0.38, 0.72), 0.06);
+        col = mix(col, col * 1.14, shipFill(dbox, 0.38, px));
+        col *= 1.0 - 0.55 * shipLine(dbox, 0.022, px);
+        under = max(under, shipUnder(p, vec2(0.38, 0.72), 15.0, px));
+      }
+#else
       if (front > 0.35) {
         // 砲管從中間的豎槽伸出來，兩旁是方蓋板
         float slot = shipFill(abs(at.x) - 0.36, 0.36, px) * step(1.0, high);
@@ -482,6 +705,7 @@ if (uShipSkin > 0.5) {
         col = mix(col, mix(col * 1.2, vec3(0.012), step(abs(sight.x), 0.14) * step(abs(sight.y), 0.09)), shipFill(hood, 0.2, px));
         col = mix(col, vec3(0.014, 0.015, 0.016) * (1.0 + 0.5 * fine.w), slot);
       }
+#endif
       grime += 0.6 * side * (shipRun(across + 3.0, rowUp - 0.5, 0.8, 1.8, 41.0 + sign(N.x), px)) + 0.6 * (1.0 - smoothstep(0.05, 0.5 + 0.2 * mid.w, stand));
       rust += 0.5 * side * shipRun(across + 1.0, rowUp - 0.5, 1.7, 1.6, 47.0 + sign(N.x), px);
       rust += 0.6 * (1.0 - smoothstep(0.02, 0.3, stand)) * smoothstep(0.0, 0.5, fine.w + 0.5 * mid.w);
@@ -577,6 +801,9 @@ if (uShipSkin > 0.5) {
     rust += 0.6 * side * shipRun(ang * 1.6, top - edge, 1.1, 3.4, 59.0, px) + 0.35 * hoop * smoothstep(0.0, 0.4, fine.w);
     col = mix(col, vec3(0.009, 0.0115, 0.0155) * (1.0 + 0.7 * mid.w), soot);
     rust *= 1.0 - 0.6 * soot;
+#ifdef SHIP_FLIGHT
+    skinPit = 0.6 * soot;
+#endif
     rough = mix(0.66, 0.9, soot);
   } else if (${is(K.mouth)}) {
     col = vec3(0.004);
@@ -657,6 +884,10 @@ if (uShipSkin > 0.5) {
     grime += 0.4 * smoothstep(0.1, 0.6, mid.w + 0.6 * fine.w);
     rough = 0.42;
     metal = 0.35;
+#ifdef SHIP_FLIGHT
+    // 護盾是上漆的鋼板
+    metal *= 1.0 - step(0.55, vSkinSize.y) * step(1.0, max(vSkinSize.x, vSkinSize.z)) * step(min(vSkinSize.x, vSkinSize.z), 0.75);
+#endif
   } else if (${is(K.director)}) {
     if (vSkinSize.x < 2.2 && vSkinSize.y < 1.2 && vSkinSize.x > 0.5 && at.y > vSkinPart.y + 16.0) {
       // 雷達的反射面：橫的鐵條與框，中間看得到後面
@@ -830,7 +1061,27 @@ if (uShipSkin > 0.5) {
 
 /** 遮蔽的地方少映一些天空 */
 const LIGHT = `
-reflectedLight.indirectSpecular *= skinAo;`
+reflectedLight.indirectSpecular *= skinAo * (1.0 - skinPit);
+reflectedLight.directSpecular *= 1.0 - skinPit;`
+
+function flightUniforms(f: ShipFlightSpec): Record<string, { value: unknown }> {
+  if (f.lifts.length > SHIP_LIFTS || f.doors.length > SHIP_DOORS) throw new Error(`升降機最多 ${SHIP_LIFTS}、機庫開口最多 ${SHIP_DOORS}`)
+  const [p0, p1, p2, p3, pn, pw] = f.port, [s0, s1, s2, s3, sn, sw] = f.starboard
+  const pad = (list: readonly (readonly [number, number, number, number])[], n: number): Vector4[] =>
+    Array.from({ length: n }, (_, i) => (list[i] === undefined ? new Vector4(1000, 1000, 0, 0) : new Vector4(...list[i]!)))
+  return {
+    uShipLifts: { value: pad(f.lifts, SHIP_LIFTS) },
+    uShipDoors: { value: pad(f.doors, SHIP_DOORS) },
+    uShipDoorY: { value: new Vector2(...f.doorY) },
+    uShipWires: { value: new Vector4(...f.wires) },
+    uShipCats: { value: new Vector3(...f.catapults) },
+    uShipStripes: { value: new Vector3(f.stripes[0], f.stripes[1], f.stripes[2]) },
+    uShipStripeEnds: { value: new Vector2(f.stripes[3], f.stripes[4]) },
+    uShipPortEdge: { value: new Vector4(p0, p1, p2, p3) },
+    uShipStarEdge: { value: new Vector4(s0, s1, s2, s3) },
+    uShipWide: { value: new Vector4(pn, pw, sn, sw) },
+  }
+}
 
 /** 一個艦級共用的一份 uniform。同艦級的船身、甲板、細部三種材質都讀它 */
 export function shipSkinUniforms(L: ShipSkinLayout): Record<string, { value: unknown }> {
@@ -866,6 +1117,7 @@ export function shipSkinUniforms(L: ShipSkinLayout): Record<string, { value: unk
     uShipSide: { value: new Vector4(...(L.spec.scuttles ?? [-100, -100]), ...(L.spec.rails ?? [1000, 1000])) },
     uShipWood: { value: L.spec.wood === true ? 1 : 0 },
     uShipAnchor: { value: new Vector2(...L.spec.anchor) },
+    ...(L.spec.flight === undefined ? {} : flightUniforms(L.spec.flight)),
     uShipSkin: SHIP_SKIN_ON,
   }
 }
@@ -873,6 +1125,8 @@ export function shipSkinUniforms(L: ShipSkinLayout): Record<string, { value: unk
 /** 替船的材質裝上表面。材質不能已經有 `onBeforeCompile`；幾何要有 `applyShipSkin` 寫的屬性與頂點色 */
 export function installShipSkin(m: MeshStandardMaterial, uniforms: Record<string, { value: unknown }>): void {
   registerReflective(m, 'paint')
+  // 飛行甲板與機庫的程式很長，只編進航母
+  const flight = 'uShipLifts' in uniforms
   const compile = m.onBeforeCompile
   const key = m.customProgramCacheKey.bind(m)
   m.onBeforeCompile = function (shader, renderer) {
@@ -882,10 +1136,10 @@ export function installShipSkin(m: MeshStandardMaterial, uniforms: Record<string
       .replace('#include <common>', `#include <common>${VERTEX_PARS}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX}`)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>${PARS}`)
+      .replace('#include <common>', `#include <common>${flight ? '\n#define SHIP_FLIGHT' : ''}${PARS}`)
       .replace('#include <normal_fragment_begin>', `${SURFACE}#include <normal_fragment_begin>`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${NORMAL}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${LIGHT}`)
   }
-  m.customProgramCacheKey = () => `${key()}:shipSkin`
+  m.customProgramCacheKey = () => `${key()}:shipSkin${flight ? ':flight' : ''}`
 }

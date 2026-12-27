@@ -42,6 +42,8 @@ export interface ShipNumbersDef {
   readonly color: number
   /** 字的外框色（sRGB）。省略 = 沒有外框 */
   readonly outline?: number
+  /** 不透明度，要大於 0.6（低於 `alphaTest` 就整個不見）：調低讓底下的板縫與磨損透出來。省略 = 1 */
+  readonly opacity?: number
 }
 
 type Segment = 'top' | 'mid' | 'bot' | 'ul' | 'll' | 'ur' | 'lr'
@@ -147,9 +149,9 @@ export function numberCanvas(text: string, def: ShipNumbersDef, pxHigh = 128): H
  * 【alphaTest】字圖在框內、字外是透明的；少了它字外那一塊會以字圖的背景色蓋在船殼上。
  * 【polygonOffset】與底下的船殼只差 3 cm，遠處深度精度不夠，再往前推一點免得互閃。
  */
-export function numberMaterial(map: Texture | null): MeshStandardMaterial {
+export function numberMaterial(map: Texture | null, opacity = 1): MeshStandardMaterial {
   return new MeshStandardMaterial({
-    map, roughness: 0.8, alphaTest: 0.5,
+    map, roughness: 0.8, alphaTest: 0.5, opacity, transparent: opacity < 1, depthWrite: opacity === 1,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   })
 }

@@ -271,16 +271,70 @@ const WICHITA: ShipLiveryDef = {
 
 // ── Essex ───────────────────────────────────────────────
 
-/**
- * 艦島的八個方塊：主體、艦橋層、上艦橋、羅經艦橋（四層）、煙囪、主桅、SK 雷達板、
- * 前方位儀。煙囪、主桅、雷達板的重心都在 36…40 m 高，靠高度（外框的 dy）分開。
- */
 const ESSEX_ISLAND_PARTS: readonly ShipPartKind[] = [
-  { name: 'funnel', tone: 0.75, boxes: [{ dy: [11, 12] }] },
-  { name: 'mast', tone: 0.65, boxes: [{ dy: [10.4, 10.9] }] },
-  { name: 'radar', tone: 0.7, boxes: [{ y: [38, 41], dy: [2.3, 2.9] }] },
-  { name: 'director', tone: 1.0, boxes: [{ y: [34, 37], dy: [1.5, 2.1] }] },
-  { name: 'bridge', tone: 1.3, boxes: [{ y: [20, 33] }] },
+  { name: 'funnel', tone: 0.75, boxes: [{ y: [31, 34], z: [-6, -3], dz: [8, 10] }] },
+  // 40 mm 三個桶、單座 20 mm 三個桶（最前面那個連柱子）
+  { name: 'tub', tone: 1.25, boxes: [
+    { y: [28, 29], z: [-22, -20.8], dz: [5, 6] },
+    { y: [23.9, 24.4], z: [9, 10] },
+    { y: [22.4, 23.2], z: [18, 19] },
+    { y: [27.4, 27.9], z: [-26, -25] },
+    { y: [23.4, 24], z: [14, 15] },
+    { y: [20, 24], z: [-34, -33] },
+  ] },
+  // 艦島右側兩段 20 mm 走廊
+  { name: 'gallery', tone: 1.1, boxes: [{ x: [15.3, 16.2], y: [20.5, 21.5] }] },
+  // 前後射控儀底下的圓塔
+  { name: 'director', tone: 1.0, boxes: [
+    { y: [29.8, 33], z: [-17, -15], dz: [2.5, 3.5] },
+    { y: [28.5, 31], z: [3, 4.2], dz: [2.5, 3.5] },
+  ] },
+  // 雙聯裝 5 吋的圓座與甲板邊的外凸平台
+  { name: 'barbette', tone: 1.05, boxes: [
+    { y: [17, 20.3], z: [-47, -36] },
+    { y: [17, 20.3], z: [23.5, 34] },
+  ] },
+  { name: 'bridge', tone: 1.3, boxes: [{}] },
+]
+
+/** 不會轉的細件。遠處低模的 5 吋與 40 mm 也在這個網格裡，所以同一張表也認它們。 */
+const ESSEX_GUN_PARTS: readonly ShipPartKind[] = [
+  // 煙囪口的黑底
+  { name: 'mouth', tone: 0.6, boxes: [{ x: [12, 13.4], y: [34.4, 34.9], z: [-7, -2] }] },
+  // 右舷甲板邊的五座無線電塔
+  { name: 'radio', tone: 0.65, boxes: [
+    { x: [14.5, 16.2], y: [18, 28], z: [-127, -50] },
+    { x: [14.5, 16.2], y: [18, 28], z: [70, 124] },
+  ] },
+  { name: 'radar', tone: 0.7, boxes: [
+    { x: [10, 15.2], y: [38.6, 45], z: [-6.2, -5] },
+    { x: [12, 13.4], y: [38.6, 41], z: [-13, -11.6] },
+    { x: [12, 13.4], y: [44.5, 45.6], z: [-10.2, -9.2] },
+  ] },
+  { name: 'director', tone: 1.0, boxes: [
+    { x: [11.5, 14], y: [33.2, 36.6], z: [-16.5, -15.2] },
+    { x: [11.5, 14], y: [31, 34.4], z: [3, 4.3] },
+  ] },
+  { name: 'mast', tone: 0.65, boxes: [{ x: [11, 14.4], y: [32, 43], z: [-13, 1.2] }] },
+  { name: 'gun', tone: 0.85, boxes: [
+    { x: [12, 16.5], y: [19.5, 22.7], z: [-48, -36] },
+    { x: [12, 16.5], y: [19.5, 22.7], z: [23, 34.2] },
+    { x: [16, 20], y: [15, 16.5], z: [-97, -86] },
+    { x: [16, 20], y: [15, 16.5], z: [98, 109] },
+  ] },
+  { name: 'aa', tone: 0.6, boxes: [
+    { x: [0, 1.6], y: [12, 14.5], z: [-131.5, -129] },
+    { x: [3.5, 5], y: [13, 15], z: [-130, -128] },
+    { x: [0, 1], y: [13, 15], z: [129, 131] },
+    { x: [3, 4], y: [9.5, 10.2], z: [129.5, 131] },
+    { x: [12, 13.6], y: [27.5, 29.5], z: [-26, -21] },
+    { x: [12, 13.6], y: [23.3, 25], z: [9, 19] },
+    { x: [12, 13.6], y: [23, 24.7], z: [-34, -33] },
+    { x: [17, 23], y: [9.5, 16.5] },
+  ] },
+  { name: 'anchor', tone: 0.8, boxes: [{ x: [3, 5.5], y: [8, 9.9], z: [-126, -123] }] },
+  // 纜索捲筒、起錨機、繫纜樁、艦島外側的排汽管
+  { name: 'fitting', tone: 0.9, boxes: [{}] },
 ]
 
 /**
@@ -289,20 +343,22 @@ const ESSEX_ISLAND_PARTS: readonly ShipPartKind[] = [
  * 立面 5-N 海軍藍、水平面與木飛行甲板 20-B 甲板藍（飛行甲板用的 Flight Deck Stain 21
  * 與 20-B 同色）。細部是立面，所以是 5-N。
  *
- * 範圍：船殼 z −132.0 … 131.5、y −9.4 … 17.9，艦島頂到 45.2；甲板條要包住左舷的
- * 舷側升降機（伸到 x −25.0）。5.9 px/m 是約 17 cm 一格 —— 艦島把側條撐到 55 m 高，
+ * 範圍：船殼與飛行甲板 z −132.8 … 132.7、y −9.5 … 18.3，桅頂到 47；甲板條要包住左舷的
+ * 舷側升降機（伸到 x −25.0）。5.9 px/m 是約 17 cm 一格 —— 艦島把側條撐到 57 m 高，
  * 三條要擠進 1024。
  */
 const ESSEX: ShipLiveryDef = {
   layout: {
-    url: '/textures/ship_essex.png', scale: 5.9,
-    zMin: -132.5, zMax: 132, yMin: -9.6, yMax: 45.4, halfBeam: 25.3,
+    url: '/textures/ship_essex.png', scale: 5.8,
+    zMin: -133, zMax: 133, yMin: -9.7, yMax: 47.3, halfBeam: 25.3,
   },
   kinds: { ESSEX_Body: 'body', ESSEX_Deck: 'deck', ESSEX_Accent: 'accent' },
   accentColor: 0x465167,
   parts: {
     ESSEX_Island: ESSEX_ISLAND_PARTS,
-    ESSEX_GunPlatforms: [{ name: 'sponson', tone: 1.2, boxes: [{}] }],
+    ESSEX_Guns: ESSEX_GUN_PARTS,
+    ESSEX_Hangar: [{ name: 'hangar', tone: 1.0, boxes: [{}] }],
+    ESSEX_Boats: [{ name: 'boat', tone: 1.4, boxes: [{}] }],
     ...Object.fromEntries(Object.values(ESSEX_GUN_MOUNTS).flatMap(mount =>
       ['', '_barrel'].map(suffix => [mount.modelNode! + suffix, [{
         name: mount.tier === 'flak' ? 'gun' : 'aa',
@@ -314,8 +370,8 @@ const ESSEX: ShipLiveryDef = {
   },
   /**
    * 飛行甲板兩端的「9」：深色字、淺色細邊，兩個都是字頂朝艦首 —— 從艦尾進場讀得正
-   * （1945-05-20 的兩張空拍；Essex 級的俯視圖兩端各一個）。甲板兩端在 z −131.5 與
-   * 129.5，字心各往內 24 m；字高是**起始值**
+   * （1945-05-20 的兩張空拍；Essex 級的俯視圖兩端各一個）。甲板兩端在 z −131 與
+   * 129.4，字心各往內 24 m；字高是**起始值**
    */
   numbers: {
     values: ['9'],
@@ -325,8 +381,32 @@ const ESSEX: ShipLiveryDef = {
       { view: 'deck', z: 105.5, x: 0, height: 22 },
     ],
     color: 0x262a32,
-    outline: 0x969ba2,
+    outline: 0x767f8b,
+    opacity: 0.72,
   },
+  skin: {
+    paint: 0x465167, deck: 0x374865, aftGuns: -200, scuttles: [6.6, 4.0],
+    rafts: [], chain: [1.6, -111.9, 2.9, -125.5], ports: [28.75, 0.2, 0.75, 2.3], anchor: [-124.3, 8.2],
+    grid: { step: 0.45, top: 36 },
+    flight: {
+      y: 18.3,
+      port: [-74, -62, 79, 90, 15.5, 19.4], starboard: [-56, -54, 56, 58, 14.2, 14.8],
+      lifts: [[-70, 0, 7.3, 6.7], [40.8, 0, 7.3, 6.7]], stripes: [-14, 0, 12.7, -93, 92],
+      wires: [62, 118, 7, 14], catapults: [6.2, -128, -96],
+      doorY: [9.1, 14.1],
+      doors: [
+        [-5.6, -0.8, 1, 0.75], [21, 27, 1, 0], [33.6, 60, 1, 1], [69, 76, 1, 0.55], [84, 91.5, 1, 1], [-52, -40, 1, 0],
+        [-23.2, -7.2, -1, 1], [24, 38, -1, 0.3], [-56, -44, -1, 0], [58, 72, -1, 1],
+      ],
+    },
+    items: [
+      ['capstan', 1.6, -110.8], ['capstan', 4.35, -111.75],
+      ['reel', 6.0, -118.8], ['reel', 7.1, -114.5], ['reel', 9.7, 121.4], ['reel', 6.3, 124.2],
+      ['bollard', 7.58, -118.65], ['bollard', 7.58, -117.8], ['bollard', 10.58, -109.35], ['bollard', 10.58, -108.5],
+      ['bollard', 12.88, -99.35], ['bollard', 12.88, -98.5],
+    ],
+  },
+  far: { url: '/models/essex_lod2.glb', distance: 1200 },
 }
 
 // ── LST ─────────────────────────────────────────────────

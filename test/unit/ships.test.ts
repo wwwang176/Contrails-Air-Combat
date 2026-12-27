@@ -84,7 +84,7 @@ describe('SHIP_CLASSES', () => {
     expect(deckHeightOf(essex)).toBeCloseTo(18.3, 6)
     const island = essex.hull.filter((b) => b.center.x - b.half.x >= 9)
     expect(island.length).toBeGreaterThanOrEqual(3)
-    expect(Math.max(...island.map((b) => b.center.y + b.half.y))).toBeGreaterThan(40)
+    expect(Math.max(...island.map((b) => b.center.y + b.half.y))).toBeGreaterThan(34)
   })
 })
 

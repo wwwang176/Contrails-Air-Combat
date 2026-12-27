@@ -84,12 +84,16 @@ export function createShipModels(ships: readonly Ship[]): ShipModels {
     // 【號碼一艘一張字圖】幾何同艦級共用，字圖跟著這一艘建、跟著它釋放
     const numbers = SHIP_LIVERIES[s.cls.id]?.numbers
     const decal = shipNumberDecal(s.cls.id)
+    let deckNumber: Mesh | null = null
     if (numbers !== undefined && decal !== undefined) {
       const tex = new CanvasTexture(numberCanvas(shipNumber(numbers.values, s.index), numbers))
       tex.colorSpace = SRGBColorSpace
       tex.anisotropy = 8
-      const mat = numberMaterial(tex)
-      g.add(new Mesh(decal, mat))
+      const mat = numberMaterial(tex, numbers.opacity)
+      const number = new Mesh(decal, mat)
+      g.add(number)
+      // 甲板上的大字遠處也看得到，低模少了它切換時會突然不見；舷側的小字遠處讀不到
+      if (numbers.marks.every((m) => m.view === 'deck')) deckNumber = number.clone()
       owned.push(tex, mat)
     }
     object.add(g)
@@ -99,6 +103,7 @@ export function createShipModels(ships: readonly Ship[]): ShipModels {
     else {
       const root = far.root.clone(true)
       root.visible = false
+      if (deckNumber !== null) root.add(deckNumber)
       object.add(root)
       fars.push({ root, distance: far.distance })
     }

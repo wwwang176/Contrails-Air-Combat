@@ -29,7 +29,7 @@ const S1 = new Vector3()
 const S2 = new Vector3()
 
 const FLEET_SPEED = 9
-/** 航艦。艦體座標：艦艏 z −133、艦島在右舷 x 9.5…16.5、z −28…+7、頂 41.6 */
+/** 航艦。艦體座標：艦艏 z −133、艦島在右舷 x 9…16.5、z −29.5…+10.5、煙囪頂 34.6 */
 const ESSEX: ReelShip = { cls: 'essex', x: 0, z: 0, heading: 0, speed: FLEET_SPEED }
 /**
  * 右舷前方加速前出的驅逐艦：與艦隊同航向、快 4 m/s，一路超到航艦前面。艦艏在艦體 z −57。

@@ -8,6 +8,7 @@ import { fullness } from './ground/skin'
  * 表面的質感由著色器照艦體座標算（`render/shipSkin.ts`），這裡給它：
  *
  * - `skinAt`：頂點在艦體座標的位置（m，砲在靜止姿勢）。砲塔拆開、轉動都不變，花紋跟著零件走
+ * - `skinNormal`：艦體座標的法線。轉了角度停放的砲座，幾何自己的法線是砲的座標
  * - `skinPart`、`skinSize`：在自己那塊零件外框裡的位置與外框大小（m）
  * - `skinKind`：（種類，砲口朝哪一端或甲板物件是哪一種，牆腳的高度）
  * - 體積：整艘佔住的空間，著色器從它讀出凹處的暗部。載入時由幾何算出來，換模型不必另外處理
@@ -21,11 +22,36 @@ export const SHIP_SKIN = {
   turret: 19, barbette: 20, catapult: 21,
   // 副砲與驅逐艦的主砲是同一種砲塔
   secondary: 8,
+  // 航母：飛行甲板與兩舷的升降機、機庫的側牆。只有登記了 `ShipSkinSpec.flight` 的艦級畫得出來
+  flight: 22, hangar: 23,
+  // 掛在舷側的走道與砲座平台都是薄鋼圍板，與防破片的砲桶同一種畫法；無線電塔與雷達的鐵架同桅杆
+  gallery: 4, sponson: 4, radio: 11, radar: 11,
 } as const
 
 /** 甲板上的小件本來是什麼東西。模型上只是方塊與短柱，由表面畫出蓋板、把手、溝槽。
  * 與砲口朝向（±1）共用 `skinKind` 的同一格，所以從 2 起 */
 export const SHIP_ITEM = { hatch: 2, locker: 3, capstan: 4, bollard: 5, vent: 6, canister: 7, reel: 8, winch: 9 } as const
+
+/** 航母才有的東西。z、x 都是艦體座標，m */
+export interface ShipFlightSpec {
+  /** 飛行甲板的高度。甲板材質裡頂面到這麼高的是飛行甲板，其餘是船殼上的甲板 */
+  readonly y: number
+  /** 左舷、右舷的甲板緣：寬度從 z0…z1 由窄變寬、z2…z3 收回來，窄與寬的 |x| */
+  readonly port: readonly [z0: number, z1: number, z2: number, z3: number, narrow: number, wide: number]
+  readonly starboard: readonly [z0: number, z1: number, z2: number, z3: number, narrow: number, wide: number]
+  /** 甲板中間的升降機：中心 z、x，半長（z 向）、半寬 */
+  readonly lifts: readonly (readonly [z: number, x: number, halfZ: number, halfX: number])[]
+  /** 三條虛線標線：左舷、中線、右舷的 x，中線的前後端 z（讓開兩端的號碼） */
+  readonly stripes: readonly [port: number, centre: number, starboard: number, z0: number, z1: number]
+  /** 攔阻索從 z0 排到 z1，每隔 step 一條；之前 5 道攔阻網，從 net 起 */
+  readonly wires: readonly [z0: number, z1: number, step: number, net: number]
+  /** 彈射器的滑軌：|x|，前後端的 z */
+  readonly catapults: readonly [x: number, z0: number, z1: number]
+  /** 機庫側牆的開口：前後端的 z，哪一舷（右 +1），捲門拉起多少（0 關著、1 全開） */
+  readonly doors: readonly (readonly [z0: number, z1: number, side: 1 | -1, open: number])[]
+  /** 開口的下緣與上緣 */
+  readonly doorY: readonly [number, number]
+}
 
 /** 一個艦級的表面登記。座標是艦體座標，m；兩舷對稱的只寫右舷 */
 export interface ShipSkinSpec {
@@ -52,12 +78,19 @@ export interface ShipSkinSpec {
   readonly anchor: readonly [z: number, y: number]
   /** 甲板上的小件：是什麼、零件重心的 x、z */
   readonly items: readonly (readonly [what: keyof typeof SHIP_ITEM, x: number, z: number])[]
+  /** 航母的飛行甲板與機庫。**省略 = 不是航母** */
+  readonly flight?: ShipFlightSpec
+  /** 遮蔽體積的格子邊長與上緣，m。**省略 = 0.3 與 19** */
+  readonly grid?: { readonly step: number; readonly top: number }
 }
 
 /** 小件的重心離登記的位置最多這麼遠、外框最長這麼長，才算是它（m） */
 const ITEM_REACH = 0.2
 const ITEM_SPAN = 3
 
+/** 升降機、機庫開口最多幾個（著色器的陣列大小） */
+export const SHIP_LIFTS = 2
+export const SHIP_DOORS = 10
 /** 救生筏最多幾個（著色器的陣列大小） */
 export const SHIP_RAFTS = 4
 /** 甲板高度沿船長取幾點 */
@@ -78,7 +111,7 @@ export interface ShipSkinLayout {
   readonly zMax: number
 }
 
-/** 體積的格子邊長、四周留白、上緣（以上只有桅杆，桅杆不必有暗部），m */
+/** 體積的格子邊長、四周留白、上緣（以上只有桅杆，桅杆不必有暗部），m。大船用 `ShipSkinSpec.grid` 換粗一點的格子 */
 const STEP = 0.3
 const MARGIN = 1.2
 const TOP = 19
@@ -98,18 +131,19 @@ export function shipSkinLayout(
       zMin = Math.min(zMin, p.getZ(i)); zMax = Math.max(zMax, p.getZ(i)); half = Math.max(half, Math.abs(p.getX(i)))
     }
   }
+  const { step, top } = spec.grid ?? { step: STEP, top: TOP }
   const origin = [-half - MARGIN, BOTTOM, zMin - MARGIN] as const
   const size = [
-    Math.ceil(2 * (half + MARGIN) / STEP), Math.ceil((TOP - BOTTOM) / STEP), Math.ceil((zMax - zMin + 2 * MARGIN) / STEP),
+    Math.ceil(2 * (half + MARGIN) / step), Math.ceil((top - BOTTOM) / step), Math.ceil((zMax - zMin + 2 * MARGIN) / step),
   ] as const
-  const [near, wide] = fullness(all.map((g) => g.getAttribute('position').array), origin, size, STEP, [0.3, 0.6], -Infinity)
+  const [near, wide] = fullness(all.map((g) => g.getAttribute('position').array), origin, size, step, [0.3, 0.6], -Infinity)
   const volume = new Uint8Array(near.length * 2)
   for (let i = 0; i < near.length; i++) {
     volume[i * 2] = Math.round(near[i]! * 255)
     volume[i * 2 + 1] = Math.round(wide[i]! * 255)
   }
   const heights = deckProfile(deck, zMin, zMax)
-  return { spec, origin, size, step: STEP, volume, deck: heights, half: deckHalf(deck, heights, zMin, zMax), zMin, zMax }
+  return { spec, origin, size, step, volume, deck: heights, half: deckHalf(deck, heights, zMin, zMax), zMin, zMax }
 }
 
 /** 甲板的半寬。舷側突出的砲座平台比甲板高，不算 */
@@ -197,6 +231,7 @@ export function applyShipSkin(
     kind[i * 3 + 2] = base > deckHeight(L, z) + 1.2 ? base : -100
   }
   geo.setAttribute('skinAt', pos.clone())
+  geo.setAttribute('skinNormal', geo.getAttribute('normal').clone())
   geo.setAttribute('skinPart', new BufferAttribute(part, 3))
   geo.setAttribute('skinSize', new BufferAttribute(size, 3))
   geo.setAttribute('skinKind', new BufferAttribute(kind, 3))

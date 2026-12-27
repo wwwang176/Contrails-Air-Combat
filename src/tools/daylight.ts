@@ -123,7 +123,7 @@ function placeCamera(kind: DemoTerrain): void {
 /** 場景的檢查出口，給截圖腳本除錯用 */
 ;(window as unknown as Record<string, unknown>)['__scene'] = () => ctx.scene
 
-await preloadShipModels(['wichita', 'fletcher'])
+await preloadShipModels(['wichita', 'fletcher', 'essex'])
 await preloadAircraftModels()
 await preloadGroundModels()
 
@@ -144,6 +144,7 @@ const ships: Ship[] = [
   createShip(0, SHIP_CLASSES.wichita, 'red', 60, -420, 0.35, 0),
   createShip(1, SHIP_CLASSES.fletcher, 'red', -230, -700, 0.35, 0),
   createShip(2, SHIP_CLASSES.wichita, 'red', 380, -1050, 0.35, 0),
+  createShip(3, SHIP_CLASSES.essex, 'red', -160, -1300, 0.35, 0),
 ]
 for (const s of ships) s.guns = createShipGuns(s.cls)
 const shipModels = createShipModels(ships)

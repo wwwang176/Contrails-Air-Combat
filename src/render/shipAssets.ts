@@ -199,7 +199,10 @@ export function applyShipSurface(root: Object3D, def: ShipLiveryDef, from?: Ship
     smooth.setAttribute('color', new BufferAttribute(
       kinds === undefined ? new Float32Array(n * 3).fill(1) : partTones(geo, kinds, mesh.name, parts), 3))
     applyShipSkin(smooth, parts, (p) => {
-      if (kind === 'deck') return SHIP_SKIN.deck
+      if (kind === 'deck') {
+        const top = parts.origin[p * 3 + 1]! + parts.extent[p * 3 + 1]!
+        return spec.flight !== undefined && top > spec.flight.y - 0.2 ? SHIP_SKIN.flight : SHIP_SKIN.deck
+      }
       if (kinds === undefined) return SHIP_SKIN.hull
       const name = shipPartKind(kinds, parts, p)!.name
       return name in SHIP_SKIN ? SHIP_SKIN[name as keyof typeof SHIP_SKIN] : SHIP_SKIN.fitting
