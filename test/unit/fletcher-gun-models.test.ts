@@ -36,7 +36,7 @@ function vertices(root: Object3D): Vector3[] {
   root.updateMatrixWorld(true)
   const result: Vector3[] = []
   root.traverse(o => {
-    if (!(o instanceof Mesh) || !(o.name === 'FLETCHER_Guns' || o.name.startsWith(SHIP_GUN_PREFIX))) return
+    if (!(o instanceof Mesh) || !(o.name === 'FLETCHER_Guns' || o.name.startsWith(SHIP_GUN_PREFIX) || o.name.startsWith('FLETCHER_mount_'))) return
     const attr = o.geometry.getAttribute('position'), indices = o.geometry.index
     for (let i = 0; i < (indices?.count ?? attr.count); i++) result.push(new Vector3().fromBufferAttribute(attr, indices?.getX(i) ?? i).applyMatrix4(o.matrixWorld))
   })
@@ -86,7 +86,7 @@ describe('Fletcher animated gun geometry', () => {
           }
           for (const mount of gun.projectileMounts!) {
           const barrel = root.getObjectByName(SHIP_GUN_PREFIX + mount.id + '.barrels') as Mesh
-          // Average the three unique vertices of each triangular GLB muzzle cap, independently of specs.
+          // Average the unique vertices of each GLB muzzle cap, independently of specs.
           const attr = barrel.geometry.getAttribute('position')
           barrel.geometry.computeBoundingBox()
           const z = barrel.geometry.boundingBox!.min.z
@@ -97,7 +97,7 @@ describe('Fletcher animated gun geometry', () => {
               if (Math.abs(p.z - z) > 1e-4 || (mount.muzzles.length === 2 && (p.x < 0 ? 0 : 1) !== b)) continue
               unique.set(p.toArray().map(n => n.toFixed(4)).join(','), p)
             }
-            expect(unique.size).toBe(3)
+            expect(unique.size, mount.id).toBe({ flak: 3, autocannon: 5, mg: 3 }[mount.tier])
             position.set(0, 0, 0)
             for (const v of unique.values()) position.add(v)
             position.divideScalar(unique.size).applyMatrix4(barrel.matrixWorld)

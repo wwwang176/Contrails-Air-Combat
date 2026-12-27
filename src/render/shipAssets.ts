@@ -100,7 +100,7 @@ export function applyShipSurface(root: Object3D, def: ShipLiveryDef, from?: Ship
       if (kinds === undefined) return SHIP_SKIN.hull
       const name = shipPartKind(kinds, parts, p)!.name
       return name in SHIP_SKIN ? SHIP_SKIN[name as keyof typeof SHIP_SKIN] : SHIP_SKIN.fitting
-    }, layout)
+    }, layout, AA_NODE.test(mesh.name) ? { turn: mesh.matrixWorld.clone().invert(), barrel: mesh.name.endsWith('_barrel') } : undefined)
     smooth.applyMatrix4(mesh.matrixWorld.clone().invert())
     geo.dispose()
     mesh.geometry.dispose()
@@ -109,6 +109,9 @@ export function applyShipSurface(root: Object3D, def: ShipLiveryDef, from?: Ship
   }
   return from ?? { layout, base, materials: new Map(), uniforms }
 }
+
+/** 40 mm 與 20 mm 自成節點的命名：`<艦級>_mount_autocannon_…`、`<艦級>_mount_mg_…`，砲管那一半加 `_barrel` */
+const AA_NODE = /_mount_(autocannon|mg)_/
 
 /** 一艘船的 GLB 材質只差名字，表面的顏色由著色器決定，所以共用一份 */
 function baseMaterial(src: MeshStandardMaterial): MeshStandardMaterial {

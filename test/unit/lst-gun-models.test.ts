@@ -67,7 +67,7 @@ describe('LST original gun models', () => {
     } finally { dispose(root) }
   })
 
-  it('matches the original pentagonal muzzle caps and every rendered flash after ship and gun rotation', () => {
+  it('matches every physical muzzle cap and every rendered flash after ship and gun rotation', () => {
     const root = model(), s = ship(), renderer = createShipGunModels([s], [root])
     root.position.copy(s.position); root.quaternion.copy(s.orientation)
     const matrix = new Matrix4(), expected = new Vector3(), actual = new Vector3()
@@ -93,7 +93,7 @@ describe('LST original gun models', () => {
                 if (Math.abs(p.z - barrel.geometry.boundingBox!.min.z) > 1e-4 || (mount.muzzles.length === 2 && (p.x < 0 ? 0 : 1) !== b)) continue
                 unique.set(p.toArray().map(n => Math.round(n * 1e4)).join(','), p)
               }
-              expect(unique.size, mount.id).toBe(5)
+              expect(unique.size, mount.id).toBe(mount.tier === 'mg' ? 3 : 5)
               actual.set(0, 0, 0)
               for (const p of unique.values()) actual.add(p)
               actual.divideScalar(unique.size).applyMatrix4(barrel.matrixWorld)

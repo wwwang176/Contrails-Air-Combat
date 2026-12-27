@@ -37,7 +37,7 @@ function vertices(root: Object3D): string[] {
   root.updateMatrixWorld(true)
   const result: string[] = [], v = new Vector3()
   root.traverse(o => {
-    if (!(o instanceof Mesh) || !(o.name === 'WICHITA_Guns' || o.name.startsWith(SHIP_GUN_PREFIX) || o.name.startsWith('WICHITA_5in_'))) return
+    if (!(o instanceof Mesh) || !(o.name === 'WICHITA_Guns' || o.name.startsWith(SHIP_GUN_PREFIX) || o.name.startsWith('WICHITA_5in_') || o.name.startsWith('WICHITA_mount_'))) return
     const attr = o.geometry.getAttribute('position'), indices = o.geometry.index
     for (let i = 0; i < (indices?.count ?? attr.count); i++) {
       v.fromBufferAttribute(attr, indices?.getX(i) ?? i).applyMatrix4(o.matrixWorld)
@@ -51,7 +51,7 @@ describe('Wichita measured gun models', () => {
   it('keeps all eight barrels centered and their muzzles outside the housing through full elevation', () => {
     const root = model(), rotation = new Quaternion(), point = new Vector3()
     try {
-      for (const mount of Object.values(WICHITA_GUN_MOUNTS).filter(m => m.modelNode)) {
+      for (const mount of Object.values(WICHITA_GUN_MOUNTS).filter(m => m.tier === 'flak')) {
         const body = root.getObjectByName(SHIP_GUN_PREFIX + mount.id) as Mesh
         const barrel = body.children[0] as Mesh
         expect(body.position.distanceTo(mount.pivot)).toBeLessThan(1e-6)
@@ -129,10 +129,10 @@ describe('Wichita measured gun models', () => {
                 if (Math.abs(p.z - barrel.geometry.boundingBox!.min.z) > 1e-4 || (mount.muzzles.length === 2 && (p.x < 0 ? 0 : 1) !== b)) continue
                 unique.set(p.toArray().map(n => Math.round(n * 1e4)).join(','), p)
               }
-              expect(unique.size, mount.id).toBe(mount.modelNode || /cannon_.[13]/.test(mount.id) ? 6 : 3)
+              const quad = /cannon_.[13]/.test(mount.id)
+              expect(unique.size, mount.id).toBe(quad ? 8 : { flak: 6, autocannon: 5, mg: 3 }[mount.tier])
               // 四聯裝一側兩根，砲口是外側那一根
-              const quad = mount.muzzles.length === 2 && unique.size === 6
-              const cap = [...unique.values()].sort((m, n) => Math.abs(n.x) - Math.abs(m.x)).slice(0, quad ? 3 : 6)
+              const cap = [...unique.values()].sort((m, n) => Math.abs(n.x) - Math.abs(m.x)).slice(0, quad ? 4 : 6)
               actual.set(0, 0, 0)
               for (const p of cap) actual.add(p)
               actual.divideScalar(cap.length).applyMatrix4(barrel.matrixWorld)

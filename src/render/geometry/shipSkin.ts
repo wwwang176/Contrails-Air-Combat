@@ -1,4 +1,4 @@
-import { BufferAttribute, type BufferGeometry } from 'three'
+import { BufferAttribute, Vector3, type BufferGeometry, type InterleavedBufferAttribute, type Matrix4 } from 'three'
 import type { ShipParts } from '../shipParts'
 import { fullness } from './ground/skin'
 import type { ShipCamoPattern } from './shipCamo'
@@ -11,7 +11,7 @@ import type { ShipCamoPattern } from './shipCamo'
  * - `skinAt`：頂點在艦體座標的位置（m，砲在靜止姿勢）。砲塔拆開、轉動都不變，花紋跟著零件走
  * - `skinNormal`：艦體座標的法線。轉了角度停放的砲座，幾何自己的法線是砲的座標
  * - `skinPart`、`skinSize`：在自己那塊零件外框裡的位置與外框大小（m）
- * - `skinKind`：（種類，砲口朝哪一端或甲板物件是哪一種，牆腳的高度）
+ * - `skinKind`：（種類，砲口朝哪一端、甲板物件是哪一種或防空砲上不上漆，牆腳的高度）
  * - 體積：整艘佔住的空間，著色器從它讀出凹處的暗部。載入時由幾何算出來，換模型不必另外處理
  * - 甲板高度：甲板從艦首往下斜，艙門要站在甲板上、鏽水要從甲板緣流下來
  */
@@ -246,23 +246,59 @@ export function shipItemOf(parts: ShipParts, p: number, L: ShipSkinLayout): numb
   return hit === undefined ? 0 : SHIP_ITEM[hit[0]]
 }
 
+/** 自成節點的防空砲：`turn` 是艦體座標到節點座標，`barrel` 是會俯仰的那一半（砲管、砲尾、彈鼓） */
+export interface ShipGunNode { readonly turn: Matrix4; readonly barrel: boolean }
+
+/** 固定的防空砲沒有節點可分：站得高的（護盾、砲架、座位）與鋪開的底盤上漆，其他是砲管與砲尾 */
+export function fixedGunPainted(x: number, y: number, z: number): boolean {
+  return y > 0.48 || (x > 1.5 && z > 1.5)
+}
+
+/** 每塊零件在節點座標的外框：最小角三格、尺寸三格 */
+function partBoxes(pos: BufferAttribute | InterleavedBufferAttribute, parts: ShipParts, turn: Matrix4): Float32Array {
+  const lo = new Float32Array(parts.count * 3).fill(Infinity), hi = new Float32Array(parts.count * 3).fill(-Infinity)
+  const v = new Vector3(), out = new Float32Array(parts.count * 6)
+  for (let i = 0; i < pos.count; i++) {
+    const p = parts.of[Math.floor(i / 3)]!
+    v.fromBufferAttribute(pos, i).applyMatrix4(turn)
+    for (let a = 0; a < 3; a++) {
+      lo[p * 3 + a] = Math.min(lo[p * 3 + a]!, v.getComponent(a))
+      hi[p * 3 + a] = Math.max(hi[p * 3 + a]!, v.getComponent(a))
+    }
+  }
+  for (let p = 0; p < parts.count; p++) for (let a = 0; a < 3; a++) {
+    out[p * 6 + a] = lo[p * 3 + a]!
+    out[p * 6 + 3 + a] = hi[p * 3 + a]! - lo[p * 3 + a]!
+  }
+  return out
+}
+
 /**
  * 寫頂點資料。`geo` 在艦體座標、沒有索引，`parts` 是它拆出來的零件，`kindOf` 回第 p 塊的種類。
- * 要在拆砲座之前呼叫
+ * 有 `gun` 時零件座標改寫成節點自己的（砲管沿 z），砲朝哪邊停都對得上。要在拆砲座之前呼叫
  */
 export function applyShipSkin(
-  geo: BufferGeometry, parts: ShipParts, kindOf: (p: number) => number, L: ShipSkinLayout,
+  geo: BufferGeometry, parts: ShipParts, kindOf: (p: number) => number, L: ShipSkinLayout, gun?: ShipGunNode,
 ): void {
   const pos = geo.getAttribute('position')
   const n = pos.count
   const part = new Float32Array(n * 3), size = new Float32Array(n * 3), kind = new Float32Array(n * 3)
-  const items = Array.from({ length: parts.count }, (_, p) => shipItemOf(parts, p, L))
+  // 防空砲的零件不比對小件：座位、瞄具的大小與位置會撞上砲座附近的捲筒與通風筒
+  const items = Array.from({ length: parts.count }, (_, p) => kindOf(p) === SHIP_SKIN.aa ? 0 : shipItemOf(parts, p, L))
+  const boxes = gun === undefined ? undefined : partBoxes(pos, parts, gun.turn), at = new Vector3()
   for (let i = 0; i < n; i++) {
     const p = parts.of[Math.floor(i / 3)]!
     const base = parts.origin[p * 3 + 1]!, z = parts.centroid[p * 3 + 2]!
     for (let a = 0; a < 3; a++) {
       part[i * 3 + a] = pos.getComponent(i, a) - parts.origin[p * 3 + a]!
       size[i * 3 + a] = parts.extent[p * 3 + a]!
+    }
+    if (boxes !== undefined) {
+      at.fromBufferAttribute(pos, i).applyMatrix4(gun!.turn)
+      for (let a = 0; a < 3; a++) {
+        part[i * 3 + a] = at.getComponent(a) - boxes[p * 6 + a]!
+        size[i * 3 + a] = boxes[p * 6 + 3 + a]!
+      }
     }
     const item = items[p]!
     // 登陸艦整個在甲板以下的零件（護欄、舵、艏錨）自己的底才是腳
@@ -271,7 +307,10 @@ export function applyShipSkin(
     // 煙囪中途的探照燈平台不是煙囪
     const platform = own === SHIP_SKIN.funnel && parts.extent[p * 3 + 1]! <= 3
     kind[i * 3] = item > 0 || platform ? SHIP_SKIN.fitting : own
-    kind[i * 3 + 1] = item > 0 ? item : z > L.spec.aftGuns ? 1 : -1
+    // 防空砲這一格是上漆（1）或黑鋼（-1），其他是小件的種類或砲朝哪一頭
+    kind[i * 3 + 1] = item > 0 ? item
+      : own === SHIP_SKIN.aa ? ((gun === undefined ? fixedGunPainted(size[i * 3]!, size[i * 3 + 1]!, size[i * 3 + 2]!) : !gun.barrel) ? 1 : -1)
+        : z > L.spec.aftGuns ? 1 : -1
     // 坐在主甲板上的，牆腳是甲板；架高的是零件自己的底
     kind[i * 3 + 2] = below || base > deckHeight(L, z) + 1.2 ? base : -100
   }

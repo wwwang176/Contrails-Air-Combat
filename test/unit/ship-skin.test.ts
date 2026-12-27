@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Vector3, type Mesh, type Object3D } from 'three'
 import { createGltfLoader } from '../../src/render/geometry/gltfLoader'
-import { SHIP_ITEM, SHIP_PROGRAMS, SHIP_SKIN, deckHeight } from '../../src/render/geometry/shipSkin'
+import { SHIP_ITEM, SHIP_PROGRAMS, SHIP_SKIN, deckHeight, fixedGunPainted } from '../../src/render/geometry/shipSkin'
 import { SHIP_LIVERIES } from '../../src/render/shipLiveries'
 import { applyShipSurface, finishShipSurface, shipCamoVariants, type ShipSkinned } from '../../src/render/shipAssets'
 import { SHIP_GUN_PREFIX, prepareShipGuns } from '../../src/render/geometry/shipGuns'
@@ -246,5 +246,32 @@ describe('遠處換低模', () => {
     expect([300, 1550, 1600, 1450, 1400, undefined].map(shown)).toEqual(['high', 'high', 'low', 'low', 'high', 'high'])
     models.dispose()
     vi.doUnmock('../../src/render/shipAssets')
+  })
+})
+
+describe('防空砲的漆與黑鋼', () => {
+  it('砲座整件上漆、砲管那一半整件黑鋼，砲管在自己的座標裡沿 z 躺平', async () => {
+    const root = await load(SHIP_CLASSES.lst.url)
+    applyShipSurface(root, SHIP_LIVERIES.lst!)
+    let bodies = 0, barrels = 0
+    root.traverse((o) => {
+      if (!/_mount_(autocannon|mg)_/.test(o.name)) return
+      const { skinKind, skinSize } = (o as Mesh).geometry.attributes
+      const steel = o.name.endsWith('_barrel')
+      let longest = 0, thick = 0
+      for (let i = 0; i < skinKind!.count; i++) {
+        expect(skinKind!.getY(i), o.name).toBe(steel ? -1 : 1)
+        if (skinSize!.getZ(i) > longest) { longest = skinSize!.getZ(i); thick = skinSize!.getY(i) }
+      }
+      if (steel) { barrels++; expect(thick / longest, o.name).toBeLessThan(0.2) } else bodies++
+    })
+    expect([bodies, barrels]).toEqual([8, 8])
+  })
+
+  it('固定的砲：護盾、底盤上漆，砲管、彈鼓黑鋼', () => {
+    expect(fixedGunPainted(0.03, 1.1, 0.34)).toBe(true)
+    expect(fixedGunPainted(2.25, 0.19, 2.25)).toBe(true)
+    expect(fixedGunPainted(0.16, 0.42, 2.14)).toBe(false)
+    expect(fixedGunPainted(0.31, 0.3, 0.24)).toBe(false)
   })
 })

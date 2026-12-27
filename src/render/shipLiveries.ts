@@ -1,5 +1,7 @@
 import { ESSEX_GUN_MOUNTS } from '../specs/essexGunMounts'
 import { LST_GUN_MOUNTS } from '../specs/lstGunMounts'
+import { FLETCHER_GUN_MOUNTS, type ShipGunMount } from '../specs/shipGunMounts'
+import { WICHITA_GUN_MOUNTS } from '../specs/wichitaGunMounts'
 import type { ShipClassId } from '../world/ships'
 import type { ShipPartKind } from './shipParts'
 import type { ShipNumbersDef } from './shipNumbers'
@@ -19,6 +21,12 @@ import { LST_CAMO } from './lstCamo'
  * 零件種類的框是零件重心的範圍（遊戲座標：X 橫向、Y 上、艦首 −Z；`x` 比 |x|）。
  * 框與各艦 GLB 的零件位置一致，GLB 換了要跟著對。依順序取第一個符合的。
  */
+
+/** 自成節點的 40 mm 與 20 mm：砲座與砲管整件都是機砲 */
+function modelGunParts(mounts: Readonly<Record<string, ShipGunMount>>): Record<string, readonly ShipPartKind[]> {
+  return Object.fromEntries(Object.values(mounts).filter(mount => mount.modelNode && mount.tier !== 'flak')
+    .flatMap(mount => ['', '_barrel'].map(suffix => [mount.modelNode! + suffix, [{ name: 'aa', tone: 0.6, boxes: [{}] }]])))
+}
 
 /** GLB 材質在塗裝裡的角色：船身、甲板、細部（砲與小件） */
 export type ShipMaterialKind = 'body' | 'deck' | 'accent'
@@ -79,12 +87,6 @@ const FLETCHER_GUN_PARTS: readonly ShipPartKind[] = [
     { x: [0, 1], y: [2, 9.6], z: [-44, -28] },
     { x: [0, 1], y: [2, 9.6], z: [14, 44] },
   ] },
-  // 20 mm（砲身、砲管）與 40 mm（砲架、兩根砲管）
-  { name: 'aa', tone: 0.6, boxes: [
-    { x: [3, 6], z: [-27, -18] },
-    { x: [0, 1], y: [9.6, 12], z: [23, 28] },
-    { x: [4, 6], y: [3, 5], z: [13.5, 17.5] },
-  ] },
   // Mk37 射控台與雷達板
   { name: 'director', tone: 1.0, boxes: [{ x: [0, 1], y: [12, 19], z: [-22, -19] }] },
   // 前桅與桁
@@ -116,7 +118,12 @@ const FLETCHER_GUN_PARTS: readonly ShipPartKind[] = [
  */
 const FLETCHER: ShipLiveryDef = {
   kinds: { FLETCHER_Body: 'body', FLETCHER_Deck: 'deck', FLETCHER_Accent: 'accent' },
-  parts: { FLETCHER_Super: FLETCHER_SUPER_PARTS, FLETCHER_Guns: FLETCHER_GUN_PARTS },
+  parts: {
+    FLETCHER_Super: FLETCHER_SUPER_PARTS, FLETCHER_Guns: FLETCHER_GUN_PARTS,
+    // 會轉的 40 mm 與 20 mm 每座是獨立的節點，固定的合成一個
+    FLETCHER_FixedAA: [{ name: 'aa', tone: 0.6, boxes: [{}] }],
+    ...modelGunParts(FLETCHER_GUN_MOUNTS),
+  },
   /**
    * 艦首兩舷的白色舷號（1943 年 Measure 21 的照片：深色船身上的白字）。號碼是
    * Fletcher 級的頭六艘 DD-445…450 —— 1942–43 年都在所羅門群島。位置與字高是
@@ -190,18 +197,6 @@ const WICHITA_GUN_PARTS: readonly ShipPartKind[] = [
     { x: [0, 4], y: [6, 12.6], z: [-62, -33.5] },
     { x: [0, 4], y: [6.4, 10], z: [44, 60.5] },
   ] },
-  // 40 mm 八座、20 mm 十八座的砲身與砲管
-  { name: 'aa', tone: 0.6, boxes: [
-    { x: [5, 8], y: [10.5, 13], z: [-15.5, -10] },
-    { x: [4, 6.5], y: [7.5, 9.5], z: [-6, 5] },
-    { x: [0.8, 3.5], y: [6.5, 9], z: [-88, -83] },
-    { x: [5.5, 9.2], y: [6.5, 8.2], z: [-33.5, -27.5] },
-    { x: [4, 5.8], y: [8.4, 10], z: [28.5, 33] },
-    { x: [5, 6.2], y: [7, 8.2], z: [84, 88] },
-    { x: [2.5, 4.1], y: [16.5, 18], z: [-14.5, -12.5] },
-    { x: [2.5, 4.1], y: [11.7, 13], z: [26.5, 28.5] },
-    { x: [5, 6.3], y: [6.4, 7.5], z: [76.5, 77.6] },
-  ] },
   // 前後各一座方形射控與圓塔頂的測距儀
   { name: 'director', tone: 1.0, boxes: [
     { x: [0, 1], y: [18.5, 22.5], z: [-23, -14] },
@@ -229,6 +224,9 @@ const WICHITA: ShipLiveryDef = {
   kinds: { WICHITA_Body: 'body', WICHITA_Deck: 'deck', WICHITA_Accent: 'accent' },
   parts: {
     WICHITA_Super: WICHITA_SUPER_PARTS, WICHITA_Guns: WICHITA_GUN_PARTS,
+    // 會轉的 40 mm 與 20 mm 每座是獨立的節點，固定的合成一個
+    WICHITA_FixedAA: [{ name: 'aa', tone: 0.6, boxes: [{}] }],
+    ...modelGunParts(WICHITA_GUN_MOUNTS),
     // 5 吋砲每座是獨立的節點
     ...Object.fromEntries(['p1', 's1', 'p2', 's2', 'p3', 's3', 'p4', 's4'].flatMap(id =>
       ['', '_barrel'].map(suffix => [`WICHITA_5in_${id}${suffix}`, [{ name: 'secondary', tone: 0.8, boxes: [{}] }]]))),
@@ -303,16 +301,6 @@ const ESSEX_GUN_PARTS: readonly ShipPartKind[] = [
     { x: [16, 20], y: [15, 16.5], z: [-97, -86] },
     { x: [16, 20], y: [15, 16.5], z: [98, 109] },
   ] },
-  { name: 'aa', tone: 0.6, boxes: [
-    { x: [0, 1.6], y: [12, 14.5], z: [-131.5, -129] },
-    { x: [3.5, 5], y: [13, 15], z: [-130, -128] },
-    { x: [0, 1], y: [13, 15], z: [129, 131] },
-    { x: [3, 4], y: [9.5, 10.2], z: [129.5, 131] },
-    { x: [12, 13.6], y: [27.5, 29.5], z: [-26, -21] },
-    { x: [12, 13.6], y: [23.3, 25], z: [9, 19] },
-    { x: [12, 13.6], y: [23, 24.7], z: [-34, -33] },
-    { x: [17, 23], y: [9.5, 16.5] },
-  ] },
   { name: 'anchor', tone: 0.8, boxes: [{ x: [3, 5.5], y: [8, 9.9], z: [-126, -123] }] },
   // 纜索捲筒、起錨機、繫纜樁、艦島外側的排汽管
   { name: 'fitting', tone: 0.9, boxes: [{}] },
@@ -332,6 +320,7 @@ const ESSEX: ShipLiveryDef = {
   parts: {
     ESSEX_Island: ESSEX_ISLAND_PARTS,
     ESSEX_Guns: ESSEX_GUN_PARTS,
+    ESSEX_FixedAA: [{ name: 'aa', tone: 0.6, boxes: [{}] }],
     ESSEX_Hangar: [{ name: 'hangar', tone: 1.0, boxes: [{}] }],
     ESSEX_Boats: [{ name: 'boat', tone: 1.4, boxes: [{}] }],
     ...Object.fromEntries(Object.values(ESSEX_GUN_MOUNTS).flatMap(mount =>

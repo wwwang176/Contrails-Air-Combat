@@ -99,30 +99,30 @@ const SHIPS: readonly (readonly [ShipClassId, Readonly<Record<string, number>>])
   // 細件 26 是上層結構與砲械兩張表合計
   ['fletcher', {
     bridge: 3, house: 11, tub: 8, boat: 2, funnel: 3, fitting: 26,
-    gun: 16, torpedo: 5, aa: 19, rack: 20, anchor: 8, guard: 8, mast: 2, director: 5,
+    gun: 16, torpedo: 5, aa: 101, rack: 20, anchor: 8, guard: 8, mast: 2, director: 5,
     searchlight: 4, davit: 8, mouth: 2,
   }],
   // 砲桶 12（艏樓 20 mm 2、翼台 40 mm 2、舯部 20 mm 8）、小艇 4、煙囪 2、
   // 砲座 4（三座主砲、吊車座）、艦橋 5（艦橋兩層、翼台、艦尾射控塔、後塔）、
   // 甲板室 12；
   // 主砲 12（三座砲塔各三根砲管）、副砲 16（八座 5 吋的砲身與砲管）、
-  // 機砲 26（40 mm 兩座各一架兩管、20 mm 十座各一身一管）、桅 5（前桅三件、主桅兩件）、
+  // 機砲（40 mm 八座、會轉的 20 mm 十座、固定的八座）、桅 5（前桅三件、主桅兩件）、
   // 射控 1、彈射器 2、吊車 3
   ['wichita', {
-    house: 53, tub: 20, bridge: 11, funnel: 4, barbette: 5, boat: 4, turret: 18, aa: 66, catapult: 5, fitting: 45,
+    house: 53, tub: 20, bridge: 11, funnel: 4, barbette: 5, boat: 4, turret: 18, aa: 364, catapult: 3, fitting: 45,
     director: 9, mast: 13, crane: 23, mouth: 2, secondary: 40,
   }],
   ['essex', {
     bridge: 9, funnel: 1, tub: 7, barbette: 10, director: 18, mouth: 2, mast: 7, radar: 12, radio: 100,
-    gallery: 23, sponson: 18, hangar: 19, boat: 11, fitting: 31, anchor: 6, gun: 44, aa: 342,
+    gallery: 23, sponson: 18, hangar: 19, boat: 11, fitting: 31, anchor: 6, gun: 44, aa: 1015,
   }],
   // 船殼 4（船殼、兩扇艏門、防浪牆）、艏錨 8、砲桶 14（八座與兩根柱，加艉甲板兩舷 40 mm 的桶與柱）、
   // 艦橋 2（艦橋、指揮塔）、甲板室 3（前後甲板室、艙口）、桅 15（主桅三件、兩座指揮桶塔各六件）、小艇 2、
   // 細件 56（欄杆 3、立柱 24、蘑菇通風口 12、通風管 3、艇架 8、絞盤 2、繫纜樁 4）、
   // 絞盤間 4、艉 22（護欄 2、斜撐 10、舵與舵桿 4、艉錨 6）、固定的 40 mm 4；
-  // 砲 24（四座 40 mm 各三件、四座 20 mm 各三件）、救生筏 8、黑色的開口 4（艏門通道、甲板室、艦橋、指揮塔）
+  // 砲 124（四座雙聯裝 40 mm 與四座 20 mm）、救生筏 8、黑色的開口 4（艏門通道、甲板室、艦橋、指揮塔）
   ['lst', {
-    hull: 4, anchor: 8, tub: 14, bridge: 2, house: 3, mast: 15, boat: 2, fitting: 56, winchroom: 4, stern: 22, gun: 4, aa: 24,
+    hull: 4, anchor: 8, tub: 14, bridge: 2, house: 3, mast: 15, boat: 2, fitting: 56, winchroom: 4, stern: 22, gun: 4, aa: 124,
     raft: 8, hold: 4,
   }],
 ]

@@ -1054,14 +1054,50 @@ if (uShipSkin > 0.5) {
     rust += 0.55 * smoothstep(0.35, 0.95, mid.w + 0.7 * fine.w);
     rough = 0.6;
   } else if (${is(K.aa)}) {
-    col = mix(vec3(0.03, 0.033, 0.038), uShipPaint * 0.8, step(0.55, vSkinSize.x) * step(0.8, vSkinSize.y)) * (1.0 + 0.3 * mid.w);
-    grime += 0.4 * smoothstep(0.1, 0.6, mid.w + 0.6 * fine.w);
-    rough = 0.42;
-    metal = 0.35;
-#ifdef SHIP_FLIGHT
-    // 護盾是上漆的鋼板
-    metal *= 1.0 - step(0.55, vSkinSize.y) * step(1.0, max(vSkinSize.x, vSkinSize.z)) * step(min(vSkinSize.x, vSkinSize.z), 0.75);
-#endif
+    vec3 c = vSkinPart - 0.5 * vSkinSize;
+    float thin = min(vSkinSize.x, min(vSkinSize.y, vSkinSize.z));
+    // 到零件外框最近的稜：兩個方向都貼邊才算
+    vec3 e = 0.5 * vSkinSize - abs(c);
+    float rim = e.x + e.y + e.z - max(e.x, max(e.y, e.z));
+    if (vSkinKind.y > 0.0) {
+      // 砲架、護盾、座位與傳動箱是船漆
+      col = uShipPaint * 0.88 * (1.0 + 0.2 * big.w + 0.14 * mid.w + 0.06 * fine.w * near);
+      if (thin < 0.06 && vSkinSize.y > 0.9) {
+        // 護盾：沿邊一排鉚釘
+        float u = vSkinSize.x > vSkinSize.z ? c.x : c.z, wide = 0.5 * max(vSkinSize.x, vSkinSize.z), tall = 0.5 * vSkinSize.y;
+        vec2 p = vec2(abs(abs(u) - wide + 0.05), (fract(c.y / 0.16) - 0.5) * 0.16);
+        float dot0 = shipFill(length(p) - 0.013, 0.013, px);
+        col = mix(col, col * 0.45, dot0);
+        col = mix(col, uShipPaint * 1.7, 0.6 * shipLine(min(wide - abs(u), tall - abs(c.y)), 0.014, px));
+        rust += 0.5 * shipRun(u + 0.1, tall - c.y, 0.17, 0.5, 131.0, px);
+      } else {
+        col = mix(col, vec3(0.15, 0.155, 0.16), 0.55 * shipLine(rim, 0.014, px) * smoothstep(-0.3, 0.4, mid.w + fine.w));
+        grime += 0.45 * (1.0 - smoothstep(0.0, 0.3, vSkinPart.y + 0.1 * fine.w));
+      }
+      grime += 0.3 * smoothstep(0.1, 0.6, mid.w + 0.6 * fine.w);
+      rough = 0.6;
+    } else {
+      // 砲管、砲尾、彈鼓：發黑的鋼，稜邊磨亮
+      vec3 steel = vec3(0.03, 0.033, 0.038), bare = vec3(0.13, 0.135, 0.14);
+      col = steel * (1.0 + 0.3 * mid.w);
+      if (vSkinSize.z > 0.6 && vSkinSize.z < 0.8 && vSkinSize.x > 0.14 && vSkinSize.x < 0.19) {
+        // 40 mm 砲管根部的復進簧：一圈一圈，凹處全黑
+        float coil = 0.5 + 0.5 * cos(6.2832 * vSkinPart.z / 0.075);
+        col = mix(steel * 1.2, mix(steel * 0.25, bare, smoothstep(0.35, 0.8, coil)), 1.0 - smoothstep(0.02, 0.05, px));
+      } else if (vSkinSize.z > 0.6 && vSkinSize.x > 0.08 && vSkinSize.x < 0.12) {
+        // 20 mm 砲管的散熱套：一排開孔
+        float hole = length(vec2((fract(vSkinPart.z / 0.09) - 0.5) * 0.09, W.x > W.y ? c.y : c.x)) - 0.018;
+        col = mix(col * 1.5, steel * 0.25, shipFill(hole, 0.018, px));
+      } else if (vSkinSize.z > 1.0) {
+        // 砲口的喇叭燻黑，管身曬淡
+        col = mix(steel * 0.5, steel * 1.7, smoothstep(0.15, 0.4, vSkinPart.z));
+      } else {
+        col = mix(col, bare, 0.6 * shipLine(rim, 0.012, px));
+      }
+      grime += 0.3 * smoothstep(0.1, 0.6, mid.w + 0.6 * fine.w);
+      rough = 0.42;
+      metal = 0.35;
+    }
   } else if (${is(K.director)}) {
     if (vSkinSize.x < 2.2 && vSkinSize.y < 1.2 && vSkinSize.x > 0.5 && at.y > vSkinPart.y + 16.0) {
       // 雷達的反射面：橫的鐵條與框，中間看得到後面
