@@ -215,10 +215,10 @@ const SURFACE = /* glsl */ `
     diffuseColor.rgb = col;
     pitBump = -0.00006 * fine.b * close;
   } else if (${k(PIT.leather)}) {
-    float fold = 1.0 - smoothstep(0.0, 0.07, abs(mid.a - 0.5)) ;
+    float fold = (1.0 - smoothstep(0.0, 0.035, abs(mid.a - 0.5))) * smoothstep(0.45, 0.75, large.a);
     float pores = fine.g;
     vec3 col = diffuseColor.rgb * (0.78 + 0.45 * mid.r);
-    col *= 1.0 - 0.38 * fold;
+    col *= 1.0 - 0.20 * fold;
     float rubbed = clamp(pitRim(edge, 0.004 + 0.012 * mid.a) * 0.8 + 0.7 * smoothstep(0.5, 0.85, large.r * 0.6 + mid.r * 0.4) * worn, 0.0, 1.0);
     col = mix(col, col * 1.7 + vec3(0.05, 0.036, 0.022), 0.6 * rubbed);
     col = mix(col, PIT_GRIME, 0.6 * corner);
