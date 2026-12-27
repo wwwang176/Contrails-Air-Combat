@@ -162,4 +162,28 @@ export const COCKPITS: Readonly<Record<string, CockpitConfig>> = {
       ticks: [[0, 17.5, 7, 2.4], [90, 17.5, 7, 2.4], [180, 17.5, 7, 2.4], [270, 17.5, 7, 2.4]],
     },
   },
+  a6m5: {
+    eye: [0, 0.893, 0.8],
+    clipX: 0.47,
+    ownFrames: false,
+    engine: { map: [18, 40], rpm: [1100, 2700] },
+    ball: 0.017,
+    compass: true,
+    needles: {
+      Needle_Asi: { src: 'ias_kt', table: [[40, -155], [340, 520]] },
+      Needle_Alt: { src: 'alt_m', table: [[0, 180], [12000, 1044]] },
+      Needle_Climb: { src: 'climb_ms', table: [[-10, -270], [10, 90]] },
+      Needle_Man: { src: 'map', table: [[14.172, -180], [41.731, 135]] },
+      Needle_Rpm: { src: 'rpm', table: [[0, -150], [3500, 150]] },
+      Needle_Turn: { src: 'turn_dps', table: [[-5, -40], [5, 40]] },
+    },
+    sight: {
+      width: 1.8,
+      color: [1, 0.56, 0.5],
+      dot: 0,
+      rings: [8.7, 26.2, 61.1, 78.5],
+      dashed: [[43.6, 24, 7.5]],
+      spokes: [[0, 0, 78.5], [90, 0, 78.5], [180, 0, 78.5], [270, 0, 78.5], [45, 8.7, 78.5], [135, 8.7, 78.5], [225, 8.7, 78.5], [315, 8.7, 78.5]],
+    },
+  },
 }

@@ -38,7 +38,7 @@ export function reticleParts(r: Reticle): string[] {
  * 反射瞄準具的玻璃。光環在無限遠：照「視線與機軸的夾角」畫，頭移動時不會跟著玻璃跑。
  *
  * 【線的寬度照 mil 算，比一個像素細就照一個像素畫】不然遠看會斷；反過來抗鋸齒也不會把線撐粗。
- * 線蓋掉七成後面的東西再加上自己的顏色：純加色的話疊在亮的天空上會變成白的。玻璃本身只加一層淡淡的反光。
+ * 線蓋掉九成後面的東西再加上自己的顏色：純加色的話疊在亮的天空上會變成白的。玻璃本身只加一層淡淡的反光。
  */
 export function createSightMaterial(r: Reticle): ShaderMaterial {
   return new ShaderMaterial({
@@ -73,7 +73,7 @@ void main() {
   a *= step(0.0, ahead);
   vec2 e = min(vUv, 1.0 - vUv);
   float edge = 1.0 - smoothstep(0.0, 0.03, min(e.x, e.y));
-  gl_FragColor = vec4(vec3(${r.color.map(n).join(', ')}) * a * ${n(LINE_GAIN)} + vec3(0.05, 0.065, 0.07) * (0.3 + edge), a * 0.7);
+  gl_FragColor = vec4(vec3(${r.color.map(n).join(', ')}) * a * ${n(LINE_GAIN)} + vec3(0.05, 0.065, 0.07) * (0.3 + edge), a * 0.92);
 }`,
     uniforms: { uForward: { value: new Vector3() }, uRight: { value: new Vector3() }, uUp: { value: new Vector3() } },
   })
