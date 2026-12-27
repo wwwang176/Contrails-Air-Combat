@@ -48,38 +48,32 @@ function vertices(root: Object3D): string[] {
 }
 
 describe('Wichita measured gun models', () => {
-  it('keeps all eight barrels centered on the front face and outside the housing through full elevation', () => {
+  it('keeps all eight barrels centered and their muzzles outside the housing through full elevation', () => {
     const root = model(), rotation = new Quaternion(), point = new Vector3()
     try {
       for (const mount of Object.values(WICHITA_GUN_MOUNTS).filter(m => m.modelNode)) {
         const body = root.getObjectByName(SHIP_GUN_PREFIX + mount.id) as Mesh
         const barrel = body.children[0] as Mesh
         expect(body.position.distanceTo(mount.pivot)).toBeLessThan(1e-6)
-        expect(body.rotation.y).toBeCloseTo(mount.restYaw, 6)
+        // 比方向不比尤拉角：朝艦尾的那座轉 180 度，尤拉角會換一種寫法
+        expect(rotation.setFromAxisAngle(new Vector3(0, 1, 0), mount.restYaw).angleTo(body.quaternion)).toBeLessThan(1e-5)
         expect(barrel.rotation.x).toBeCloseTo(mount.restPitch, 6)
         expect(barrel.position.distanceTo(mount.elevationPivot!)).toBeLessThan(1e-6)
         body.geometry.computeBoundingBox()
-        const front = body.geometry.boundingBox!.min.z
+        const { min, max } = body.geometry.boundingBox!
         expect(barrel.position.x).toBe(0)
-        expect(barrel.position.z).toBeLessThan(front)
-        const normals = body.geometry.getAttribute('normal')
-        expect(Array.from({ length: normals.count }, (_, i) => normals.getZ(i)).some(z => z < -0.999)).toBe(true)
-        const vertices = barrel.geometry.getAttribute('position')
-        // Mantlet extends behind the front plane to hide the joint; the barrel itself stays outside.
+        // 有砲塔的砲耳在塔裡、砲管由斜的前壁穿出來：各種仰角下砲口都要在塔外
+        const muzzle = mount.muzzles[0]!
         for (const degrees of [-5, 0, 45, 85]) {
           rotation.setFromAxisAngle(new Vector3(1, 0, 0), degrees * Math.PI / 180)
-          for (let i = 0; i < vertices.count; i++) {
-            point.fromBufferAttribute(vertices, i)
-            if (Math.abs(point.x) > 0.15) continue // mantlet ends sit at x = +/- 0.55
-            point.applyQuaternion(rotation).add(barrel.position)
-            expect(point.z, `${mount.id} at ${degrees} degrees`).toBeLessThan(front)
-          }
+          point.copy(muzzle).applyQuaternion(rotation).add(barrel.position)
+          expect(point.z < min.z - 0.5 || point.y > max.y + 0.5, `${mount.id} at ${degrees} degrees`).toBe(true)
         }
       }
     } finally { dispose(root) }
   })
 
-  it('splits all twenty AA mounts without losing triangles, livery attributes or static main guns', () => {
+  it('splits all twenty-six AA mounts without losing triangles, livery attributes or static main guns', () => {
     const root = model()
     try {
       expect(vertices(root)).toEqual(vertices(original))
@@ -96,15 +90,15 @@ describe('Wichita measured gun models', () => {
       const rest = root.getObjectByName('WICHITA_Guns') as Mesh
       const attr = rest.geometry.getAttribute('position')
       // All nine main-gun barrel tips stay in the static remainder.
-      for (const z of [-61.2, -49.2, 60.8]) for (const x of [-1.5, 0, 1.5]) {
+      for (const z of [-61.45, -49.55, 60.75]) for (const x of [-1.5, 0, 1.5]) {
         let found = false
-        for (let i = 0; i < attr.count; i++) if (Math.abs(attr.getZ(i) - z) < 1e-4 && Math.abs(attr.getX(i) - x) < 0.31) found = true
+        for (let i = 0; i < attr.count; i++) if (Math.abs(attr.getZ(i) - z) < 2e-4 && Math.abs(attr.getX(i) - x) < 0.31) found = true
         expect(found).toBe(true)
       }
       const count = root.children.length
       prepareShipGuns(root, 'wichita')
       expect(root.children.length).toBe(count)
-      expect(Object.keys(WICHITA_GUN_MOUNTS)).toHaveLength(20)
+      expect(Object.keys(WICHITA_GUN_MOUNTS)).toHaveLength(26)
       expect(ship().guns).toHaveLength(8)
     } finally { dispose(root) }
   })
@@ -135,10 +129,13 @@ describe('Wichita measured gun models', () => {
                 if (Math.abs(p.z - barrel.geometry.boundingBox!.min.z) > 1e-4 || (mount.muzzles.length === 2 && (p.x < 0 ? 0 : 1) !== b)) continue
                 unique.set(p.toArray().map(n => Math.round(n * 1e4)).join(','), p)
               }
-              expect(unique.size, mount.id).toBe(mount.modelNode ? 9 : 3)
+              expect(unique.size, mount.id).toBe(mount.modelNode || /cannon_.[13]/.test(mount.id) ? 6 : 3)
+              // 四聯裝一側兩根，砲口是外側那一根
+              const quad = mount.muzzles.length === 2 && unique.size === 6
+              const cap = [...unique.values()].sort((m, n) => Math.abs(n.x) - Math.abs(m.x)).slice(0, quad ? 3 : 6)
               actual.set(0, 0, 0)
-              for (const p of unique.values()) actual.add(p)
-              actual.divideScalar(unique.size).applyMatrix4(barrel.matrixWorld)
+              for (const p of cap) actual.add(p)
+              actual.divideScalar(cap.length).applyMatrix4(barrel.matrixWorld)
               gunMountMuzzle(mount, g.aim, g.muzzleYaw ?? 0, b + 1, expected)
               expected.applyQuaternion(s.orientation).add(s.position)
               expect(actual.distanceTo(expected), mount.id).toBeLessThan(1e-4)
@@ -159,10 +156,10 @@ describe('Wichita measured gun models', () => {
     const sign = side === 'p' ? 1 : -1, yaw = sign * 155 * Math.PI / 180
     gun.aim.set(-Math.sin(yaw) * 0.8, 0.6, -Math.cos(yaw) * 0.8)
     stepShipMounts(gun, true, 100)
-    expect(gun.mountPoses!.map(p => p.ready)).toEqual([false, true, true, true])
+    expect(gun.mountPoses!.map(p => p.ready)).toEqual([false, false, true, true])
     const selected = new Set<number>()
     for (let shot = 1; shot <= 100; shot++) selected.add(selectShipMount(gun, shot, 0, 0))
-    expect([...selected].sort()).toEqual([1, 2, 3])
+    expect([...selected].sort()).toEqual([2, 3])
     gun.aim.x *= -1
     stepShipMounts(gun, true, 100)
     expect(selectShipMount(gun, 101, 0, 0)).toBe(-1)

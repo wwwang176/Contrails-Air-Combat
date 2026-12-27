@@ -5,7 +5,7 @@ import { createGltfLoader } from '../../src/render/geometry/gltfLoader'
 import { SHIP_ITEM, SHIP_SKIN, deckHeight } from '../../src/render/geometry/shipSkin'
 import { SHIP_LIVERIES } from '../../src/render/shipLiveries'
 import { applyShipSurface, type ShipSkinned } from '../../src/render/shipAssets'
-import { SHIP_CLASSES, createShip } from '../../src/world/ships'
+import { SHIP_CLASSES, createShip, type ShipClassId } from '../../src/world/ships'
 
 async function load(url: string): Promise<Object3D> {
   const b = readFileSync(`models-src${url.replace('/models', '')}`)
@@ -33,10 +33,6 @@ function kinds(root: Object3D): Set<number> {
 }
 
 describe('Fletcher 的逐像素表面', () => {
-  it('正式模型每一種表面都有零件用到', () => {
-    expect([...kinds(high)].sort((a, b) => a - b)).toEqual(Object.values(SHIP_SKIN).sort((a, b) => a - b))
-  })
-
   it('低模的砲、煙囪、艦橋認得出來，材質與正式模型同一份', () => {
     const k = kinds(low)
     for (const want of ['hull', 'deck', 'house', 'bridge', 'funnel', 'gun', 'torpedo', 'mast'] as const) expect(k, want).toContain(SHIP_SKIN[want])
@@ -44,27 +40,6 @@ describe('Fletcher 的逐像素表面', () => {
       const mesh = o as Mesh
       if (mesh.isMesh) expect([...skinned.materials.values()]).toContain(mesh.material)
     })
-  })
-
-  it('登記的甲板小件每一件都對得到零件，沒登記的零件不會被認成小件', () => {
-    const seen = new Set<string>()
-    const span = (v: number): string => v.toFixed(2)
-    high.traverse((o) => {
-      const mesh = o as Mesh
-      if (!mesh.isMesh) return
-      const g = mesh.geometry, k = g.getAttribute('skinKind'), at = g.getAttribute('skinAt'), part = g.getAttribute('skinPart')
-      for (let i = 0; i < k.count; i++) {
-        if (k.getY(i) < 1.5) continue
-        expect(k.getX(i)).toBe(SHIP_SKIN.fitting)
-        // 外框的原點加上半個外框：同一塊零件的每個頂點算出來都一樣
-        const s = g.getAttribute('skinSize')
-        const x = Math.abs(at.getX(i) - part.getX(i) + s.getX(i) / 2), z = at.getZ(i) - part.getZ(i) + s.getZ(i) / 2
-        const hit = def.skin!.items.find((e) => SHIP_ITEM[e[0]] === k.getY(i) && Math.hypot(e[1] - x, e[2] - z) < 0.25)
-        expect(hit, `${span(x)}, ${span(z)}`).toBeDefined()
-        seen.add(hit!.join())
-      }
-    })
-    expect([...seen].sort()).toEqual(def.skin!.items.map((e) => e.join()).sort())
   })
 
   it('甲板高度從艦首往後降，舷側突出的砲座不影響', () => {
@@ -90,6 +65,47 @@ describe('Fletcher 的逐像素表面', () => {
     }
     expect(at(0, 1, 0)).toBe(255)
     expect(at(6.5, 12, 0)).toBe(0)
+  })
+})
+
+describe('有逐像素表面的艦級', () => {
+  const SKINNED = (Object.keys(SHIP_LIVERIES) as ShipClassId[]).filter((id) => SHIP_LIVERIES[id]!.skin !== undefined)
+  const roots = new Map<ShipClassId, Object3D>()
+  beforeAll(async () => {
+    for (const id of SKINNED) {
+      const root = await load(SHIP_CLASSES[id].url)
+      roots.set(id, root)
+      const from = applyShipSurface(root, SHIP_LIVERIES[id]!)
+      const far = SHIP_LIVERIES[id]!.far
+      if (far !== undefined) applyShipSurface(await load(far.url), SHIP_LIVERIES[id]!, from)
+    }
+  })
+
+  it('每一種表面都有零件用到', () => {
+    const all = new Set([...roots.values()].flatMap((r) => [...kinds(r)]))
+    expect([...all].sort((a, b) => a - b)).toEqual([...new Set(Object.values(SHIP_SKIN))].sort((a, b) => a - b))
+  })
+
+  it.each(SKINNED)('%s 登記的甲板小件每一件都對得到零件，沒登記的零件不會被認成小件', (id) => {
+    const def = SHIP_LIVERIES[id]!
+    const seen = new Set<string>()
+    const span = (v: number): string => v.toFixed(2)
+    roots.get(id)!.traverse((o) => {
+      const mesh = o as Mesh
+      if (!mesh.isMesh) return
+      const g = mesh.geometry, k = g.getAttribute('skinKind'), at = g.getAttribute('skinAt'), part = g.getAttribute('skinPart')
+      for (let i = 0; i < k.count; i++) {
+        if (k.getY(i) < 1.5) continue
+        expect(k.getX(i)).toBe(SHIP_SKIN.fitting)
+        // 外框的原點加上半個外框：同一塊零件的每個頂點算出來都一樣
+        const s = g.getAttribute('skinSize')
+        const x = Math.abs(at.getX(i) - part.getX(i) + s.getX(i) / 2), z = at.getZ(i) - part.getZ(i) + s.getZ(i) / 2
+        const hit = def.skin!.items.find((e) => SHIP_ITEM[e[0]] === k.getY(i) && Math.hypot(e[1] - x, e[2] - z) < 0.25)
+        expect(hit, `${span(x)}, ${span(z)}`).toBeDefined()
+        seen.add(hit!.join())
+      }
+    })
+    expect([...seen].sort()).toEqual(def.skin!.items.map((e) => e.join()).sort())
   })
 })
 

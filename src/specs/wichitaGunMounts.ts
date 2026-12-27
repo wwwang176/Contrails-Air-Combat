@@ -1,38 +1,54 @@
 import { Vector3 } from 'three'
 import { createShipGunMount as mount, type ShipGunMount } from './shipGunMounts'
 
-/** Physical rig authored by scripts/rig-wichita-five-inch.mjs, validated against the GLB. */
-function fiveInch(id: string, pivot: Vector3, sector: readonly [number, number]): ShipGunMount {
+/**
+ * 5 吋砲：四座有砲塔、四座開放式。兩舷六座朝外停放；中線兩座的停放朝向由
+ * `centre` 給。停放姿態與射界決定多久能開火，所以各組的反應時間與總射界不隨砲位改變。
+ */
+function fiveInch(id: string, pivot: Vector3, sector: readonly [number, number], enclosed: boolean, centre?: number): ShipGunMount {
   return {
     id, tier: 'flak', pivot, modelNode: 'WICHITA_5in_' + id.slice(5),
-    elevationPivot: new Vector3(0, 0, -1.75),
-    muzzles: [new Vector3(0, 0, -Math.hypot(2.45, 0.7, 2.05))],
-    restYaw: Math.atan2(2.45, 2.05) * (pivot.x < 0 ? 1 : -1),
-    restPitch: Math.atan2(0.7, Math.hypot(2.45, 2.05)),
+    elevationPivot: new Vector3(0, 0, enclosed ? -1.55 : 0),
+    muzzles: [new Vector3(0, 0, enclosed ? -3.85 : -4.75)],
+    restYaw: centre ?? Math.atan2(2.45, 2.05) * Math.sign(-pivot.x),
+    restPitch: centre === undefined ? Math.atan2(0.7, Math.hypot(2.45, 2.05)) : 0,
     yawSectors: [[sector[0] * Math.PI / 180, sector[1] * Math.PI / 180]],
   }
 }
 
 /**
- * Wichita GLB measurements in ship coordinates. Twenty AA mounts share eight batteries.
- * Conservative outward firing sectors avoid the bridge, funnels and opposite deck.
- * The forward 5-inch pair stops at 140 degrees to clear the structure astern.
- * The model has TWO barrels per 40 mm mount: use both visible muzzles, keeping battery cadence.
+ * Wichita GLB measurements in ship coordinates. Twenty-six AA mounts share eight batteries.
+ * Firing sectors clear the bridge, funnels and turrets. Each battery covers the same union of
+ * bearings as before, and cadence belongs to the battery, so extra mounts add no firepower.
+ * The centreline 5-inch mounts belong to one side each: forward to port, aft to starboard.
+ * 40 mm: mounts 1 and 3 are quadruple, 2 and 4 twin; the outer barrels are the muzzles.
  * The three 8-inch main turrets remain static; they have no existing weapon simulation.
  */
 export const WICHITA_GUN_MOUNTS: Readonly<Record<string, ShipGunMount>> = {
-  flak_p1: fiveInch('flak_p1', new Vector3(-6.1, 7.3, -31.3), [10, 140]),
-  flak_s1: fiveInch('flak_s1', new Vector3(6.1, 7.3, -31.3), [-140, -10]),
-  flak_p2: fiveInch('flak_p2', new Vector3(-7, 9.73, -19.2), [10, 170]),
-  flak_s2: fiveInch('flak_s2', new Vector3(7, 9.73, -19.2), [-170, -10]),
-  flak_p3: fiveInch('flak_p3', new Vector3(-5.3, 9.72, 31.2), [10, 170]),
-  flak_s3: fiveInch('flak_s3', new Vector3(5.3, 9.72, 31.2), [-170, -10]),
-  flak_p4: fiveInch('flak_p4', new Vector3(-5.25, 7.9, 87.6), [10, 175]),
-  flak_s4: fiveInch('flak_s4', new Vector3(5.25, 7.9, 87.6), [-175, -10]),
-  autocannon_p1: mount('autocannon_p1', 'autocannon', new Vector3(-6.3, 11.68, -12.2), new Vector3(-6.3, 11.68, -11.9), new Vector3(-6.3, 12.2, -14.8),
-    [-7.35, 9.97, -13.45, -5.25, 11.95, -10.95], [-6.7236, 11.5963, -14.815, -5.8764, 12.2418, -11.8925], 0.35, [[10, 170]]),
-  autocannon_s1: mount('autocannon_s1', 'autocannon', new Vector3(6.3, 11.68, -12.2), new Vector3(6.3, 11.68, -11.9), new Vector3(6.3, 12.2, -14.8),
-    [5.25, 9.97, -13.45, 7.35, 11.95, -10.95], [5.8764, 11.5963, -14.815, 6.7236, 12.2418, -11.8925], 0.35, [[-170, -10]]),
+  flak_p1: fiveInch('flak_p1', new Vector3(0, 12.54, -28.2), [26, 140], true, 0),
+  flak_s1: fiveInch('flak_s1', new Vector3(0, 10.17, 40.4), [-115, -40], true, Math.PI),
+  flak_p2: fiveInch('flak_p2', new Vector3(-7, 10.01, -17.7), [10, 145], true),
+  flak_s2: fiveInch('flak_s2', new Vector3(7, 10.01, -17.7), [-145, -10], true),
+  flak_p3: fiveInch('flak_p3', new Vector3(-7.9, 7.35, 12.5), [10, 170], false),
+  flak_s3: fiveInch('flak_s3', new Vector3(7.9, 7.35, 12.5), [-170, -10], false),
+  flak_p4: fiveInch('flak_p4', new Vector3(-7.9, 7.35, 24.2), [10, 175], false),
+  flak_s4: fiveInch('flak_s4', new Vector3(7.9, 7.35, 24.2), [-175, -10], false),
+  autocannon_p1: mount('autocannon_p1', 'autocannon', new Vector3(-6.4, 11.75, -12.2), new Vector3(-6.4, 11.75, -12.5), new Vector3(-6.4, 12.1624, -14.8),
+    [-7.45, 10.25, -13.45, -5.35, 12.02, -10.95], [-7.0936, 11.6663, -14.815, -5.7064, 12.2042, -12.4925], 0.62, [[10, 170]]),
+  autocannon_s1: mount('autocannon_s1', 'autocannon', new Vector3(6.4, 11.75, -12.2), new Vector3(6.4, 11.75, -12.5), new Vector3(6.4, 12.1624, -14.8),
+    [5.35, 10.25, -13.45, 7.45, 12.02, -10.95], [5.7064, 11.6663, -14.815, 7.0936, 12.2042, -12.4925], 0.62, [[-170, -10]]),
+  autocannon_p2: mount('autocannon_p2', 'autocannon', new Vector3(-6.15, 7.28, -31.2), new Vector3(-6.15, 7.28, -31.5), new Vector3(-6.15, 7.6924, -33.8),
+    [-6.95, 5.78, -32.45, -5.35, 7.55, -29.95], [-6.5236, 7.1963, -33.815, -5.7764, 7.7342, -31.4925], 0.3, [[10, 125]]),
+  autocannon_s2: mount('autocannon_s2', 'autocannon', new Vector3(6.15, 7.28, -31.2), new Vector3(6.15, 7.28, -31.5), new Vector3(6.15, 7.6924, -33.8),
+    [5.35, 5.78, -32.45, 6.95, 7.55, -29.95], [5.7764, 7.1963, -33.815, 6.5236, 7.7342, -31.4925], 0.3, [[-125, -10]]),
+  autocannon_p3: mount('autocannon_p3', 'autocannon', new Vector3(-4.85, 9.36, 31.2), new Vector3(-4.85, 9.36, 30.9), new Vector3(-4.85, 9.7724, 28.6),
+    [-5.9, 7.86, 29.95, -3.8, 9.63, 32.45], [-5.5436, 9.2763, 28.585, -4.1564, 9.8142, 30.9075], 0.62, [[20, 170]]),
+  autocannon_s3: mount('autocannon_s3', 'autocannon', new Vector3(4.85, 9.36, 31.2), new Vector3(4.85, 9.36, 30.9), new Vector3(4.85, 9.7724, 28.6),
+    [3.8, 7.86, 29.95, 5.9, 9.63, 32.45], [4.1564, 9.2763, 28.585, 5.5436, 9.8142, 30.9075], 0.62, [[-170, -20]]),
+  autocannon_p4: mount('autocannon_p4', 'autocannon', new Vector3(-5.5, 7.66, 87), new Vector3(-5.5, 7.66, 86.7), new Vector3(-5.5, 8.0724, 84.4),
+    [-6.3, 6.16, 85.75, -4.7, 7.93, 88.25], [-5.8736, 7.5763, 84.385, -5.1264, 8.1142, 86.7075], 0.3, [[20, 170]]),
+  autocannon_s4: mount('autocannon_s4', 'autocannon', new Vector3(5.5, 7.66, 87), new Vector3(5.5, 7.66, 86.7), new Vector3(5.5, 8.0724, 84.4),
+    [4.7, 6.16, 85.75, 6.3, 7.93, 88.25], [5.1264, 7.5763, 84.385, 5.8736, 8.1142, 86.7075], 0.3, [[-170, -20]]),
   mg_p1: mount('mg_p1', 'mg', new Vector3(-1.5, 8.22, -85.2), new Vector3(-1.6, 8.22, -85.25), new Vector3(-3.05, 8.67, -85.6),
     [-1.92, 6.8608, -85.62, -1.08, 8.35, -84.78], [-3.0682, 8.1578, -85.6525, -1.5777, 8.7011, -85.1931], 0, [[10, 170]]),
   mg_s1: mount('mg_s1', 'mg', new Vector3(1.5, 8.22, -85.2), new Vector3(1.6, 8.22, -85.25), new Vector3(3.05, 8.67, -85.6),
@@ -58,8 +74,8 @@ export const WICHITA_GUN_MOUNTS: Readonly<Record<string, ShipGunMount>> = {
 export const WICHITA_GUN_GROUPS: Readonly<Record<string, readonly ShipGunMount[]>> = {
   flak_p: [1, 2, 3, 4].map(n => WICHITA_GUN_MOUNTS[`flak_p${n}`]!),
   flak_s: [1, 2, 3, 4].map(n => WICHITA_GUN_MOUNTS[`flak_s${n}`]!),
-  autocannon_p: [WICHITA_GUN_MOUNTS.autocannon_p1!],
-  autocannon_s: [WICHITA_GUN_MOUNTS.autocannon_s1!],
+  autocannon_p: [1, 2, 3, 4].map(n => WICHITA_GUN_MOUNTS[`autocannon_p${n}`]!),
+  autocannon_s: [1, 2, 3, 4].map(n => WICHITA_GUN_MOUNTS[`autocannon_s${n}`]!),
   mg_pf: [WICHITA_GUN_MOUNTS.mg_p1!],
   mg_pa: [2, 3, 4, 5].map(n => WICHITA_GUN_MOUNTS[`mg_p${n}`]!),
   mg_sf: [WICHITA_GUN_MOUNTS.mg_s1!],

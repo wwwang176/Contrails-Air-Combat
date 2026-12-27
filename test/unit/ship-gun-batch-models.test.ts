@@ -27,7 +27,7 @@ it.each(['fletcher', 'wichita', 'lst'] as const)('%s batches its physical guns w
     const batches = root.children.filter(o => o instanceof BatchedMesh) as BatchedMesh[]
     expect(batches).toHaveLength(1)
     const batch = batches[0]!
-    expect(batch.instanceCount).toBe({ fletcher: 20, wichita: 40, lst: 16 }[id])
+    expect(batch.instanceCount).toBe({ fletcher: 20, wichita: 52, lst: 16 }[id])
     expect(batch.instanceCount).toBe(parts.length)
     root.position.copy(ship.position); root.quaternion.copy(ship.orientation)
     for (const target of [new Vector3(0.8, 0.6, 0), new Vector3(-0.3, 0.8, -0.5), null]) {

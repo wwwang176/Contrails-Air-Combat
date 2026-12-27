@@ -18,6 +18,9 @@ import { fullness } from './ground/skin'
 export const SHIP_SKIN = {
   hull: 0, deck: 1, house: 2, bridge: 3, tub: 4, boat: 5, funnel: 6, fitting: 7, gun: 8, aa: 9, director: 10, mast: 11,
   torpedo: 12, mouth: 13, searchlight: 14, davit: 15, rack: 16, anchor: 17, guard: 18,
+  turret: 19, barbette: 20, catapult: 21,
+  // 副砲與驅逐艦的主砲是同一種砲塔
+  secondary: 8,
 } as const
 
 /** 甲板上的小件本來是什麼東西。模型上只是方塊與短柱，由表面畫出蓋板、把手、溝槽。
@@ -29,14 +32,22 @@ export interface ShipSkinSpec {
   /** 立面與水平面的漆（sRGB） */
   readonly paint: number
   readonly deck: number
+  /** 分界線以上的立面換一種漆（雙色塗裝）：漆與線的高度 */
+  readonly high?: { readonly paint: number; readonly above: number }
+  /** 主甲板鋪木板。**省略 = 鋼甲板** */
+  readonly wood?: boolean
+  /** 舷側的兩排舷窗：高度。**省略 = 沒有** */
+  readonly scuttles?: readonly [number, number]
+  /** 艦尾水上機甲板的軌道：前後端的 z。**省略 = 沒有** */
+  readonly rails?: readonly [number, number]
   /** 砲塔朝艦尾的：重心的 z 大於它 */
   readonly aftGuns: number
-  /** 掛在甲板室側壁的救生筏：中心的 z、y */
-  readonly rafts: readonly (readonly [z: number, y: number])[]
+  /** 掛在甲板室側壁的救生筏：中心的 z、y，那面牆的 |x| */
+  readonly rafts: readonly (readonly [z: number, y: number, x: number])[]
   /** 錨鏈在甲板上的一段：起點 x、z，終點 x、z */
   readonly chain: readonly [number, number, number, number]
-  /** 艦橋的一排圓窗：中心高、半徑、間距 */
-  readonly ports: readonly [y: number, r: number, step: number]
+  /** 艦橋的一排圓窗：中心高、半徑、間距，零件至少多高才開窗 */
+  readonly ports: readonly [y: number, r: number, step: number, tall: number]
   /** 錨在船殼上的位置 z、y：鏽水從這裡往下流 */
   readonly anchor: readonly [z: number, y: number]
   /** 甲板上的小件：是什麼、零件重心的 x、z */
@@ -45,7 +56,7 @@ export interface ShipSkinSpec {
 
 /** 小件的重心離登記的位置最多這麼遠、外框最長這麼長，才算是它（m） */
 const ITEM_REACH = 0.2
-const ITEM_SPAN = 2.2
+const ITEM_SPAN = 3
 
 /** 救生筏最多幾個（著色器的陣列大小） */
 export const SHIP_RAFTS = 4

@@ -330,8 +330,8 @@ const SHIPS: readonly (readonly [ShipClassId, Readonly<Record<string, number>>])
   // 機砲 26（40 mm 兩座各一架兩管、20 mm 十座各一身一管）、桅 5（前桅三件、主桅兩件）、
   // 射控 1、彈射器 2、吊車 3
   ['wichita', {
-    tub: 12, boat: 4, funnel: 2, barbette: 4, bridge: 5, house: 12,
-    turret: 12, secondary: 24, aa: 26, mast: 5, director: 1, catapult: 2, crane: 3,
+    house: 53, tub: 20, bridge: 11, funnel: 4, barbette: 5, boat: 4, turret: 18, aa: 66, catapult: 5, fitting: 45,
+    director: 9, mast: 13, crane: 23, mouth: 2, secondary: 40,
   }],
   // 艦島 8（四層、煙囪、主桅、雷達板、方位儀）、走廊 39 段、舷台 11 加支撐平台 19；
   // 5 吋 28（八座砲塔、十二根砲管、八個耳軸）、

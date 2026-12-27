@@ -68,9 +68,12 @@ uniform float uShipDeck[${SHIP_DECK_SAMPLES}];
 uniform float uShipHalf[${SHIP_DECK_SAMPLES}];
 uniform vec3 uShipPaint;
 uniform vec3 uShipDeckPaint;
-uniform vec4 uShipRafts[${SHIP_RAFTS}]; // 中心的 z、y，有沒有
+uniform vec4 uShipRafts[${SHIP_RAFTS}]; // 中心的 z、y，有沒有，牆的 |x|
 uniform vec4 uShipChain;
-uniform vec3 uShipPorts;
+uniform vec4 uShipPorts;
+uniform vec4 uShipHigh; // 分界線以上的漆，w 是線的高度
+uniform vec4 uShipSide; // 兩排舷窗的高度，軌道兩端的 z
+uniform float uShipWood;
 uniform vec2 uShipAnchor;
 uniform float uShipSkin;
 float skinAo = 1.0;
@@ -136,7 +139,8 @@ if (uShipSkin > 0.5) {
   float deckY = shipDeckY(at.z);
   float foot = vSkinKind.z > -50.0 ? vSkinKind.z : deckY;
   float tone = diffuseColor.r;
-  vec3 paint = mix(uShipPaint, uShipDeckPaint, up);
+  vec3 wall0 = mix(uShipPaint, uShipHigh.rgb, smoothstep(-0.5 * px, 0.5 * px, at.y - uShipHigh.w));
+  vec3 paint = mix(wall0, uShipDeckPaint, up);
   vec3 col = paint * tone;
   vec3 rustTone = vec3(0.13, 0.062, 0.032) * (1.0 + 0.6 * fine.w);
   float under = 0.0; // 凸塊下緣的髒，比一般的污重
@@ -189,6 +193,16 @@ if (uShipSkin > 0.5) {
     float digit = step(abs(mark), 0.08) * step(0.42, fract(at.y / 0.31)) * step(-0.4, at.y) * step(at.y, 2.4) * W.x;
     col = mix(col, vec3(0.42), 0.8 * digit * (1.0 - smoothstep(0.05, 0.2, px)));
     rough = mix(0.55, 0.4, splash);
+    // 舷側兩排舷窗：每隔一段一個，有些位置封掉了；窗下一道鏽
+    for (int i = 0; i < 2; i++) {
+      float y0 = i == 0 ? uShipSide.x : uShipSide.y;
+      if (y0 < -50.0 || belt || deckY - y0 < 0.7 || abs(at.y - y0) > 1.6) continue;
+      float cell = floor(at.z / 2.4), r = length(vec2((fract(at.z / 2.4) - 0.5) * 2.4, at.y - y0));
+      float some = step(0.3, skinHash(vec2(cell, float(i) + 5.0))) * side * step(uShipEnds.x + 14.0, at.z) * step(at.z, uShipEnds.y - 6.0);
+      col = mix(col, vec3(0.005, 0.007, 0.009), shipFill(r - 0.17, 0.17, px) * some);
+      col = mix(col, col * 1.6 + 0.008, shipLine(r - 0.21, 0.03, px) * some);
+      rust += 0.5 * some * shipLine((fract(at.z / 2.4) - 0.5) * 2.4, 0.06, px) * step(0.2, y0 - at.y) * smoothstep(1.4, 0.2, y0 - at.y) * step(0.5, skinHash(vec2(cell, float(i) + 9.0)));
+    }
     // 甲板緣磨亮的一條
     col = mix(col, col * 1.4 + 0.01, shipLine(down, 0.05, px) * side * 0.6);
   } else if (${is(K.deck)}) {
@@ -197,14 +211,24 @@ if (uShipSkin > 0.5) {
     float lay = at.z / 6.1 + 0.37 * row;
     float dx = (0.5 - abs(fract(at.x / 1.55 + 0.5) - 0.5)) * 1.55, dz = (0.5 - abs(fract(lay) - 0.5)) * 6.1;
     float which = skinHash(vec2(floor(lay), row));
-    col *= 1.0 + 0.16 * (which - 0.5);
-    float seam = max(shipLine(dx, 0.012, px), shipLine(dz, 0.012, px));
+    float seam = max(shipLine(dx, 0.012, px), shipLine(dz, 0.012, px)) * (1.0 - uShipWood);
+    col *= 1.0 + 0.16 * (which - 0.5) * (1.0 - uShipWood);
     col *= 1.0 - 0.36 * seam;
+    if (uShipWood > 0.5) {
+      // 染成甲板藍的木板：順著船身的窄條，填縫膠是黑的，接頭錯開；踩多的地方露出木色
+      float plank = floor(at.x / 0.13), butt = at.z / 5.6 + skinHash(vec2(plank, 3.0));
+      float tint = skinHash(vec2(plank, floor(butt)));
+      float close = 1.0 - smoothstep(0.03, 0.12, px);
+      col *= 1.0 + 0.3 * (tint - 0.5) * close;
+      float caulk = max(shipLine((0.5 - abs(fract(at.x / 0.13) - 0.5)) * 0.13, 0.007, px), shipLine((0.5 - abs(fract(butt) - 0.5)) * 5.6, 0.008, px));
+      col *= 1.0 - 0.55 * caulk;
+      col = mix(col, vec3(0.105, 0.09, 0.07) * (0.8 + 0.4 * tint), 0.3 * smoothstep(0.0, 0.8, mid.w + 0.5 * big.w + 0.5 * fine.w));
+    }
     rust += 0.4 * seam * smoothstep(0.1, 0.5, mid.w + 0.5 * fine.w);
     // 走道：貼著甲板室，到艦首順著甲板緣收進來；後段讓開兩舷的投射器
     float edge = shipHalf(at.z) - abs(at.x);
     float lane = abs(at.x) - min(mix(3.9, 3.05, smoothstep(19.0, 23.0, at.z)), shipHalf(at.z) - 1.5);
-    float walk = shipFill(abs(lane) - 0.58, 0.58, px) * step(-46.0, at.z) * step(at.z, 44.0);
+    float walk = shipFill(abs(lane) - 0.58, 0.58, px) * step(-46.0, at.z) * step(at.z, 44.0) * (1.0 - uShipWood);
     float worn = smoothstep(0.25, 0.75, 0.7 * mid.w + 0.6 * fine.w + 0.25 * big.w);
     float strip = shipFill(abs(fract(at.z / 0.24) - 0.5) * 0.24 - 0.075, 0.075, px);
     strip = mix(strip, 0.62, smoothstep(0.05, 0.12, px)) * step(abs(lane), 0.52);
@@ -226,7 +250,14 @@ if (uShipSkin > 0.5) {
     col = mix(col, vec3(0.005), shipFill(hole, 0.045, px));
     rust += 0.55 * (1.0 - smoothstep(0.0, 0.22 + 0.1 * fine.w, hole)) * near;
     // 甲板上的平蓋：小艙口與彈藥孔，一塊鋼板最多一個
-    if (which > 0.62 && walk < 0.01 && edge > 1.1) {
+    if (at.z > uShipSide.z && at.z < uShipSide.w) {
+      // 水上機的軌道：一對鋼軌，旁邊墊著鋼板
+      float rail = abs(abs(at.x) - 3.3) - 0.42;
+      col = mix(col, uShipDeckPaint * 0.75, shipFill(rail - 0.22, 0.6, px) * 0.8);
+      col *= 1.0 - 0.6 * shipLine(abs(rail) - 0.06, 0.025, px);
+      col = mix(col, vec3(0.12, 0.125, 0.13), shipLine(rail, 0.035, px));
+    }
+    if (which > 0.62 + 0.2 * uShipWood && walk < 0.01 && edge > 1.1) {
       vec2 p = vec2((fract(at.x / 1.55 + 0.5) - 0.5) * 1.55, (fract(lay) - 0.3 - 0.4 * fract(which * 31.0)) * 6.1);
       float r = length(p);
       if (which > 0.84) {
@@ -300,7 +331,7 @@ if (uShipSkin > 0.5) {
       for (int i = 0; i < ${SHIP_RAFTS}; i++) {
         if (uShipRafts[i].z < 0.5) break;
         vec2 p = vec2(at.z, at.y) - uShipRafts[i].xy;
-        if (abs(p.x) > 1.7 || abs(p.y) > 1.1 || abs(at.x) < 2.8 || abs(at.x) > 4.2 || !${is(K.house)}) continue;
+        if (abs(p.x) > 1.7 || abs(p.y) > 1.1 || abs(abs(at.x) - uShipRafts[i].w) > 0.7 || !${is(K.house)}) continue;
         // 橢圓的帆布管圍一圈，裡面是繩網托著的木條地板；底下一片影子
         float ring = shipBox(p, vec2(1.15, 0.6), 0.52);
         float hoop = (ring + 0.17) / 0.17;
@@ -374,7 +405,7 @@ if (uShipSkin > 0.5) {
       // 駕駛室的一圈圓窗
       float cell2 = (fract(across / uShipPorts.z + 0.5) - 0.5) * uShipPorts.z;
       float r = length(vec2(cell2, at.y - uShipPorts.x));
-      float on = side * step(4.0, vSkinSize.y);
+      float on = side * step(uShipPorts.w, vSkinSize.y);
       float glass = shipFill(r - uShipPorts.y, uShipPorts.y, px) * on;
       col = mix(col, vec3(0.005, 0.007, 0.009), glass);
       col = mix(col, col * 1.4 + 0.01, shipLine(r - uShipPorts.y - 0.025, 0.02, px) * on * (1.0 - glass));
@@ -407,6 +438,12 @@ if (uShipSkin > 0.5) {
       col = uShipPaint * 0.95 * (1.0 + 0.2 * mid.w);
       grime += 0.8 * (1.0 - smoothstep(0.0, 0.7, tip + 0.3 * fine.w));
       if (abs(N.z) > 0.7) col = mix(col, vec3(0.004), 1.0 - smoothstep(0.05, 0.075 + px, length((vSkinPart.xy - 0.5 * vSkinSize.xy))));
+      rough = 0.5;
+    } else if (vSkinSize.y < 2.4 || vSkinSize.x < 2.2) {
+      // 開放式的砲架：耳軸、托架與瞄準手的座位都是深色的機件
+      col = mix(col, vec3(0.03, 0.033, 0.038), 0.35 + 0.25 * smoothstep(-0.2, 0.5, mid.w + fine.w));
+      col *= 1.0 - 0.4 * shipLine((fract(vSkinPart.y / 0.45) - 0.5) * 0.45, 0.02, px) * side;
+      grime += 0.3 * smoothstep(0.0, 0.7, mid.w + 0.6 * fine.w);
       rough = 0.5;
     } else {
       // 五吋砲塔：頂緣與背緣一排鉚釘、側門、正面兩片蓋板、砲管的豎槽
@@ -451,6 +488,79 @@ if (uShipSkin > 0.5) {
       col = mix(col, col * 1.3 + 0.006, 0.5 * up * smoothstep(-0.5, 0.7, mid.w + 0.5 * fine.w));
       rough = 0.58;
     }
+  } else if (${is(K.turret)}) {
+    // 八吋三聯裝：砲管根部一截帆布罩，砲塔正面三個砲門，頂上接縫、鉚釘、艙蓋，側面測距鏡與扶梯
+    vec3 c = vSkinPart - 0.5 * vSkinSize;
+    float fore = vSkinKind.y, tail = fore < 0.0 ? vSkinSize.z - vSkinPart.z : vSkinPart.z;
+    if (vSkinSize.x < 1.6) {
+      float tip = vSkinSize.z - tail;
+      col = wall0 * 0.9 * (1.0 + 0.2 * mid.w);
+      float sleeve = 1.0 - smoothstep(3.1, 3.1 + px, tail);
+      if (vSkinSize.z > 3.0) {
+        col = mix(col, vec3(0.03, 0.031, 0.032) * (1.0 + 0.4 * fine.w), sleeve);
+        skinSlope.z += 0.25 * sleeve * sin(at.z * 20.0) * near;
+        col *= 1.0 - 0.4 * shipLine(tail - 4.2, 0.03, px);
+        grime += 0.8 * (1.0 - smoothstep(0.0, 1.1, tip + 0.4 * fine.w));
+        if (abs(N.z) > 0.7) col = mix(col, vec3(0.004), 1.0 - smoothstep(0.1, 0.1 + px, length(vec2(c.x, c.y))));
+      }
+      rough = 0.5;
+    } else {
+      float rowUp = vSkinSize.y - vSkinPart.y;
+      if (up > 0.5) {
+        vec2 g = (0.5 - abs(fract(vec2(c.x / 2.45 + 0.5, vSkinPart.z / 2.3)) - 0.5)) * vec2(2.45, 2.3);
+        col *= 1.0 - 0.45 * max(shipLine(g.x, 0.014, px), shipLine(g.y, 0.014, px));
+        float lid = length(vec2(abs(c.x) - 1.9, tail - 2.0));
+        col = mix(col, col * 1.2, shipFill(lid - 0.36, 0.36, px));
+        col *= 1.0 - 0.6 * shipLine(lid - 0.36, 0.02, px);
+        col = mix(col, vec3(dot(col, vec3(0.33))) * vec3(1.15, 1.28, 1.45) + 0.006, 0.3 * smoothstep(-0.3, 0.7, mid.w + 0.6 * fine.w));
+      } else if (W.x > 0.5) {
+        // 測距鏡的罩、扶梯、側門
+        float hood = shipBox(vec2(tail - 1.7, rowUp - 0.75), vec2(0.42, 0.26), 0.1);
+        col *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.12, hood)) * step(0.0, hood);
+        col = mix(col, col * 1.2, shipFill(hood, 0.26, px));
+        col = mix(col, vec3(0.008), shipFill(shipBox(vec2(tail - 1.7, rowUp - 0.75), vec2(0.2, 0.09), 0.03), 0.09, px));
+        float rung = max(shipLine(abs(tail - 3.3) - 0.2, 0.02, px), shipLine((fract(rowUp / 0.33) - 0.5) * 0.33, 0.016, px) * step(abs(tail - 3.3), 0.2));
+        col = mix(col, col * 1.5 + 0.01, rung);
+        float door = shipBox(vec2(tail - 4.6, rowUp - 1.5), vec2(0.36, 0.55), 0.1);
+        col *= 1.0 - 0.55 * shipLine(door, 0.02, px);
+        under = max(under, max(shipUnder(vec2(tail - 1.7, 0.75 - rowUp), vec2(0.42, 0.26), 81.0, px), shipUnder(vec2(tail - 4.6, 1.5 - rowUp), vec2(0.36, 0.55), 83.0, px)));
+        col *= 1.0 - 0.45 * shipLine(tail - 5.6, 0.014, px);
+      } else if (N.z * fore > 0.3) {
+        // 三個砲門
+        float slot = shipBox(vec2((fract(c.x / 1.5 + 0.5) - 0.5) * 1.5, vSkinPart.y - 1.35), vec2(0.42, 0.75), 0.15);
+        col = mix(col, vec3(0.014, 0.015, 0.016), shipFill(slot, 0.4, px) * step(abs(c.x), 2.2));
+        col *= 1.0 - 0.45 * shipLine(slot - 0.06, 0.02, px) * step(abs(c.x), 2.3);
+      }
+      float stud = shipFill(length(vec2(rowUp - 0.14, (fract(across / 0.2) - 0.5) * 0.2)) - 0.03, 0.03, px) * side;
+      col *= 1.0 - 0.4 * stud;
+      grime += 0.6 * side * shipRun(across + 3.0, rowUp - 0.1, 1.0, 1.8, 87.0 + sign(N.x), px) + 0.5 * side * (1.0 - smoothstep(0.05, 0.5, vSkinPart.y + 0.2 * mid.w));
+      rust += 0.45 * side * shipRun(across, rowUp - 0.1, 2.2, 1.7, 89.0 + sign(N.x), px);
+      rough = 0.58;
+    }
+  } else if (${is(K.barbette)}) {
+    // 圓筒的砲座：直的板縫，牆腳與頂緣的髒
+    float roof = vSkinSize.y - vSkinPart.y;
+    vec2 c = vSkinPart.xz - 0.5 * vSkinSize.xz;
+    col *= 1.0 - 0.45 * shipLine((fract(atan(c.x, c.y) * 1.2732395) - 0.5) * 2.7, 0.015, px) * side;
+    grime += side * (0.6 * shipRun(across, roof, 0.9, 1.6, 91.0, px) + 0.5 * (1.0 - smoothstep(0.03, 0.45 + 0.2 * mid.w, at.y - foot)));
+    rust += 0.5 * side * shipRun(across + 1.0, roof, 2.1, 1.6, 93.0, px);
+  } else if (${is(K.catapult)}) {
+    // 彈射器：兩側是鏤空的桁架，頂上一對滑軌
+    if (vSkinSize.z > 8.0) {
+      if (W.x > 0.5) {
+        vec2 p = vec2((fract(vSkinPart.z / 1.3) - 0.5) * 1.3, vSkinPart.y - 0.5 * vSkinSize.y);
+        float zig = abs(abs(p.x) * vSkinSize.y / 0.65 - (p.y + 0.5 * vSkinSize.y)) * 0.6;
+        float steel = max(shipLine(zig, 0.05, px), max(shipLine(0.5 * vSkinSize.y - abs(p.y), 0.09, px), shipLine(0.65 - abs(p.x), 0.04, px)));
+        col = mix(vec3(0.008, 0.01, 0.013), col, mix(steel, 0.45, smoothstep(0.1, 0.3, px)));
+      } else if (up > 0.5) {
+        float x = abs(vSkinPart.x - 0.5 * vSkinSize.x);
+        col = mix(col, vec3(0.12, 0.125, 0.13), shipLine(x - 0.3, 0.04, px));
+        col *= 1.0 - 0.5 * shipLine(x - 0.2, 0.03, px);
+        col *= 1.0 - 0.35 * shipLine((fract(vSkinPart.z / 1.3) - 0.5) * 1.3, 0.03, px);
+      }
+    }
+    grime += 0.4 * smoothstep(0.1, 0.8, mid.w + 0.6 * fine.w);
+    rust += 0.35 * smoothstep(0.4, 1.0, mid.w + 0.6 * fine.w);
   } else if (${is(K.funnel)} && vSkinSize.y > 3.0) {
     // 煙囪（中途的探照燈平台不算）：頂上一截漆黑，往下是燻痕；箍圈、直的板縫、旁邊的蒸汽管
     float top = vSkinSize.y - vSkinPart.y;
@@ -629,7 +739,7 @@ if (uShipSkin > 0.5) {
       }
     } else if (${item(I.capstan)}) {
       // 起錨機：直的絞盤，腰身一條條凸稜磨出鐵色，上下各一圈凸緣；頂上插絞盤棒的方孔
-      float ang = atan(c.x, c.z), r = length(c.xz);
+      float ang = atan(c.x, c.z), r = length(c.xz) * 0.96 / vSkinSize.x;
       if (up > 0.5) {
         col = mix(col, dark, shipLine(r - 0.36, 0.018, px));
         vec2 hole = vec2((fract(ang * 1.2732395) - 0.5) * 0.7854 * r, r - 0.26);
@@ -653,12 +763,13 @@ if (uShipSkin > 0.5) {
       col = mix(col, worn * (0.8 + 0.4 * fine.w), 0.75 * neck);
     } else if (${item(I.vent)}) {
       // 蘑菇形通風口：上半是蓋，蓋底下一圈進氣的縫
-      float r = length(c.xz);
+      float r = length(c.xz) * 0.58 / vSkinSize.x;
       col = mix(col, col * 1.3, up);
       col *= 1.0 - 0.6 * up * shipLine(r - 0.19, 0.012, px);
       col = mix(col, worn, up * shipFill(r - 0.035, 0.035, px));
       float mouth = side * smoothstep(0.15 - px, 0.15, roof) * (1.0 - smoothstep(0.34, 0.34 + px, roof));
-      float bars = shipLine((fract(atan(c.x, c.z) * 2.5464791) - 0.5) * 0.11, 0.012, px);
+      float count = floor(8.0 * vSkinSize.x);
+      float bars = shipLine((fract(atan(c.x, c.z) * 0.15915494 * max(count, 12.0)) - 0.5) * 0.12, 0.014, px);
       col = mix(col, mix(dark * 0.5, col, bars), mouth);
     } else if (${item(I.canister)}) {
       // 發煙罐：罐身三道箍，頂上一圈凸緣與閥門
@@ -725,6 +836,8 @@ reflectedLight.indirectSpecular *= skinAo;`
 export function shipSkinUniforms(L: ShipSkinLayout): Record<string, { value: unknown }> {
   if (L.spec.rafts.length > SHIP_RAFTS) throw new Error(`救生筏最多 ${SHIP_RAFTS} 個`)
   const [x, y, z] = L.size
+  const upper = new Color(L.spec.high?.paint ?? L.spec.paint)
+  const high = new Vector4(upper.r, upper.g, upper.b, L.spec.high?.above ?? 1000)
   const volume = new Data3DTexture(L.volume as Uint8Array<ArrayBuffer>, x, y, z)
   volume.format = RGFormat
   volume.type = UnsignedByteType
@@ -744,11 +857,14 @@ export function shipSkinUniforms(L: ShipSkinLayout): Record<string, { value: unk
     uShipRafts: {
       value: Array.from({ length: SHIP_RAFTS }, (_, i) => {
         const r = L.spec.rafts[i]
-        return r === undefined ? new Vector4() : new Vector4(r[0], r[1], 1, 0)
+        return r === undefined ? new Vector4() : new Vector4(r[0], r[1], 1, r[2])
       }),
     },
     uShipChain: { value: new Vector4(...L.spec.chain) },
-    uShipPorts: { value: new Vector3(...L.spec.ports) },
+    uShipPorts: { value: new Vector4(...L.spec.ports) },
+    uShipHigh: { value: high },
+    uShipSide: { value: new Vector4(...(L.spec.scuttles ?? [-100, -100]), ...(L.spec.rails ?? [1000, 1000])) },
+    uShipWood: { value: L.spec.wood === true ? 1 : 0 },
     uShipAnchor: { value: new Vector2(...L.spec.anchor) },
     uShipSkin: SHIP_SKIN_ON,
   }
