@@ -43,6 +43,20 @@ function prepare(object: Group): BatchedMesh[] {
   return batches
 }
 
+/** 實際提交的部位：同一個部位照著色器程式拆在幾池裡，矩陣與部位的材質相同的加起來算一個 */
+function submitted(batches: readonly BatchedMesh[]): { material: unknown; matrix: Matrix4; vertices: number }[] {
+  const out: { material: unknown; matrix: Matrix4; vertices: number }[] = []
+  for (const batch of batches) if (batch.visible) for (let id = 0; id < batch.instanceCount; id++) {
+    if (!batch.getVisibleAt(id)) continue
+    const matrix = batch.getMatrixAt(id, new Matrix4())!, material: unknown = batch.userData['source']
+    const vertices = batch.getGeometryRangeAt(batch.getGeometryIdAt(id))!.vertexCount
+    const same = out.find(o => o.material === material && o.matrix.equals(matrix))
+    if (same === undefined) out.push({ material, matrix, vertices })
+    else same.vertices += vertices
+  }
+  return out
+}
+
 describe('地面車輛合批', () => {
   it.each([undefined, 'winter'] as const)('移動、轉向、摧毀與復活後的 GPU 部位與模型階層一致（塗裝 %s）', livery => {
     const list = targets()
@@ -64,14 +78,10 @@ describe('地面車輛合批', () => {
       for (const root of next.object.children.slice(0, list.length)) root.traverse(o => {
         if ('geometry' in o && !(o instanceof Mesh)) expected.push(o as GroundModelPart)
       })
-      let visible = 0
-      for (const batch of batches) if (batch.visible) for (let id = 0; id < batch.instanceCount; id++) {
-        if (!batch.getVisibleAt(id)) continue
-        visible++
-        const matrix = batch.getMatrixAt(id, new Matrix4())!
-        const range = batch.getGeometryRangeAt(batch.getGeometryIdAt(id))!
-        const at = expected.findIndex(p => p.material === batch.material
-          && p.geometry.getAttribute('position').count === range.vertexCount
+      const drawn = submitted(batches), visible = drawn.length
+      for (const { material, matrix, vertices } of drawn) {
+        const at = expected.findIndex(p => p.material === material
+          && p.geometry.getAttribute('position').count === vertices
           && p.matrixWorld.elements.every((x, i) => Math.abs(x - matrix.elements[i]!) < 1e-4))
         expect(at).toBeGreaterThanOrEqual(0)
         expected.splice(at, 1)
@@ -85,8 +95,7 @@ describe('地面車輛合批', () => {
   it('未出場、離場與抵達的車不畫；暫停時切換圖層不會重複繪製', () => {
     const list = targets(), models = createGroundModels(list)
     models.update(list, camera.position)
-    const count = () => prepare(models.object).reduce((n, b) => n + (b.visible
-      ? Array.from({ length: b.instanceCount }, (_, i) => Number(b.getVisibleAt(i))).reduce((a, c) => a + c, 0) : 0), 0)
+    const count = () => submitted(prepare(models.object)).length
     const all = count()
     list[0]!.dormant = true; list[1]!.arrived = true; list[2]!.departed = true
     models.update(list, camera.position)
@@ -111,9 +120,7 @@ describe('地面車輛合批', () => {
     /** 三個部位各自實際提交的頂點數，由小到大 */
     const drawn = (cam: Vector3): number[] => {
       models.update([gun], cam)
-      return prepare(models.object).flatMap(b => b.visible
-        ? Array.from({ length: b.instanceCount }, (_, i) => i).filter(i => b.getVisibleAt(i))
-          .map(i => b.getGeometryRangeAt(b.getGeometryIdAt(i))!.vertexCount) : []).sort((x, y) => x - y)
+      return submitted(prepare(models.object)).map(o => o.vertices).sort((x, y) => x - y)
     }
     const at = new Vector3(), dir = new Vector3(), at2 = new Vector3(), dir2 = new Vector3()
     const near = drawn(camera.position.clone().set(0, 10, 50))

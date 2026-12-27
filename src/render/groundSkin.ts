@@ -3,7 +3,7 @@ import {
 } from 'three'
 import { registerReflective } from './environment'
 import { groundSkinModels } from './geometry/ground/glb'
-import { SKIN, SKIN_CELLS, SKIN_LUMPS, SKIN_VOLUME, lumpStains, skinVolume } from './geometry/ground/skin'
+import { GROUND_PROGRAMS, SKIN, SKIN_CELLS, SKIN_LUMPS, SKIN_VOLUME, lumpStains, skinVolume, type GroundProgram } from './geometry/ground/skin'
 import { DETAIL_LAYER, groundDetailUniforms } from './groundDetail'
 
 /**
@@ -25,7 +25,11 @@ export const GROUND_SKIN = { on: { value: 1 } }
 
 const n = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v))
 const V = SKIN_VOLUME
-const is = (k: number): string => `abs(vSkinKind.x - ${k.toFixed(1)}) < 0.5`
+const is = (k: number): string => `SKIN_IS_${k}`
+/** 這一支程式畫哪幾種。不歸它畫的寫成 `false`，那一段會整個被編譯器拿掉；`undefined` = 每一種都畫 */
+const programDefines = (program: GroundProgram | undefined): string => Object.values(SKIN)
+  .map((k) => `#define SKIN_IS_${k} ${program === undefined || (GROUND_PROGRAMS[program] as readonly number[]).includes(k) ? `(abs(vSkinKind.x - ${k}.0) < 0.5)` : 'false'}`)
+  .concat(`#define SKIN_REST ${program === undefined || program === 'rest'}`).join('\n')
 
 /** 車號的點陣字：0…9、U、S、A。每個字七列、每列五個點，照列由上往下寫 */
 const GLYPHS = [
@@ -1459,7 +1463,7 @@ if (uGroundSkin > 0.5) {
     rough = 0.6;
     dust = 0.1 + 0.1 * mid.w;
     mud *= 0.6;
-  } else {
+  } else if (SKIN_REST) {
     col *= 0.8;
     rough = 0.1 + 0.2 * smoothstep(0.0, 0.8, mid.w);
     dust *= 1.0;
@@ -1561,8 +1565,8 @@ function skinUniforms(): NonNullable<typeof volume> {
   return volume
 }
 
-/** 替車輛與地面砲的材質裝上表面。材質不能已經有 `onBeforeCompile`；幾何要有 `skinAt`、`skinKind`（`glb.ts`）。`lit` = 探照燈的鏡面發亮 */
-export function installGroundSkin(m: MeshStandardMaterial, lit = false): void {
+/** 替車輛與地面砲的材質裝上表面。材質不能已經有 `onBeforeCompile`；幾何要有 `skinAt`、`skinKind`（`glb.ts`）。`lit` = 探照燈的鏡面發亮；`program` 只畫那幾種零件 */
+export function installGroundSkin(m: MeshStandardMaterial, lit = false, program?: GroundProgram): void {
   registerReflective(m, 'paint')
   const compile = m.onBeforeCompile
   const key = m.customProgramCacheKey.bind(m)
@@ -1587,10 +1591,10 @@ export function installGroundSkin(m: MeshStandardMaterial, lit = false): void {
       .replace('#include <common>', `#include <common>${VERTEX_PARS}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX}`)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>${PARS}`)
+      .replace('#include <common>', `#include <common>\n${programDefines(program)}\n${PARS}`)
       .replace('#include <normal_fragment_begin>', `${SURFACE}#include <normal_fragment_begin>`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${NORMAL}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${LIGHT}`)
   }
-  m.customProgramCacheKey = () => `${key()}:groundSkin`
+  m.customProgramCacheKey = () => `${key()}:groundSkin:${program ?? 'all'}`
 }

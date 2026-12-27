@@ -1,4 +1,4 @@
-import { BufferAttribute, Vector3, type BufferGeometry } from 'three'
+import { BufferAttribute, BufferGeometry, Vector3 } from 'three'
 
 /**
  * # 車輛與地面砲的表面：每個頂點的資料與遮蔽的體積
@@ -38,6 +38,54 @@ export const SKIN = {
   drumShell: 54, searchGlass: 55, diskWheel: 56, ventHood: 57, socketBox: 58, yoke: 59, swivel: 60,
   uniform: 61, helmet: 62, rifle: 63, mortarTube: 64,
 } as const
+
+/**
+ * 一支著色器程式畫哪幾種。【要拆開】全部塞在一支時，顯示卡照最複雜的一段配置暫存器，連什麼花紋都沒有的
+ * 鈑件也一樣貴，貼近看一台車要多花二十毫秒。每一種都要剛好出現一次
+ */
+export const GROUND_PROGRAMS = {
+  /** 鈑金的車身 */
+  body: [SKIN.paint, SKIN.boards, SKIN.planks, SKIN.louver, SKIN.ridge, SKIN.cab, SKIN.plate, SKIN.bonnet, SKIN.vents, SKIN.fender, SKIN.scorched],
+  /** 戰車的裝甲與砲塔 */
+  armor: [SKIN.cast, SKIN.manhole, SKIN.hatch, SKIN.cupola, SKIN.visor, SKIN.glacis, SKIN.nose, SKIN.turret, SKIN.mantlet, SKIN.bogie],
+  /** 輪子與履帶 */
+  drive: [SKIN.roller, SKIN.sprocket, SKIN.spoked, SKIN.track, SKIN.rubberTrack, SKIN.tire, SKIN.hub],
+  /** 砲、探照燈與掛在車外上漆的東西 */
+  gun: [SKIN.shield, SKIN.brake, SKIN.breech, SKIN.deck, SKIN.outrigger, SKIN.tray, SKIN.hood, SKIN.cheek, SKIN.sight, SKIN.turntable,
+    SKIN.tube, SKIN.fuzer, SKIN.handwheel, SKIN.can, SKIN.ammo, SKIN.fuelTank,
+    SKIN.drumShell, SKIN.diskWheel, SKIN.ventHood, SKIN.socketBox, SKIN.yoke, SKIN.swivel],
+  /** 沒上漆的：鋼、帆布、木頭、玻璃、網，與步兵 */
+  rest: [SKIN.steel, SKIN.canvas, SKIN.glass, SKIN.wood, SKIN.mesh, SKIN.drum, SKIN.bars, SKIN.grate, SKIN.winch, SKIN.lamp, SKIN.searchGlass,
+    SKIN.uniform, SKIN.helmet, SKIN.rifle, SKIN.mortarTube],
+} as const
+export type GroundProgram = keyof typeof GROUND_PROGRAMS
+
+const PROGRAM_OF = new Map<number, GroundProgram>((Object.keys(GROUND_PROGRAMS) as GroundProgram[])
+  .flatMap((p) => GROUND_PROGRAMS[p].map((k) => [k, p] as const)))
+
+/** 照著色器程式把一塊幾何切開：每支程式要畫的三角形各一份新的幾何，沒有三角形的不列。`g` 不共用頂點 */
+export function splitByProgram(g: BufferGeometry): Map<GroundProgram, BufferGeometry> {
+  const kind = g.getAttribute('skinKind')
+  const picks = new Map<GroundProgram, number[]>()
+  for (let i = 0; i < kind.count; i += 3) {
+    const program = PROGRAM_OF.get(kind.getX(i))!
+    let list = picks.get(program)
+    if (list === undefined) picks.set(program, list = [])
+    list.push(i, i + 1, i + 2)
+  }
+  const out = new Map<GroundProgram, BufferGeometry>()
+  for (const [program, list] of picks) {
+    const part = new BufferGeometry()
+    for (const [name, a] of Object.entries(g.attributes)) {
+      const from = a.array, size = a.itemSize
+      const to = new (from.constructor as new (n: number) => typeof from)(list.length * size)
+      list.forEach((i, k) => { for (let c = 0; c < size; c++) to[k * size + c] = from[i * size + c]! })
+      part.setAttribute(name, new BufferAttribute(to, size, a.normalized))
+    }
+    out.set(program, part)
+  }
+  return out
+}
 
 /** GLB 材質名 → 表面種類。表裡沒有的當烤漆 */
 export const SKIN_OF_MATERIAL: Readonly<Record<string, number>> = {

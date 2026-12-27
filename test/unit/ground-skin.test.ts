@@ -5,7 +5,7 @@ import { GROUND_MODELS, groundGeometry, groundLodGeometry, preloadGroundModels }
 import { groundSkinModels } from '../../src/render/geometry/ground/glb'
 import { GLB_MATERIALS } from '../../src/render/geometry/ground/palette'
 import {
-  SKIN, SKIN_CELLS, SKIN_LAYOUT_KEY, SKIN_OF_MATERIAL, SKIN_VOLUME, applySkin, groundSkinLayout, lumpStains, skinVolume, type GroundSkinLayout,
+  GROUND_PROGRAMS, SKIN, SKIN_CELLS, SKIN_LAYOUT_KEY, SKIN_OF_MATERIAL, SKIN_VOLUME, applySkin, groundSkinLayout, lumpStains, skinVolume, splitByProgram, type GroundSkinLayout,
 } from '../../src/render/geometry/ground/skin'
 import { GUN_TURRET_KEY, type GunTurretParts } from '../../src/render/geometry/ground/turret'
 import { installGroundSkin } from '../../src/render/groundSkin'
@@ -160,5 +160,26 @@ describe('材質', () => {
     models.update(targets, new Vector3(), 0)
     expect(parts.map((p) => p.material)).toEqual(expected)
     models.dispose()
+  })
+})
+
+describe('照著色器程式拆開', () => {
+  /** 漏掉的種類會整塊不見，重複的會畫兩次 */
+  it('每一種表面剛好歸一支程式', () => {
+    expect(Object.values(GROUND_PROGRAMS).flat().sort((a, b) => a - b)).toEqual(Object.values(SKIN).sort((a, b) => a - b))
+  })
+
+  it('拆開之後三角形一個不少，每一塊只有自己那幾種', () => {
+    const g = groundGeometry(GROUND_UNITS.find((u) => u.id === 'usTruck')!)
+    const parts = splitByProgram(g)
+    expect(parts.size).toBeGreaterThan(2)
+    let total = 0
+    for (const [program, part] of parts) {
+      const kind = part.getAttribute('skinKind')
+      total += kind.count
+      for (let i = 0; i < kind.count; i++) expect(GROUND_PROGRAMS[program]).toContain(kind.getX(i))
+      expect(Object.keys(part.attributes).sort()).toEqual(Object.keys(g.attributes).sort())
+    }
+    expect(total).toBe(g.getAttribute('position').count)
   })
 })
