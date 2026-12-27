@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Vector3, type Mesh, type Object3D } from 'three'
 import { createGltfLoader } from '../../src/render/geometry/gltfLoader'
-import { SHIP_ITEM, SHIP_SKIN, deckHeight } from '../../src/render/geometry/shipSkin'
+import { SHIP_ITEM, SHIP_PROGRAMS, SHIP_SKIN, deckHeight } from '../../src/render/geometry/shipSkin'
 import { SHIP_LIVERIES } from '../../src/render/shipLiveries'
-import { applyShipSurface, shipCamoVariants, type ShipSkinned } from '../../src/render/shipAssets'
+import { applyShipSurface, finishShipSurface, shipCamoVariants, type ShipSkinned } from '../../src/render/shipAssets'
+import { SHIP_GUN_PREFIX, prepareShipGuns } from '../../src/render/geometry/shipGuns'
 import { CAMO_HEIGHT, CAMO_SIDE, CAMO_WIDTH, CAMO_Z, camoField } from '../../src/render/geometry/shipCamo'
 import { SHIP_CLASSES, createShip, type ShipClassId } from '../../src/world/ships'
 
@@ -20,6 +21,7 @@ beforeAll(async () => {
   low = await load(def.far!.url)
   skinned = applyShipSurface(high, def)
   applyShipSurface(low, def, skinned)
+  finishShipSurface(low, skinned)
 })
 
 function kinds(root: Object3D): Set<number> {
@@ -110,6 +112,36 @@ describe('有逐像素表面的艦級', () => {
   })
 })
 
+describe('照著色器程式併網格', () => {
+  const triangles = (root: Object3D): number => {
+    let n = 0
+    root.traverse((o) => { if ((o as Mesh).isMesh) n += (o as Mesh).geometry.getAttribute('position').count / 3 })
+    return n
+  }
+
+  it.each(Object.keys(SHIP_LIVERIES) as ShipClassId[])('%s：每一塊只有自己那支程式畫的零件，三角形不增不減，會轉的砲留在原地', async (id) => {
+    const root = await load(SHIP_CLASSES[id].url)
+    const from = applyShipSurface(root, SHIP_LIVERIES[id]!)
+    prepareShipGuns(root, id)
+    const before = triangles(root)
+    finishShipSurface(root, from)
+    expect(triangles(root)).toBe(before)
+    let guns = 0, fixed = 0
+    root.traverse((o) => {
+      const mesh = o as Mesh
+      if (!mesh.isMesh) return
+      const program = [...from.materials].find(([, m]) => m === mesh.material)?.[0]
+      expect(program, mesh.name).toBeDefined()
+      for (const k of kinds(mesh.clone(false))) expect(SHIP_PROGRAMS[program!], mesh.name).toContain(k)
+      if (mesh.name.startsWith(SHIP_GUN_PREFIX)) guns++
+      else fixed++
+    })
+    expect(guns).toBeGreaterThan(0)
+    // 繪製次數：一支程式一塊
+    expect(fixed).toBeLessThanOrEqual(from.materials.size)
+  })
+})
+
 describe('Essex 的逐像素表面', () => {
   const part = (root: Object3D, name: string): Mesh => root.getObjectByName(name) as Mesh
   let essex: Object3D, skin: ShipSkinned
@@ -163,14 +195,17 @@ describe('LST 的逐像素表面', () => {
   })
 
   it('每一種迷彩一份：船身與甲板的材質不同，砲的材質與幾何共用，低模與正式模型同一種', () => {
+    prepareShipGuns(lst, 'lst')
+    finishShipSurface(lst, skin)
+    finishShipSurface(far, skin)
     const v = shipCamoVariants([lst, far], def, skin)
     expect(v.length).toBe(3)
     const mesh = (root: Object3D, name: string): Mesh => root.getObjectByName(name) as Mesh
-    const bodies = v.map((r) => mesh(r[0]!, 'LST_Body_merged'))
+    const bodies = v.map((r) => mesh(r[0]!, 'shipSkin.hull'))
     expect(new Set(bodies.map((m) => m.material)).size).toBe(3)
     expect(new Set(bodies.map((m) => m.geometry)).size).toBe(1)
-    expect(new Set(v.map((r) => mesh(r[0]!, 'LST_mount_autocannon_c1').material)).size).toBe(1)
-    v.forEach((r, k) => expect(mesh(r[1]!, 'LST_LOW_Body_merged').material).toBe(bodies[k]!.material))
+    expect(new Set(v.map((r) => mesh(r[0]!, SHIP_GUN_PREFIX + 'autocannon_c1').material)).size).toBe(1)
+    v.forEach((r, k) => expect(mesh(r[1]!, 'shipSkin.hull').material).toBe(bodies[k]!.material))
   })
 
   it('迷彩的距離場：色塊裡是負的、邊界上是零、後面的疊在前面上', () => {

@@ -1,15 +1,15 @@
-import { Box3, BufferAttribute, Color, Mesh, MeshStandardMaterial, Object3D, type BufferGeometry, type Material } from 'three'
+import { Box3, BufferAttribute, BufferGeometry, Color, Mesh, type Material, type MeshStandardMaterial, type Object3D } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { createGltfLoader } from './geometry/gltfLoader'
 import { CREASE_DEG, smoothNormals } from './geometry/smoothNormals'
-import { SHIP_SKIN, applyShipSkin, shipSkinLayout, type ShipSkinLayout } from './geometry/shipSkin'
+import { SHIP_SKIN, applyShipSkin, shipProgramOf, shipSkinLayout, type ShipProgram, type ShipSkinLayout } from './geometry/shipSkin'
 import { installShipSkin, shipCamoUniforms, shipSkinUniforms, type ShipSkinUniforms } from './shipSkin'
 import { partTones, shipPartKind, shipParts } from './shipParts'
 import { buildNumberDecal, numberBox, type ShipNumbersDef } from './shipNumbers'
 import { SHIP_LIVERIES, type ShipLiveryDef } from './shipLiveries'
 import { SHIP_CLASSES, type ShipClassId } from '../world/ships'
 import { assetUrl } from '../core/asset'
-import { prepareShipGuns } from './geometry/shipGuns'
+import { SHIP_GUN_PREFIX, prepareShipGuns } from './geometry/shipGuns'
 
 /** 每個艦級的樣板，一種迷彩一份（見 `shipCamoVariants`）；沒有迷彩的只有一份 */
 const templates = new Map<ShipClassId, readonly Object3D[]>()
@@ -49,16 +49,19 @@ export function buildShipNumberDecals(root: Object3D, def: ShipNumbersDef): Buff
   return out
 }
 
-/** 套過逐像素表面的一艘：版面與三種材質。低模拿正式模型的這一份，切換時花紋留在同一個位置 */
+/** 套過逐像素表面的一艘：版面與材質。低模拿正式模型的這一份，切換時花紋留在同一個位置 */
 export interface ShipSkinned {
   readonly layout: ShipSkinLayout
-  readonly materials: ReadonlyMap<string, MeshStandardMaterial>
+  /** 只有漆色的底；`finishShipSurface` 換成裝了表面的 */
+  readonly base: MeshStandardMaterial
+  /** 每一支程式一份材質，用到才建 */
+  readonly materials: Map<ShipProgram, MeshStandardMaterial>
   readonly uniforms: ShipSkinUniforms
 }
 
 /**
  * 把逐像素的表面套到剛載入的樣板上：每一塊網格烘進艦體座標、展開索引、平滑法線，寫零件的深淺與
- * 表面資料，材質換成裝了 `shipSkin.ts` 的那一份。要在拆砲座之前呼叫。
+ * 表面資料，材質換成 `ShipSkinned.base`。要在拆砲座之前呼叫，拆完再呼叫 `finishShipSurface`。
  *
  * @param from 低模傳正式模型的結果
  */
@@ -78,8 +81,8 @@ export function applyShipSurface(root: Object3D, def: ShipLiveryDef, from?: Ship
   const layout = from?.layout
     ?? shipSkinLayout(meshes.map((m) => m.geo), meshes.filter((m) => m.kind === 'deck').map((m) => m.geo), spec)
   const uniforms = from?.uniforms ?? shipSkinUniforms(layout)
-  const materials = new Map(from?.materials)
-  for (const { mesh, geo, kind, material } of meshes) {
+  const base = from?.base ?? baseMaterial(meshes[0]!.material)
+  for (const { mesh, geo, kind } of meshes) {
     const parts = shipParts(geo)
     // 低模的網格名多一段 _LOW，讀正式模型的表
     const kinds = def.parts[mesh.name.replace('_LOW_', '_')]
@@ -102,35 +105,97 @@ export function applyShipSurface(root: Object3D, def: ShipLiveryDef, from?: Ship
     geo.dispose()
     mesh.geometry.dispose()
     mesh.geometry = smooth
-    let m = materials.get(material.name)
-    if (m === undefined) {
-      m = material.clone()
-      m.color = new Color(0xffffff)
-      m.map = null
-      m.vertexColors = true
-      m.flatShading = false
-      if (from !== undefined) throw new Error(`低模的材質 ${material.name} 正式模型沒有`)
-      installShipSkin(m, uniforms)
-      materials.set(material.name, m)
-    }
-    mesh.material = m
+    mesh.material = base
   }
-  return { layout, materials, uniforms }
+  return from ?? { layout, base, materials: new Map(), uniforms }
+}
+
+/** 一艘船的 GLB 材質只差名字，表面的顏色由著色器決定，所以共用一份 */
+function baseMaterial(src: MeshStandardMaterial): MeshStandardMaterial {
+  const m = src.clone()
+  m.color = new Color(0xffffff)
+  m.map = null
+  m.vertexColors = true
+  m.flatShading = false
+  return m
 }
 
 /**
- * 同一份樣板的每一種迷彩（沒有迷彩的只有自己）。幾何共用，只有船身與甲板換材質；
- * 細部不隨圖案變，砲才能跨船併成一批。
+ * 套表面的最後一步：會轉的砲原地換材質，其他的照著色器程式併成一支程式一塊網格，掛在根節點底下。
+ * 要在拆砲座、建號碼貼花之後呼叫 —— 之後 GLB 原本的網格名就不在了。
+ */
+export function finishShipSurface(root: Object3D, skinned: ShipSkinned): void {
+  root.updateMatrixWorld(true)
+  const inverse = root.matrixWorld.clone().invert()
+  const pieces = new Map<ShipProgram, BufferGeometry[]>()
+  const spent: Mesh[] = []
+  const material = (program: ShipProgram): MeshStandardMaterial => {
+    let m = skinned.materials.get(program)
+    if (m === undefined) {
+      m = skinned.base.clone()
+      installShipSkin(m, skinned.uniforms, program)
+      skinned.materials.set(program, m)
+    }
+    return m
+  }
+  root.traverse((o) => {
+    const mesh = o as Mesh
+    if (!mesh.isMesh || mesh.material !== skinned.base) return
+    const kind = mesh.geometry.getAttribute('skinKind')
+    const triangles = new Map<ShipProgram, number[]>()
+    for (let i = 0; i < kind.count; i += 3) {
+      const p = shipProgramOf(kind.getX(i))
+      let list = triangles.get(p)
+      if (list === undefined) triangles.set(p, list = [])
+      list.push(i)
+    }
+    if (mesh.name.startsWith(SHIP_GUN_PREFIX)) {
+      if (triangles.size !== 1 || !triangles.has('gun')) throw new Error(`${mesh.name} 有不是砲的零件：${[...triangles.keys()].join('、')}`)
+      mesh.material = material('gun')
+      return
+    }
+    const place = inverse.clone().multiply(mesh.matrixWorld)
+    for (const [p, list] of triangles) {
+      const geo = new BufferGeometry()
+      for (const [name, a] of Object.entries(mesh.geometry.attributes)) {
+        const out = new Float32Array(list.length * 3 * a.itemSize)
+        list.forEach((first, t) => {
+          for (let v = 0; v < 3; v++) for (let c = 0; c < a.itemSize; c++) out[(t * 3 + v) * a.itemSize + c] = a.getComponent(first + v, c)
+        })
+        geo.setAttribute(name, new BufferAttribute(out, a.itemSize))
+      }
+      let same = pieces.get(p)
+      if (same === undefined) pieces.set(p, same = [])
+      same.push(geo.applyMatrix4(place))
+    }
+    spent.push(mesh)
+  })
+  for (const mesh of spent) {
+    mesh.removeFromParent()
+    mesh.geometry.dispose()
+  }
+  for (const [p, list] of pieces) {
+    const geo = mergeGeometries(list)
+    if (geo === null) throw new Error(`船的表面 ${p} 併不起來`)
+    const mesh = new Mesh(geo, material(p))
+    mesh.name = `shipSkin.${p}`
+    root.add(mesh)
+  }
+}
+
+/**
+ * 同一份樣板的每一種迷彩（沒有迷彩的只有自己）。幾何共用，只換材質；
+ * 砲不隨圖案變，才能跨船併成一批。
  */
 export function shipCamoVariants(roots: readonly Object3D[], def: ShipLiveryDef, skinned: ShipSkinned): Object3D[][] {
   const count = def.skin.landing?.camo.length ?? 1
   const out = [[...roots]]
   for (let k = 1; k < count; k++) {
     const swap = new Map<Material, Material>()
-    for (const [name, base] of skinned.materials) {
-      if (def.kinds[name] === 'accent') continue
-      const m = new MeshStandardMaterial().copy(base)
-      installShipSkin(m, { ...skinned.uniforms, ...shipCamoUniforms(k) })
+    for (const [program, base] of skinned.materials) {
+      if (program === 'gun') continue
+      const m = skinned.base.clone()
+      installShipSkin(m, { ...skinned.uniforms, ...shipCamoUniforms(k) }, program)
       swap.set(base, m)
     }
     out.push(roots.map((root) => {
@@ -148,7 +213,7 @@ export function shipCamoVariants(roots: readonly Object3D[], def: ShipLiveryDef,
 /** 把塗裝套到一份自己載的 GLB 上。給不走 `preloadShipModels` 的地方（機庫）用；沒有塗裝的艦級什麼都不做 */
 export async function dressShipModel(id: string, root: Object3D): Promise<void> {
   const livery = SHIP_LIVERIES[id as ShipClassId]
-  if (livery !== undefined) applyShipSurface(root, livery)
+  if (livery !== undefined) finishShipSurface(root, applyShipSurface(root, livery))
 }
 
 /**
@@ -216,6 +281,8 @@ export async function preloadShipModels(
       }
       if (skinned === null) templates.set(id, [gltf.scene])
       else {
+        finishShipSurface(gltf.scene, skinned)
+        if (far !== null) finishShipSurface(far.scene, skinned)
         const variants = shipCamoVariants(far === null ? [gltf.scene] : [gltf.scene, far.scene], livery!, skinned)
         if (far !== null) farTemplates.set(id, variants.map((v) => v[1]!))
         templates.set(id, variants.map((v) => v[0]!))

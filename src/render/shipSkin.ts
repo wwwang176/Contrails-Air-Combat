@@ -2,7 +2,7 @@ import {
   Color, Data3DTexture, DataArrayTexture, LinearFilter, RGFormat, UnsignedByteType, Vector2, Vector3, Vector4, type MeshStandardMaterial,
 } from 'three'
 import { registerReflective } from './environment'
-import { SHIP_DECK_SAMPLES, SHIP_DOORS, SHIP_ITEM, SHIP_LIFTS, SHIP_RAFTS, SHIP_SKIN, type ShipFlightSpec, type ShipLandingSpec, type ShipSkinLayout } from './geometry/shipSkin'
+import { SHIP_DECK_SAMPLES, SHIP_DOORS, SHIP_ITEM, SHIP_LIFTS, SHIP_PROGRAMS, SHIP_RAFTS, SHIP_SKIN, type ShipFlightSpec, type ShipLandingSpec, type ShipProgram, type ShipSkinLayout } from './geometry/shipSkin'
 import { CAMO_FACES, CAMO_HEIGHT, CAMO_REACH, CAMO_SIDE, CAMO_TOP, CAMO_WIDTH, CAMO_Z, camoField } from './geometry/shipCamo'
 import { DETAIL_LAYER, groundDetailUniforms } from './groundDetail'
 import { SKIN_NOISE } from './groundSkin'
@@ -22,7 +22,11 @@ import { SKIN_NOISE } from './groundSkin'
 /** 除錯與展示區的開關：0 = 只有漆與零件的深淺 */
 export const SHIP_SKIN_ON = { value: 1 }
 
-const is = (...kinds: number[]): string => `(${kinds.map((k) => `abs(vSkinKind.x - ${k.toFixed(1)}) < 0.5`).join(' || ')})`
+const is = (...kinds: number[]): string => `(${kinds.map((k) => `SHIP_IS_${k}`).join(' || ')})`
+/** 這一支程式畫哪幾種零件。不歸它畫的寫成 `false`，那一段會整個被編譯器拿掉 */
+const programDefines = (program: ShipProgram): string => [...new Set(Object.values(SHIP_SKIN))]
+  .map((k) => `#define SHIP_IS_${k} ${(SHIP_PROGRAMS[program] as readonly number[]).includes(k) ? `(abs(vSkinKind.x - ${k}.0) < 0.5)` : 'false'}`)
+  .concat(`#define SHIP_REST ${program === 'rest'}`).join('\n')
 const K = SHIP_SKIN
 const item = (...kinds: number[]): string => `(${kinds.map((k) => `abs(vSkinKind.y - ${k.toFixed(1)}) < 0.5`).join(' || ')})`
 const I = SHIP_ITEM
@@ -934,8 +938,8 @@ if (uShipSkin > 0.5) {
     }
     grime += 0.4 * smoothstep(0.1, 0.8, mid.w + 0.6 * fine.w);
     rust += 0.35 * smoothstep(0.4, 1.0, mid.w + 0.6 * fine.w);
-  } else if (${is(K.funnel)} && vSkinSize.y > 3.0) {
-    // 煙囪（中途的探照燈平台不算）：頂上一截漆黑，往下是燻痕；箍圈、直的板縫、旁邊的蒸汽管
+  } else if (${is(K.funnel)}) {
+    // 煙囪：頂上一截漆黑，往下是燻痕；箍圈、直的板縫、旁邊的蒸汽管
     float top = vSkinSize.y - vSkinPart.y;
     float edge = 1.9 + 0.1 * mid.w;
     float hoop = shipLine((fract(vSkinPart.y / 1.45) - 0.5) * 1.45, 0.035, px) * side;
@@ -1087,7 +1091,7 @@ if (uShipSkin > 0.5) {
 #ifndef SHIP_LANDING
     grime += 0.8 * smoothstep(12.0, 17.0, at.y + 2.0 * mid.w) * (1.0 - smoothstep(20.0, 26.0, at.y));
 #endif
-  } else {
+  } else if (SHIP_REST) {
     // 絞盤、纜樁、箱子、吊桿：稜邊磨出鐵色，底下一圈鏽
     // 箱子的底埋在甲板裡，髒從露出來的地方算起；底下那一截已經在甲板以下的看不到
     float stand = at.y - max(foot, at.y - vSkinPart.y);
@@ -1318,8 +1322,14 @@ export function shipSkinUniforms(L: ShipSkinLayout): ShipSkinUniforms {
   }
 }
 
-/** 替船的材質裝上表面。材質不能已經有 `onBeforeCompile`；幾何要有 `applyShipSkin` 寫的屬性與頂點色 */
-export function installShipSkin(m: MeshStandardMaterial, uniforms: ShipSkinUniforms): void {
+/**
+ * 替船的材質裝上表面。材質不能已經有 `onBeforeCompile`；幾何要有 `applyShipSkin` 寫的屬性與頂點色，
+ * 而且只能有 `program` 畫的那幾種零件，其他種類只剩漆。
+ *
+ * 【一種零件群一支程式】全部的零件寫在同一支裡的話，GPU 每個像素要替整支程式保留暫存器，
+ * 貼近看一艘船的時間是拆開的四倍，而且花紋關掉也一樣慢
+ */
+export function installShipSkin(m: MeshStandardMaterial, uniforms: ShipSkinUniforms, program: ShipProgram): void {
   registerReflective(m, 'paint')
   // 飛行甲板與機庫的程式很長，只編進航母；迷彩與艏門只編進登陸艦
   const define = 'uShipLifts' in uniforms ? 'SHIP_FLIGHT' : 'uShipCamo' in uniforms ? 'SHIP_LANDING' : ''
@@ -1332,10 +1342,10 @@ export function installShipSkin(m: MeshStandardMaterial, uniforms: ShipSkinUnifo
       .replace('#include <common>', `#include <common>${VERTEX_PARS}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX}`)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>${define === '' ? '' : `\n#define ${define}`}${PARS}${CAMO}`)
+      .replace('#include <common>', `#include <common>${define === '' ? '' : `\n#define ${define}`}\n${programDefines(program)}${PARS}${CAMO}`)
       .replace('#include <normal_fragment_begin>', `${SURFACE}#include <normal_fragment_begin>`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${NORMAL}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${LIGHT}`)
   }
-  m.customProgramCacheKey = () => `${key()}:shipSkin:${define}`
+  m.customProgramCacheKey = () => `${key()}:shipSkin:${define}:${program}`
 }

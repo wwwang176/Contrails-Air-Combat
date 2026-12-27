@@ -32,6 +32,25 @@ export const SHIP_SKIN = {
   gallery: 4, sponson: 4, radio: 11, radar: 11,
 } as const
 
+const K = SHIP_SKIN
+/** 表面拆成幾支著色器程式，各畫哪幾種零件。`rest` 還包括甲板上的小件 */
+export const SHIP_PROGRAMS = {
+  hull: [K.hull], deck: [K.deck], flight: [K.flight], hangar: [K.hangar], house: [K.house, K.bridge],
+  gun: [K.gun, K.aa, K.turret],
+  part: [K.tub, K.boat, K.funnel, K.director, K.mast, K.torpedo, K.mouth, K.searchlight, K.rack, K.anchor, K.barbette, K.catapult, K.ramp, K.raft, K.hold],
+  rest: [K.fitting, K.davit, K.guard],
+} as const
+export type ShipProgram = keyof typeof SHIP_PROGRAMS
+
+const PROGRAM_OF = new Map(Object.entries(SHIP_PROGRAMS).flatMap(([p, kinds]) => kinds.map((k) => [k as number, p as ShipProgram])))
+
+/** 這一種零件由哪一支程式畫 */
+export function shipProgramOf(kind: number): ShipProgram {
+  const p = PROGRAM_OF.get(kind)
+  if (p === undefined) throw new Error(`船的表面：種類 ${kind} 沒有程式畫`)
+  return p
+}
+
 /** 甲板上的小件本來是什麼東西。模型上只是方塊與短柱，由表面畫出蓋板、把手、溝槽。
  * 與砲口朝向（±1）共用 `skinKind` 的同一格，所以從 2 起 */
 export const SHIP_ITEM = { hatch: 2, locker: 3, capstan: 4, bollard: 5, vent: 6, canister: 7, reel: 8, winch: 9 } as const
@@ -248,7 +267,10 @@ export function applyShipSkin(
     const item = items[p]!
     // 登陸艦整個在甲板以下的零件（護欄、舵、艏錨）自己的底才是腳
     const below = L.spec.landing !== undefined && base + parts.extent[p * 3 + 1]! < deckHeight(L, z)
-    kind[i * 3] = item > 0 ? SHIP_SKIN.fitting : kindOf(p)
+    const own = kindOf(p)
+    // 煙囪中途的探照燈平台不是煙囪
+    const platform = own === SHIP_SKIN.funnel && parts.extent[p * 3 + 1]! <= 3
+    kind[i * 3] = item > 0 || platform ? SHIP_SKIN.fitting : own
     kind[i * 3 + 1] = item > 0 ? item : z > L.spec.aftGuns ? 1 : -1
     // 坐在主甲板上的，牆腳是甲板；架高的是零件自己的底
     kind[i * 3 + 2] = below || base > deckHeight(L, z) + 1.2 ? base : -100
