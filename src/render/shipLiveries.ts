@@ -4,6 +4,7 @@ import type { ShipClassId } from '../world/ships'
 import type { ShipLiveryLayout, ShipPartKind } from './shipLivery'
 import type { ShipNumbersDef } from './shipNumbers'
 import type { ShipSkinSpec } from './geometry/shipSkin'
+import { LST_CAMO } from './lstCamo'
 
 /**
  * # 各艦級的塗裝
@@ -419,28 +420,47 @@ const LST_BODY_PARTS: readonly ShipPartKind[] = [
   // 船殼、兩扇艏門、艏樓防浪牆
   { name: 'hull', tone: 1.0, boxes: [
     { dz: [90, 110] },
-    { x: [4, 8], y: [4, 6], z: [-51, -44] },
-    { dy: [2.5, 3.5], dz: [15, 17] },
+    { x: [4, 8], y: [3, 5], z: [-49, -47], dy: [6, 9] },
+    { z: [-48, -45], dy: [2, 2.5], dz: [10, 11] },
   ] },
-  // 艏頂蓋、兩舷 40 mm、兩舷 20 mm、艏樓 20 mm、艉 40 mm 的砲桶
+  // 艏錨（錨冠、錨桿、兩個錨爪，兩舷各一組）
+  { name: 'anchor', tone: 0.8, boxes: [{ x: [4.5, 5.6], y: [4, 5.6], z: [-45.2, -43] }] },
+  // 艏頂蓋、兩舷 40 mm（連底下的柱子）、兩舷 20 mm、艏樓 20 mm、艉 40 mm、艉甲板兩舷 40 mm（連底下的柱子）的砲桶
   { name: 'tub', tone: 1.25, boxes: [
-    { x: [0, 0.5], y: [9.5, 11], z: [-48, -45.5] },
+    { x: [0, 0.5], y: [9.5, 11], z: [-48, -45.5], dx: [4, 6] },
     { x: [2.5, 3.5], y: [8.5, 9.6], z: [-44, -42.5] },
-    { x: [4.5, 5.6], y: [9, 9.8], z: [-39.5, -35.5] },
+    { x: [4.5, 5.6], y: [8, 9.8], z: [-39.5, -35.5] },
     { x: [5.5, 6.2], y: [7, 7.6], z: [-27, -26] },
-    { x: [0, 0.5], y: [8.5, 9.3], z: [46.5, 48] },
+    { x: [0, 0.5], y: [8.5, 9.8], z: [46.5, 48], dx: [5, 6] },
+    { x: [5, 5.6], y: [7.5, 9.6], z: [41, 42], dx: [1.5, 3.2] },
   ] },
   // 艦橋與指揮塔
   { name: 'bridge', tone: 1.3, boxes: [{ x: [0, 0.5], y: [9.5, 13.5], z: [23, 27] }] },
   // 前後兩段甲板室、升降機艙口。限長度：繞甲板一圈的欄杆重心也落在這裡
   { name: 'house', tone: 1.15, boxes: [{ x: [0, 0.5], y: [6.5, 8], z: [10, 32], dz: [3, 17] }] },
-  // 主桅（桅杆、橫桁、瞭望台）、艉的探照燈塔（柱、平台、燈筒）
+  // 艉砲座底下絞盤間的牆與前柱
+  { name: 'winchroom', tone: 1.1, boxes: [{ x: [1.8, 2.6], y: [7, 8.2], z: [45, 50], dy: [1.8, 2.2] }] },
+  // 主桅（桅杆、橫桁、瞭望台）、艏艉各一座指揮桶塔（四腳、平台、圓桶）
   { name: 'mast', tone: 0.65, boxes: [
-    { x: [0, 0.5], y: [18, 24], z: [31, 33] },
-    { x: [0, 0.5], y: [9, 13.5], z: [41, 43] },
+    { x: [0, 0.5], y: [17, 24], z: [31, 33] },
+    { x: [0, 1.1], y: [8, 13.5], z: [41, 44] },
+    { x: [0, 1.1], y: [9, 12.5], z: [-43, -40.8] },
   ] },
   { name: 'boat', tone: 1.4, boxes: [{ x: [6, 7], y: [8.5, 9.5], z: [29, 31] }] },
-  // 欄杆一圈、立柱、蘑菇通風口（柱與帽）、甲板室前緣的通風管、艇架
+  // 艉甲板兩舷 40 mm 的砲身與砲管（固定的）
+  { name: 'gun', tone: 0.8, boxes: [{ x: [5, 6.4], y: [9, 10.6], z: [41, 42.5] }] },
+  // 螺旋槳護欄與斜撐、雙舵與舵桿、艉錨與撐架
+  { name: 'stern', tone: 0.9, boxes: [
+    { x: [4, 7.6], y: [2.3, 3.6], z: [40.5, 48.5] },
+    { x: [2.4, 2.8], y: [-0.5, 2], z: [45, 46.5] },
+    { x: [0, 1], y: [2.5, 5.5], z: [50, 51] },
+  ] },
+  // 絞盤、繫纜樁、艉欄杆
+  { name: 'fitting', tone: 0.7, boxes: [
+    { x: [0, 0.5], y: [6.8, 8], z: [47, 50.5] },
+    { x: [5, 5.4], y: [6.8, 7.2], z: [44, 45.5] },
+  ] },
+  // 兩舷欄杆、立柱、蘑菇通風口（柱與帽）、甲板室前緣的通風管、艇架
   { name: 'fitting', tone: 0.7, boxes: [
     { dz: [80, 90] },
     { dx: [0, 0.2], dy: [0.9, 1.1], dz: [0, 0.2] },
@@ -455,19 +475,18 @@ const LST_BODY_PARTS: readonly ShipPartKind[] = [
  * 1944 年底的彩色照片（Design 8L 或 18L）看得到右舷的圖案。
  *
  * 漆色照規範的孟塞爾值換成 sRGB：5-HG 霧綠 5GY 6/2 (143, 151, 124)、5-OG 海綠
- * 5GY 5/2 (118, 125, 101)、5-NG 海軍綠 10GY 3/2 (61, 75, 62)。圖案在貼圖上（見
- * `tools/livery/ship_lst.py`）。細部（砲）取海軍綠。兩棲艦的迷彩連甲板一起做，甲板
+ * 5GY 5/2 (118, 125, 101)、5-NG 海軍綠 10GY 3/2 (61, 75, 62)。圖案在 `lstCamo.ts`。細部（砲）取海軍綠。兩棲艦的迷彩連甲板一起做，甲板
  * 與水平面是海軍綠底加海綠斑塊。
  *
- * 範圍：船身 z −50.7 … 50.4、y −1.5 … 26.7（桅頂），甲板與跳板 z −53.5 … 50.3，
- * 半寬 7.6。13 px/m 是約 8 cm 一格。
+ * 範圍：船身 z −50.7 … 50.8、y −1.5 … 26.7（桅頂），甲板與跳板 z −53.5 … 50.3，
+ * 半寬 7.6（螺旋槳護欄 7.7）。13 px/m 是約 8 cm 一格。
  */
 const LST: ShipLiveryDef = {
   layout: {
     url: '/textures/ship_lst.png', scale: 13,
     zMin: -54, zMax: 51, yMin: -1.7, yMax: 27, halfBeam: 7.7,
   },
-  kinds: { LST_Body: 'body', LST_Deck: 'deck', LST_Steel: 'accent' },
+  kinds: { LST_Body: 'body', LST_Deck: 'deck', LST_Steel: 'accent', LST_Raft: 'accent', LST_Hold: 'accent' },
   accentColor: 0x3d4b3e,
   // 【三種圖案輪流】灘頭十艘兩三艘一組並排，同一種的話看起來是複製的。另兩種不是
   // 史實的設計，照同一套手法排（見 `ship_lst.py`）
@@ -481,8 +500,8 @@ const LST: ShipLiveryDef = {
     mesh: 'LST_Body_merged',
     largestPartOnly: true,
     marks: [
-      { view: 'starboard', z: -41, y: 5.0, height: 1.6 },
-      { view: 'port', z: -41, y: 5.0, height: 1.6 },
+      { view: 'starboard', z: -37.5, y: 5.0, height: 1.6 },
+      { view: 'port', z: -37.5, y: 5.0, height: 1.6 },
       { view: 'starboard', z: 38, y: 5.0, height: 1.6 },
       { view: 'port', z: 38, y: 5.0, height: 1.6 },
     ],
@@ -490,10 +509,25 @@ const LST: ShipLiveryDef = {
   },
   parts: {
     LST_Body_merged: LST_BODY_PARTS,
+    LST_Raft_merged: [{ name: 'raft', tone: 1, boxes: [{}] }],
+    // 艏門裡的通道，與甲板室、艦橋前面的黑色開口
+    LST_Hold_merged: [{ name: 'hold', tone: 1, boxes: [{}] }],
+    // 遠處低模固定的砲
+    LST_Steel_merged: [{ name: 'aa', tone: 0.8, boxes: [{}] }],
     // 四座 40 mm（砲架、兩根砲管）與四座 20 mm（柱、砲管、護盾）
     ...Object.fromEntries(Object.values(LST_GUN_MOUNTS).flatMap(mount =>
       ['', '_barrel'].map(suffix => [mount.modelNode! + suffix, [{ name: 'aa', tone: 0.8, boxes: [{}] }]]))),
   },
+  skin: {
+    paint: 0x3d4b3e, deck: 0x3d4b3e, aftGuns: 30,
+    rafts: [], chain: [0, -1000, 0, -1001], ports: [-100, 0.1, 1, 1], anchor: [-44.2, 4.3],
+    landing: {
+      colors: [0x8f977c, 0x767d65, 0x3d4b3e], camo: LST_CAMO, ends: [50.4, -50.7],
+      deckFloor: 3, strake: [1.9, -43, -24.5], sockets: [-34, 17],
+    },
+    items: [['reel', 0, 47.7], ['bollard', 5.2, 45], ['bollard', 5.2, 44.4]],
+  },
+  far: { url: '/models/lst_lod2.glb', distance: 1100 },
 }
 
 /** 有塗裝貼圖的艦級。**沒列到的照 GLB 的單色材質。** */

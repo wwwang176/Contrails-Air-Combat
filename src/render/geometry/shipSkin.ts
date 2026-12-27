@@ -1,6 +1,7 @@
 import { BufferAttribute, type BufferGeometry } from 'three'
 import type { ShipParts } from '../shipLivery'
 import { fullness } from './ground/skin'
+import type { ShipCamoPattern } from './shipCamo'
 
 /**
  * # 船的表面：每個頂點的資料、遮蔽的體積、甲板的高度
@@ -24,6 +25,9 @@ export const SHIP_SKIN = {
   secondary: 8,
   // 航母：飛行甲板與兩舷的升降機、機庫的側牆。只有登記了 `ShipSkinSpec.flight` 的艦級畫得出來
   flight: 22, hangar: 23,
+  // 登陸艦：艏門的跳板、掛在舷邊的救生筏、艏門裡的通道與黑色的開口。只有登記了 `ShipSkinSpec.landing` 的艦級畫得出來
+  ramp: 24, raft: 25, hold: 26,
+  winchroom: 2, stern: 7,
   // 掛在舷側的走道與砲座平台都是薄鋼圍板，與防破片的砲桶同一種畫法；無線電塔與雷達的鐵架同桅杆
   gallery: 4, sponson: 4, radio: 11, radar: 11,
 } as const
@@ -53,6 +57,21 @@ export interface ShipFlightSpec {
   readonly doorY: readonly [number, number]
 }
 
+/** 登陸艦才有的東西。z、y 都是艦體座標，m */
+export interface ShipLandingSpec {
+  /** 迷彩的三種漆（sRGB，由淺到深）與圖案；每一艘輪流用一種 */
+  readonly colors: readonly [number, number, number]
+  readonly camo: readonly ShipCamoPattern[]
+  /** 圖案的 u = 0 與 1：艦尾與艦首的 z */
+  readonly ends: readonly [stern: number, bow: number]
+  /** 甲板材質裡低於這個高度的是跳板，不是甲板 */
+  readonly deckFloor: number
+  /** 艦首兩舷的護舷條：高度、前後端 z */
+  readonly strake: readonly [y: number, z0: number, z1: number]
+  /** 車輛甲板的繫留座：前後端 z */
+  readonly sockets: readonly [z0: number, z1: number]
+}
+
 /** 一個艦級的表面登記。座標是艦體座標，m；兩舷對稱的只寫右舷 */
 export interface ShipSkinSpec {
   /** 立面與水平面的漆（sRGB） */
@@ -80,6 +99,8 @@ export interface ShipSkinSpec {
   readonly items: readonly (readonly [what: keyof typeof SHIP_ITEM, x: number, z: number])[]
   /** 航母的飛行甲板與機庫。**省略 = 不是航母** */
   readonly flight?: ShipFlightSpec
+  /** 登陸艦的迷彩、艏門、跳板與車輛甲板。**省略 = 不是登陸艦** */
+  readonly landing?: ShipLandingSpec
   /** 遮蔽體積的格子邊長與上緣，m。**省略 = 0.3 與 19** */
   readonly grid?: { readonly step: number; readonly top: number }
 }
@@ -142,7 +163,7 @@ export function shipSkinLayout(
     volume[i * 2] = Math.round(near[i]! * 255)
     volume[i * 2 + 1] = Math.round(wide[i]! * 255)
   }
-  const heights = deckProfile(deck, zMin, zMax)
+  const heights = deckProfile(deck, zMin, zMax, spec.landing?.deckFloor ?? -Infinity)
   return { spec, origin, size, step, volume, deck: heights, half: deckHalf(deck, heights, zMin, zMax), zMin, zMax }
 }
 
@@ -166,7 +187,7 @@ function deckHalf(deck: readonly BufferGeometry[], heights: Float32Array, zMin: 
 }
 
 /** 甲板中線的高度：每一個取樣的 z 從甲板的三角形內插，沒有甲板的地方沿用旁邊的 */
-function deckProfile(deck: readonly BufferGeometry[], zMin: number, zMax: number): Float32Array {
+function deckProfile(deck: readonly BufferGeometry[], zMin: number, zMax: number, floor: number): Float32Array {
   const out = new Float32Array(SHIP_DECK_SAMPLES).fill(NaN)
   for (const g of deck) {
     const p = g.getAttribute('position')
@@ -178,8 +199,8 @@ function deckProfile(deck: readonly BufferGeometry[], zMin: number, zMax: number
           const z = zMin + (zMax - zMin) * i / (out.length - 1)
           if ((z - z0) * (z - z1) > 0 || z0 === z1) continue
           const y = p.getY(a) + (p.getY(b) - p.getY(a)) * (z - z0) / (z1 - z0)
-          // 舷側突出的砲座平台也是甲板材質，取低的那一片
-          if (!(out[i]! <= y)) out[i] = y
+          // 舷側突出的砲座平台也是甲板材質，取低的那一片；`floor` 以下的是跳板
+          if (y >= floor && !(out[i]! <= y)) out[i] = y
         }
       }
     }
@@ -225,10 +246,12 @@ export function applyShipSkin(
       size[i * 3 + a] = parts.extent[p * 3 + a]!
     }
     const item = items[p]!
+    // 登陸艦整個在甲板以下的零件（護欄、舵、艏錨）自己的底才是腳
+    const below = L.spec.landing !== undefined && base + parts.extent[p * 3 + 1]! < deckHeight(L, z)
     kind[i * 3] = item > 0 ? SHIP_SKIN.fitting : kindOf(p)
     kind[i * 3 + 1] = item > 0 ? item : z > L.spec.aftGuns ? 1 : -1
     // 坐在主甲板上的，牆腳是甲板；架高的是零件自己的底
-    kind[i * 3 + 2] = base > deckHeight(L, z) + 1.2 ? base : -100
+    kind[i * 3 + 2] = below || base > deckHeight(L, z) + 1.2 ? base : -100
   }
   geo.setAttribute('skinAt', pos.clone())
   geo.setAttribute('skinNormal', geo.getAttribute('normal').clone())

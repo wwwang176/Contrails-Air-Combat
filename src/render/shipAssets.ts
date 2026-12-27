@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { createGltfLoader } from './geometry/gltfLoader'
 import { CREASE_DEG, smoothNormals } from './geometry/smoothNormals'
 import { SHIP_SKIN, applyShipSkin, shipSkinLayout, type ShipSkinLayout } from './geometry/shipSkin'
-import { installShipSkin, shipSkinUniforms } from './shipSkin'
+import { installShipSkin, shipCamoUniforms, shipSkinUniforms, type ShipSkinUniforms } from './shipSkin'
 import { applyShipLiveryUv, partTones, shipPartKind, shipParts } from './shipLivery'
 import { fittingGrime, grimedLivery, grimeStamps } from './shipGrime'
 import { buildNumberDecal, numberBox, type ShipNumbersDef } from './shipNumbers'
@@ -15,8 +15,8 @@ import { prepareShipGuns } from './geometry/shipGuns'
 /** 每個艦級的樣板，一種圖案一份（見 `ShipLiveryDef.variants`）；沒有塗裝的只有一份 */
 const templates = new Map<ShipClassId, readonly Object3D[]>()
 
-/** 遠處用的低模，有登記 `ShipLiveryDef.far` 的艦級才有 */
-const farTemplates = new Map<ShipClassId, Object3D>()
+/** 遠處用的低模，有登記 `ShipLiveryDef.far` 的艦級才有；一種圖案一份，順序同 `templates` */
+const farTemplates = new Map<ShipClassId, readonly Object3D[]>()
 
 /** 每個艦級的號碼貼花幾何（所有號碼位置併成一份）。號碼字數一樣，所以同艦級共用 */
 const numberDecals = new Map<ShipClassId, BufferGeometry>()
@@ -163,6 +163,7 @@ export function applyShipLivery(
 export interface ShipSkinned {
   readonly layout: ShipSkinLayout
   readonly materials: ReadonlyMap<string, MeshStandardMaterial>
+  readonly uniforms: ShipSkinUniforms
 }
 
 /**
@@ -187,7 +188,7 @@ export function applyShipSurface(root: Object3D, def: ShipLiveryDef, from?: Ship
   })
   const layout = from?.layout
     ?? shipSkinLayout(meshes.map((m) => m.geo), meshes.filter((m) => m.kind === 'deck').map((m) => m.geo), spec)
-  const uniforms = from === undefined ? shipSkinUniforms(layout) : null
+  const uniforms = from?.uniforms ?? shipSkinUniforms(layout)
   const materials = new Map(from?.materials)
   for (const { mesh, geo, kind, material } of meshes) {
     const parts = shipParts(geo)
@@ -201,6 +202,7 @@ export function applyShipSurface(root: Object3D, def: ShipLiveryDef, from?: Ship
     applyShipSkin(smooth, parts, (p) => {
       if (kind === 'deck') {
         const top = parts.origin[p * 3 + 1]! + parts.extent[p * 3 + 1]!
+        if (top < (spec.landing?.deckFloor ?? -Infinity)) return SHIP_SKIN.ramp
         return spec.flight !== undefined && top > spec.flight.y - 0.2 ? SHIP_SKIN.flight : SHIP_SKIN.deck
       }
       if (kinds === undefined) return SHIP_SKIN.hull
@@ -218,13 +220,40 @@ export function applyShipSurface(root: Object3D, def: ShipLiveryDef, from?: Ship
       m.map = null
       m.vertexColors = true
       m.flatShading = false
-      if (uniforms === null) throw new Error(`低模的材質 ${material.name} 正式模型沒有`)
+      if (from !== undefined) throw new Error(`低模的材質 ${material.name} 正式模型沒有`)
       installShipSkin(m, uniforms)
       materials.set(material.name, m)
     }
     mesh.material = m
   }
-  return { layout, materials }
+  return { layout, materials, uniforms }
+}
+
+/**
+ * 同一份樣板的每一種迷彩（沒有迷彩的只有自己）。幾何共用，只有船身與甲板換材質；
+ * 細部不隨圖案變，砲才能跨船併成一批。
+ */
+export function shipCamoVariants(roots: readonly Object3D[], def: ShipLiveryDef, skinned: ShipSkinned): Object3D[][] {
+  const count = def.skin?.landing?.camo.length ?? 1
+  const out = [[...roots]]
+  for (let k = 1; k < count; k++) {
+    const swap = new Map<Material, Material>()
+    for (const [name, base] of skinned.materials) {
+      if (def.kinds[name] === 'accent') continue
+      const m = new MeshStandardMaterial().copy(base)
+      installShipSkin(m, { ...skinned.uniforms, ...shipCamoUniforms(k) })
+      swap.set(base, m)
+    }
+    out.push(roots.map((root) => {
+      const copy = root.clone(true)
+      copy.traverse((o) => {
+        const mesh = o as Mesh
+        if (mesh.isMesh) mesh.material = swap.get(mesh.material as Material) ?? mesh.material
+      })
+      return copy
+    }))
+  }
+  return out
 }
 
 /**
@@ -356,12 +385,9 @@ export async function preloadShipModels(
       // 原圖（快取裡那一份）不動，遊戲讀的是蓋過的那一張
       const stamps = originals.length === 0 ? [] : grimeStamps(livery!.layout, Math.random)
       const textures = originals.map((t) => grimedLivery(t, stamps))
-      if (livery?.skin !== undefined) {
-        const skinned = applyShipSurface(gltf.scene, livery)
-        if (far !== null) {
-          applyShipSurface(far.scene, livery, skinned)
-          farTemplates.set(id, far.scene)
-        }
+      const skinned = livery?.skin === undefined ? null : applyShipSurface(gltf.scene, livery)
+      if (skinned !== null) {
+        if (far !== null) applyShipSurface(far.scene, livery!, skinned)
       } else if (livery !== undefined) {
         applyShipLivery(gltf.scene, livery, textures[0]!, fittingGrime(stamps))
       }
@@ -372,7 +398,11 @@ export async function preloadShipModels(
       if (livery?.numbers !== undefined) {
         numberDecals.set(id, buildShipNumberDecals(gltf.scene, livery.numbers))
       }
-      templates.set(id, [
+      if (skinned !== null) {
+        const variants = shipCamoVariants(far === null ? [gltf.scene] : [gltf.scene, far.scene], livery!, skinned)
+        if (far !== null) farTemplates.set(id, variants.map((v) => v[1]!))
+        templates.set(id, variants.map((v) => v[0]!))
+      } else templates.set(id, [
         gltf.scene,
         ...textures.slice(1).map((t) => liveryVariantOf(gltf.scene, textures[0]!, t)),
       ])
@@ -386,9 +416,9 @@ export function shipTemplates(id: ShipClassId): readonly Object3D[] | undefined 
   return templates.get(id)
 }
 
-/** 遠處用的低模與開始換的距離；沒有登記回 undefined。與 `shipTemplates` 一樣是共用的模板 */
-export function shipFarTemplate(id: ShipClassId): { root: Object3D; distance: number } | undefined {
-  const root = farTemplates.get(id), far = SHIP_LIVERIES[id]?.far
+/** 第 `variant` 種圖案的低模與開始換的距離；沒有登記回 undefined。與 `shipTemplates` 一樣是共用的模板 */
+export function shipFarTemplate(id: ShipClassId, variant: number): { root: Object3D; distance: number } | undefined {
+  const root = farTemplates.get(id)?.[variant], far = SHIP_LIVERIES[id]?.far
   return root === undefined || far === undefined ? undefined : { root, distance: far.distance }
 }
 

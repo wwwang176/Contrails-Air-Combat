@@ -123,7 +123,7 @@ function placeCamera(kind: DemoTerrain): void {
 /** 場景的檢查出口，給截圖腳本除錯用 */
 ;(window as unknown as Record<string, unknown>)['__scene'] = () => ctx.scene
 
-await preloadShipModels(['wichita', 'fletcher', 'essex'])
+await preloadShipModels(['wichita', 'fletcher', 'essex', 'lst'])
 await preloadAircraftModels()
 await preloadGroundModels()
 
@@ -139,12 +139,14 @@ plantModels.update(plantTargets, ctx.camera.position)
 plantModels.object.visible = false
 ctx.scene.add(plantModels.object)
 
-/** 三艘船排成一個看得出縱深的斜列。 */
+/** 船排成一個看得出縱深的斜列。 */
 const ships: Ship[] = [
   createShip(0, SHIP_CLASSES.wichita, 'red', 60, -420, 0.35, 0),
   createShip(1, SHIP_CLASSES.fletcher, 'red', -230, -700, 0.35, 0),
   createShip(2, SHIP_CLASSES.wichita, 'red', 380, -1050, 0.35, 0),
   createShip(3, SHIP_CLASSES.essex, 'red', -160, -1300, 0.35, 0),
+  // 三艘登陸艦，迷彩三種都有
+  ...[0, 1, 2].map((i) => createShip(4 + i, SHIP_CLASSES.lst, 'red', 200 + i * 70, -480 - i * 20, 0.35, 0)),
 ]
 for (const s of ships) s.guns = createShipGuns(s.cls)
 const shipModels = createShipModels(ships)

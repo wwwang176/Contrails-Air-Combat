@@ -337,12 +337,14 @@ const SHIPS: readonly (readonly [ShipClassId, Readonly<Record<string, number>>])
     bridge: 9, funnel: 1, tub: 7, barbette: 10, director: 18, mouth: 2, mast: 7, radar: 12, radio: 100,
     gallery: 23, sponson: 18, hangar: 19, boat: 11, fitting: 31, anchor: 6, gun: 44, aa: 342,
   }],
-  // 船殼 4（船殼、兩扇艏門、防浪牆）、砲桶 8、艦橋 2（艦橋、指揮塔）、
-  // 甲板室 3（前後甲板室、艙口）、桅 6（主桅三件、探照燈塔三件）、小艇 2、
-  // 細件 46（欄杆 1、立柱 22、蘑菇通風口 12、通風管 3、艇架 8）；
-  // 砲 24（四座 40 mm 各三件、四座 20 mm 各三件）
+  // 船殼 4（船殼、兩扇艏門、防浪牆）、艏錨 8、砲桶 14（八座與兩根柱，加艉甲板兩舷 40 mm 的桶與柱）、
+  // 艦橋 2（艦橋、指揮塔）、甲板室 3（前後甲板室、艙口）、桅 15（主桅三件、兩座指揮桶塔各六件）、小艇 2、
+  // 細件 56（欄杆 3、立柱 24、蘑菇通風口 12、通風管 3、艇架 8、絞盤 2、繫纜樁 4）、
+  // 絞盤間 4、艉 22（護欄 2、斜撐 10、舵與舵桿 4、艉錨 6）、固定的 40 mm 4；
+  // 砲 24（四座 40 mm 各三件、四座 20 mm 各三件）、救生筏 8、黑色的開口 4（艏門通道、甲板室、艦橋、指揮塔）
   ['lst', {
-    hull: 4, tub: 8, bridge: 2, house: 3, mast: 6, boat: 2, fitting: 46, aa: 24,
+    hull: 4, anchor: 8, tub: 14, bridge: 2, house: 3, mast: 15, boat: 2, fitting: 56, winchroom: 4, stern: 22, gun: 4, aa: 24,
+    raft: 8, hold: 4,
   }],
 ]
 

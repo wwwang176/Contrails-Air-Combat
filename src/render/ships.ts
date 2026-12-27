@@ -80,7 +80,8 @@ export function createShipModels(ships: readonly Ship[]): ShipModels {
     if (ts === undefined) {
       throw new Error(`艦級 ${s.cls.id} 的 GLB 還沒載入 —— 少了 preloadShipModels()`)
     }
-    const g = ts[liveryVariant(s.index, ts.length)]!.clone(true)
+    const variant = liveryVariant(s.index, ts.length)
+    const g = ts[variant]!.clone(true)
     // 【號碼一艘一張字圖】幾何同艦級共用，字圖跟著這一艘建、跟著它釋放
     const numbers = SHIP_LIVERIES[s.cls.id]?.numbers
     const decal = shipNumberDecal(s.cls.id)
@@ -98,7 +99,7 @@ export function createShipModels(ships: readonly Ship[]): ShipModels {
     }
     object.add(g)
     hulls.push(g)
-    const far = shipFarTemplate(s.cls.id)
+    const far = shipFarTemplate(s.cls.id, variant)
     if (far === undefined) fars.push(null)
     else {
       const root = far.root.clone(true)

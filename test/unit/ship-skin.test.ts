@@ -4,7 +4,8 @@ import { Vector3, type Mesh, type Object3D } from 'three'
 import { createGltfLoader } from '../../src/render/geometry/gltfLoader'
 import { SHIP_ITEM, SHIP_SKIN, deckHeight } from '../../src/render/geometry/shipSkin'
 import { SHIP_LIVERIES } from '../../src/render/shipLiveries'
-import { applyShipSurface, type ShipSkinned } from '../../src/render/shipAssets'
+import { applyShipSurface, shipCamoVariants, type ShipSkinned } from '../../src/render/shipAssets'
+import { CAMO_HEIGHT, CAMO_SIDE, CAMO_WIDTH, CAMO_Z, camoField } from '../../src/render/geometry/shipCamo'
 import { SHIP_CLASSES, createShip, type ShipClassId } from '../../src/world/ships'
 
 async function load(url: string): Promise<Object3D> {
@@ -143,6 +144,52 @@ describe('Essex 的逐像素表面', () => {
       expect(Math.abs(x) + hx).toBeLessThan(f.starboard[4])
     }
     expect(f.catapults[1]).toBeGreaterThan(skin.layout.zMin)
+  })
+})
+
+describe('LST 的逐像素表面', () => {
+  const def = SHIP_LIVERIES.lst!
+  let lst: Object3D, far: Object3D, skin: ShipSkinned
+  beforeAll(async () => {
+    lst = await load(SHIP_CLASSES.lst.url)
+    far = await load(def.far!.url)
+    skin = applyShipSurface(lst, def)
+    applyShipSurface(far, def, skin)
+  })
+
+  it('跳板不算甲板：艦首的甲板高度不被它拉低', () => {
+    for (const z of [-50, -46, -44]) expect(deckHeight(skin.layout, z), `${z}`).toBeGreaterThan(8)
+    expect(kinds(lst.getObjectByName('LST_Deck_merged')!)).toEqual(new Set([SHIP_SKIN.deck, SHIP_SKIN.ramp]))
+  })
+
+  it('每一種迷彩一份：船身與甲板的材質不同，砲的材質與幾何共用，低模與正式模型同一種', () => {
+    const v = shipCamoVariants([lst, far], def, skin)
+    expect(v.length).toBe(3)
+    const mesh = (root: Object3D, name: string): Mesh => root.getObjectByName(name) as Mesh
+    const bodies = v.map((r) => mesh(r[0]!, 'LST_Body_merged'))
+    expect(new Set(bodies.map((m) => m.material)).size).toBe(3)
+    expect(new Set(bodies.map((m) => m.geometry)).size).toBe(1)
+    expect(new Set(v.map((r) => mesh(r[0]!, 'LST_mount_autocannon_c1').material)).size).toBe(1)
+    v.forEach((r, k) => expect(mesh(r[1]!, 'LST_LOW_Body_merged').material).toBe(bodies[k]!.material))
+  })
+
+  it('迷彩的距離場：色塊裡是負的、邊界上是零、後面的疊在前面上', () => {
+    const field = camoField([{
+      side: 0, deck: 2, top: [], starboard: [],
+      port: [[2, [[0, -3], [0.5, -3], [0.5, 18], [0, 18]]], [0, [[0, -3], [0.2, -3], [0.2, 18], [0, 18]]]],
+    }], [50, -50])
+    const at = (layer: number, z: number, a: number, c: number): number => {
+      const i = Math.floor((z - CAMO_Z[0]) / (CAMO_Z[1] - CAMO_Z[0]) * CAMO_WIDTH)
+      const j = Math.floor((a - CAMO_SIDE[0]) / (CAMO_SIDE[1] - CAMO_SIDE[0]) * CAMO_HEIGHT)
+      return field[((layer * CAMO_HEIGHT + j) * CAMO_WIDTH + i) * 2 + c]!
+    }
+    for (const c of [0, 1]) {
+      expect(at(0, 15, 5, c)).toBe(0) // 深色塊
+      expect(at(0, 40, 5, c)).toBe(255) // 淺色疊回去
+      expect(at(0, -20, 5, c)).toBe(255) // 底色
+      expect(Math.abs(at(0, 0, 5, c) - 127.5)).toBeLessThan(25)
+      expect(at(2, 0, 5, c)).toBe(0) // 甲板的底是深色
+    }
   })
 })
 
