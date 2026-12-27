@@ -317,14 +317,11 @@ function stripOf(x: number, y: number, rects: Record<ShipStrip, ShipRect>): Ship
  * 只看「都有認到」抓不到。
  */
 const SHIPS: readonly (readonly [ShipClassId, Readonly<Record<string, number>>])[] = [
-  // 艦橋 3（艦橋、駕駛室、翼台）、甲板室 7（五段甲板室、前甲板室、艦橋前平台）、
-  // 砲桶 6（四座 20 mm 環、40 mm 的桶身與環）、小艇 2、煙囪 2；
-  // 5 吋砲 10（五座砲塔、五根砲管）、射控 2（射控台、雷達板）、魚雷管 2、
-  // 機砲 11（四座 20 mm 各有砲身與砲管、40 mm 砲架與兩根砲管）、桅 2（桅杆、桁）、
-  // 深水炸彈軌 2
+  // 細件 26 是上層結構與砲械兩張表合計
   ['fletcher', {
-    bridge: 3, house: 7, tub: 6, boat: 2, funnel: 2,
-    gun: 10, director: 2, torpedo: 2, aa: 11, mast: 2, rack: 2,
+    bridge: 3, house: 11, tub: 8, boat: 2, funnel: 3, fitting: 26,
+    gun: 16, torpedo: 5, aa: 19, rack: 20, anchor: 8, guard: 8, mast: 2, director: 5,
+    searchlight: 4, davit: 8, mouth: 2,
   }],
   // 砲桶 12（艏樓 20 mm 2、翼台 40 mm 2、舯部 20 mm 8）、小艇 4、煙囪 2、
   // 砲座 4（三座主砲、吊車座）、艦橋 5（艦橋兩層、翼台、艦尾射控塔、後塔）、

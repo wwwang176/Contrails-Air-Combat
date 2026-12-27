@@ -224,7 +224,7 @@ describe('createBlastLights：固定幾盞的燈池', () => {
     expect(flak).toContain('blastLights.flash(')
     expect(flak).toContain(', false)')
     expect(main).toContain('shipModels?.update(world.ships, blastPresentation.emitGunLostBlast,')
-    expect(main).toContain('worldSeconds, blastPresentation.emitMuzzleBlast)')
+    expect(main).toContain('worldSeconds, blastPresentation.emitMuzzleBlast, ctx.camera.position)')
     const gunLost = body('function emitGunLostBlast', '\n}\n')
     expect(gunLost).toContain('blastLights.flash(')
     expect(body('const emitFirePuff', '\n')).not.toContain('blastLights')

@@ -3,6 +3,7 @@ import { LST_GUN_MOUNTS } from '../specs/lstGunMounts'
 import type { ShipClassId } from '../world/ships'
 import type { ShipLiveryLayout, ShipPartKind } from './shipLivery'
 import type { ShipNumbersDef } from './shipNumbers'
+import type { ShipSkinSpec } from './geometry/shipSkin'
 
 /**
  * # 各艦級的塗裝
@@ -43,6 +44,10 @@ export interface ShipLiveryDef {
   readonly variants?: readonly string[]
   /** 舷號或甲板號碼（貼花，見 `shipNumbers.ts`）。**省略 = 不畫** */
   readonly numbers?: ShipNumbersDef
+  /** 用 `shipSkin.ts` 逐像素的表面，不讀塗裝貼圖。**省略 = 吃 `layout` 的貼圖** */
+  readonly skin?: ShipSkinSpec
+  /** 遠處換成這一支低模：路徑，與離鏡頭多遠開始換（m）。零件種類表與正式模型共用。**省略 = 不換** */
+  readonly far?: { readonly url: string; readonly distance: number }
 }
 
 /**
@@ -64,14 +69,16 @@ const FLETCHER_SUPER_PARTS: readonly ShipPartKind[] = [
   { name: 'tub', tone: 1.25, boxes: [
     { x: [3, 5], y: [6, 11], z: [-27, -17] },
     { x: [0, 1], y: [6.5, 11], z: [25.5, 27] },
+    { x: [0, 1.2], y: [8, 12], z: [20, 24] },
   ] },
   { name: 'boat', tone: 1.4, boxes: [{ x: [4, 5], z: [-16, -10] }] },
   { name: 'funnel', tone: 0.75, boxes: [
-    { x: [0, 1], y: [9, 11], z: [-11, -7] },
-    { x: [0, 1], y: [9, 11], z: [3, 7] },
+    { x: [0, 1], y: [9, 12], z: [-11, -7] },
+    { x: [0, 1], y: [9, 12], z: [3, 7] },
   ] },
   // 五段甲板室、前甲板室、艦橋前平台
-  { name: 'house', tone: 1.15, boxes: [{ x: [0, 1], y: [3.5, 7], z: [-35, 35] }] },
+  { name: 'house', tone: 1.15, boxes: [{ x: [0, 2.5], y: [3.5, 7], z: [-35, 35] }] },
+  { name: 'fitting', tone: 1.2, boxes: [{ x: [0, 3.2], y: [2.4, 9], z: [-46, 47] }] },
 ]
 
 const FLETCHER_GUN_PARTS: readonly ShipPartKind[] = [
@@ -80,21 +87,33 @@ const FLETCHER_GUN_PARTS: readonly ShipPartKind[] = [
     { x: [0, 1], y: [2, 9.6], z: [-44, -28] },
     { x: [0, 1], y: [2, 9.6], z: [14, 44] },
   ] },
-  // 四座 20 mm（砲身、砲管）與 40 mm（砲架、兩根砲管）
+  // 20 mm（砲身、砲管）與 40 mm（砲架、兩根砲管）
   { name: 'aa', tone: 0.6, boxes: [
     { x: [3, 6], z: [-27, -18] },
     { x: [0, 1], y: [9.6, 12], z: [23, 28] },
+    { x: [4, 6], y: [3, 5], z: [13.5, 17.5] },
   ] },
   // Mk37 射控台與雷達板
-  { name: 'director', tone: 1.0, boxes: [{ x: [0, 1], y: [13, 19], z: [-22, -19] }] },
+  { name: 'director', tone: 1.0, boxes: [{ x: [0, 1], y: [12, 19], z: [-22, -19] }] },
   // 前桅與桁
   { name: 'mast', tone: 0.65, boxes: [{ x: [0, 5], y: [17, 28], z: [-17, -14] }] },
   { name: 'torpedo', tone: 0.7, boxes: [
     { x: [0, 1], y: [5, 7.5], z: [-8, 0] },
-    { x: [0, 1], y: [5, 7.5], z: [8, 14.5] },
+    { x: [0, 1], y: [5, 8], z: [8, 14.5] },
   ] },
-  // 艦尾兩條深水炸彈軌
-  { name: 'rack', tone: 0.6, boxes: [{ z: [46, 58] }] },
+  // 煙囪口
+  { name: 'mouth', tone: 0.6, boxes: [{ x: [0, 0.5], y: [12, 15], z: [-10, 7] }] },
+  { name: 'searchlight', tone: 1.0, boxes: [{ x: [2, 3.2], y: [9.5, 12], z: [3, 5] }] },
+  { name: 'davit', tone: 0.8, boxes: [{ x: [4.8, 5.8], y: [4, 9], z: [-16, -9] }] },
+  // 艦尾兩條深水炸彈軌、兩舷的拋射器
+  { name: 'rack', tone: 0.6, boxes: [
+    { x: [2.4, 3.9], z: [47.5, 58] },
+    { x: [3.8, 5], y: [2.5, 4], z: [22, 31] },
+  ] },
+  { name: 'anchor', tone: 0.7, boxes: [{ x: [0.3, 3], y: [4, 6], z: [-55, -52.5] }] },
+  // 艦尾兩舷護著螺旋槳的欄架
+  { name: 'guard', tone: 0.8, boxes: [{ x: [3.9, 5.5], y: [1, 3], z: [48.5, 53] }] },
+  { name: 'fitting', tone: 0.75, boxes: [{ x: [0, 5], y: [2, 7], z: [-52, 49] }] },
 ]
 
 /**
@@ -126,6 +145,19 @@ const FLETCHER: ShipLiveryDef = {
     ],
     color: 0xecece8,
   },
+  skin: {
+    paint: 0x4c586f, deck: 0x3b4d68, aftGuns: 23,
+    rafts: [[-22, 5.6], [-28.6, 5.6]], chain: [0.2, -47.9, 0.6, -52.6],
+    ports: [11.1, 0.14, 0.62], anchor: [-54.2, 4.7],
+    items: [
+      ['hatch', 0.7, -44.9], ['hatch', 0.5, 45.8], ['capstan', 0, -47.6], ['reel', 0, 35.35],
+      ['locker', 2.63, 8.0], ['locker', 2.73, 20.3], ['locker', 2.03, 25.7],
+      ['bollard', 2.55, -46.95], ['bollard', 2.62, -46.35], ['bollard', 4.32, 46.3], ['bollard', 4.28, 46.9],
+      ['vent', 1.35, -7.15], ['vent', 1.2, 42.3], ['vent', 0, 48.75], ['canister', 0.85, 48.4], ['canister', 0.8, 48.75],
+      ['reel', 4.55, -5.2], ['winch', 4.55, -4.7],
+    ],
+  },
+  far: { url: '/models/fletcher_lod2.glb', distance: 1000 },
 }
 
 // ── Wichita ─────────────────────────────────────────────

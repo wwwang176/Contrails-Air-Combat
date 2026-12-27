@@ -66,6 +66,18 @@ vSkinTurn = normalMatrix * mat3(batchingMatrix);
 #endif
 `
 
+/** 雜湊與雜訊，船的表面也用。前面要有 `uDetail` */
+export const SKIN_NOISE = `float skinHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+// 三個方向各讀一次再照朝向混：曲面上不會有接縫。xyz 是坡度，w 是深淺
+vec4 skinNoise(vec3 p, vec3 w, float layer) {
+  vec3 a = texture(uDetail, vec3(p.zy, layer)).rgb * 2.0 - 1.0;
+  vec3 b = texture(uDetail, vec3(p.xz, layer)).rgb * 2.0 - 1.0;
+  vec3 c = texture(uDetail, vec3(p.xy + 0.37, layer)).rgb * 2.0 - 1.0;
+  return vec4(vec3(0.0, a.g, a.r) * w.x + vec3(b.r, 0.0, b.g) * w.y + vec3(c.r, c.g, 0.0) * w.z,
+    a.b * w.x + b.b * w.y + c.b * w.z);
+}
+`
+
 const PARS = `
 varying vec3 vSkinAt;
 varying vec3 vSkinN;
@@ -98,8 +110,7 @@ vec4 skinFull(vec3 p) {
   g.xy += vec2(float(cell % ${V.columns}), float(cell / ${V.columns})) * size.xy;
   return texture(uSkinVolume, g / vec3(${n(V.x * V.columns)}, ${n(V.y * V.rows)}, ${n(V.z)}));
 }
-float skinHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-// 五角星：中心到尖角 1，星形裡面是負的
+${SKIN_NOISE}// 五角星：中心到尖角 1，星形裡面是負的
 float skinStar(vec2 p) {
   float a = abs(mod(atan(p.x, p.y) + 0.6283185, 1.2566371) - 0.6283185);
   vec2 q = length(p) * vec2(sin(a), cos(a));
@@ -123,14 +134,6 @@ vec2 skinBoard(float v, float size, float width) {
   float f = at - row;
   float gap = f < 0.5 ? (row < 0.5 ? 1.0 : f) : (row > rows - 1.5 ? -1.0 : f - 1.0);
   return vec2(gap * size / rows, row);
-}
-// 三個方向各讀一次再照朝向混：曲面上不會有接縫。xyz 是坡度，w 是深淺
-vec4 skinNoise(vec3 p, vec3 w, float layer) {
-  vec3 a = texture(uDetail, vec3(p.zy, layer)).rgb * 2.0 - 1.0;
-  vec3 b = texture(uDetail, vec3(p.xz, layer)).rgb * 2.0 - 1.0;
-  vec3 c = texture(uDetail, vec3(p.xy + 0.37, layer)).rgb * 2.0 - 1.0;
-  return vec4(vec3(0.0, a.g, a.r) * w.x + vec3(b.r, 0.0, b.g) * w.y + vec3(c.r, c.g, 0.0) * w.z,
-    a.b * w.x + b.b * w.y + c.b * w.z);
 }
 `
 

@@ -338,9 +338,8 @@ export function shipParts(geo: BufferGeometry): ShipParts {
  * 載入期跑一次，不在熱路徑上。
  */
 export function partTones(
-  geo: BufferGeometry, kinds: readonly ShipPartKind[], label: string,
+  geo: BufferGeometry, kinds: readonly ShipPartKind[], label: string, parts: ShipParts = shipParts(geo),
 ): Float32Array {
-  const parts = shipParts(geo)
   const tone = new Float32Array(parts.count)
   for (let p = 0; p < parts.count; p++) {
     const k = shipPartKind(kinds, parts, p)

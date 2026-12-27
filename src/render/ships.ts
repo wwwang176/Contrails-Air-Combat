@@ -8,7 +8,7 @@ import { SHIP_LIVERIES, liveryVariant } from './shipLiveries'
 import type { Ship } from '../world/ships'
 import { MAX_SHIP_GUNS } from '../world/shipGuns'
 import { TURRET_FLASH_SECONDS } from '../world/turrets'
-import { shipTemplates, shipNumberDecal } from './shipAssets'
+import { shipFarTemplate, shipTemplates, shipNumberDecal } from './shipAssets'
 import { createShipGunModels, type ShipGunShot } from './shipGunModels'
 export {
   buildShipNumberDecals, liveryVariantOf, applyShipLivery, dressShipModel,
@@ -34,9 +34,10 @@ export interface ShipModels {
    *
    * @param onGunLost 某個砲位在這一幀之前被打掉了。呼叫端拿它噴火球 ——
    *                  這一層不認識火球池（那是 `main.ts` 的接線）。
+   * @param camera 鏡頭的世界位置，決定遠處換不換低模。省略 = 一律畫正式模型
    */
   update(ships: readonly Ship[], onGunLost: (x: number, y: number, z: number) => void,
-    seconds?: number, onGunShot?: ShipGunShot): void
+    seconds?: number, onGunShot?: ShipGunShot, camera?: Vector3): void
   dispose(): void
 }
 
@@ -69,6 +70,8 @@ const SCALE = /* @__PURE__ */ new Vector3()
 export function createShipModels(ships: readonly Ship[]): ShipModels {
   const object = new Group()
   const hulls: Object3D[] = []
+  /** 每一艘遠處用的低模；砲固定在模型上，換過去時會轉的砲跟著正式模型一起不畫 */
+  const fars: ({ root: Object3D; distance: number } | null)[] = []
   /** 這一批船自己建的號碼字圖與材質（樣板的東西不在這裡，別的場還要用） */
   const owned: { dispose(): void }[] = []
 
@@ -91,6 +94,14 @@ export function createShipModels(ships: readonly Ship[]): ShipModels {
     }
     object.add(g)
     hulls.push(g)
+    const far = shipFarTemplate(s.cls.id)
+    if (far === undefined) fars.push(null)
+    else {
+      const root = far.root.clone(true)
+      root.visible = false
+      object.add(root)
+      fars.push({ root, distance: far.distance })
+    }
   }
 
   const gunModels = createShipGunModels(ships, hulls)
@@ -123,12 +134,20 @@ export function createShipModels(ships: readonly Ship[]): ShipModels {
   return {
     object,
 
-    update(list, onGunLost, seconds = 0, onGunShot) {
+    update(list, onGunLost, seconds = 0, onGunShot, camera) {
       for (let k = 0; k < list.length && k < hulls.length; k++) {
         const s = list[k]!
         const g = hulls[k]!
         g.position.copy(s.position)
         g.quaternion.copy(s.orientation)
+        const far = fars[k]
+        if (far === null || far === undefined) continue
+        far.root.position.copy(s.position)
+        far.root.quaternion.copy(s.orientation)
+        // 換過去與換回來差一成，停在門檻上不會來回閃
+        const reach = far.distance * (far.root.visible ? 0.95 : 1.05)
+        far.root.visible = camera !== undefined && camera.distanceToSquared(s.position) > reach * reach
+        g.visible = !far.root.visible
       }
 
       gunModels.update(list, seconds, onGunShot)

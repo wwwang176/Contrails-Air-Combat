@@ -85,6 +85,7 @@ import { createShipModels } from './render/ships'
 import { shipModelTop } from './render/shipAssets'
 import { createGroundModels, GROUND_TURRET_NAME } from './render/groundTargets'
 import { GROUND_SKIN } from './render/groundSkin'
+import { SHIP_SKIN_ON } from './render/shipSkin'
 import { BEAM_LOOK, createSearchlights, makeGlareTexture } from './render/searchlights'
 import { spawnFlare } from './world/flares'
 import { createGroundBattle } from './render/groundBattle'
@@ -2563,6 +2564,7 @@ if (initialRecoveryFailure !== null) {
   // 暫停時地面單位與探照燈不更新：近處會停在低模，眩光與白紗會照著定格之前的鏡頭位置
   battleScenery.searchlights?.update(elapsed, world.combatants, ctx.camera.position)
   battleScenery.groundModels?.update(world.groundTargets, ctx.camera.position, 0, null, battleScenery.searchlights)
+  battleScenery.shipModels?.update(world.ships, () => {}, 0, undefined, ctx.camera.position)
   // 自動曝光從這一個畫面重來、停住：倍率剛好是 1，跟前面拍過哪些姿勢、等了多久無關
   ctx.hdr?.exposure.snap()
   ctx.hdr?.exposure.hold(true)
@@ -2703,15 +2705,17 @@ if (initialRecoveryFailure !== null) {
   return world.flares.count
 }
 
-/** 飛機蒙皮與車輛表面的細節開關（**量測出口**）：同一個畫面拍前後對照 */
-;(window as unknown as Record<string, unknown>)['__skin'] = (on: boolean, soot = on) => { SKIN_DETAIL.on.value = GROUND_SKIN.on.value = on ? 1 : 0; SKIN_DETAIL.soot.value = soot ? 1 : 0 }
+/** 飛機蒙皮、車輛與船表面的細節開關（**量測出口**）：同一個畫面拍前後對照 */
+;(window as unknown as Record<string, unknown>)['__skin'] = (on: boolean, soot = on) => { SKIN_DETAIL.on.value = GROUND_SKIN.on.value = SHIP_SKIN_ON.value = on ? 1 : 0; SKIN_DETAIL.soot.value = soot ? 1 : 0 }
 
-/** 第一架活著的 `specId` 機種的位置，或第一個在場的那一種地面單位（**量測出口**），沒有就回 null */
+/** 第一架活著的 `specId` 機種的位置，或第一個在場的那一種地面單位，或第一艘那個艦級的船（多一個艏向）（**量測出口**），沒有就回 null */
 ;(window as unknown as Record<string, unknown>)['__find'] = (specId: string) => {
   const c = world.combatants.find((k) => k.alive && k.aircraft.spec.id === specId)
   if (c !== undefined) return c.aircraft.state.position.toArray()
   const t = world.groundTargets.find((g) => g.alive && !g.dormant && g.unit.id === specId)
-  return t === undefined ? null : t.position.toArray()
+  if (t !== undefined) return t.position.toArray()
+  const s = world.ships.find((k) => k.alive && k.cls.id === specId)
+  return s === undefined ? null : [...s.position.toArray(), s.heading]
 }
 
 /** 把玩家的飛機搬到 (x, y, z)，速度不變（**量測出口**）。回傳新位置 */

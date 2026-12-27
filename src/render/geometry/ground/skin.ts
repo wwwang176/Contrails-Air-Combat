@@ -214,32 +214,33 @@ export function lumpStains(parts: readonly BufferGeometry[], spec: GroundSkinSpe
 }
 
 /**
- * 一台的四個通道（0…255）：近處（約 0.15 m）與附近（約 0.5 m）有多滿、燻黑與油污、磨損。
- * 模型是空殼，外面淹不到的格子算實心；地面（y < 0）也算實心，車底與輪子旁邊才會暗。
+ * 一堆三角形佔住的空間有多滿（0…1），照 `radii`（m）平均成近、遠兩份：近的一次、遠的兩次。
+ * 模型是空殼，外面淹不到的格子算實心；`floor`（第幾層格子）以下也算實心。伸出格子的部分不算
  *
- * @param parts 這一台的每一塊幾何，讀 `skinAt`（靜止姿勢）；三個頂點一個三角形、不共用頂點
+ * @param soups 每一塊的頂點，xyz 連排；三個頂點一個三角形、不共用頂點
  */
-export function skinVolume(parts: readonly BufferGeometry[], L: GroundSkinLayout): Uint8Array {
-  const n = [SKIN_VOLUME.x, SKIN_VOLUME.y, SKIN_VOLUME.z] as const
+export function fullness(
+  soups: readonly ArrayLike<number>[], origin: readonly [number, number, number], n: readonly [number, number, number],
+  step: number, radii: readonly [number, number], floor: number,
+): [near: Float32Array, wide: Float32Array] {
   const total = n[0] * n[1] * n[2]
-  const [ox, oy, oz] = L.origin
+  const [ox, oy, oz] = origin
   // 0 = 還不知道、1 = 模型的表面、2 = 外面
   const grid = new Uint8Array(total)
-  for (const g of parts) {
-    const p = g.getAttribute('skinAt').array
+  for (const p of soups) {
     for (let t = 0; t + 8 < p.length; t += 9) {
       const ax = p[t]!, ay = p[t + 1]!, az = p[t + 2]!
       const ux = p[t + 3]! - ax, uy = p[t + 4]! - ay, uz = p[t + 5]! - az
       const vx = p[t + 6]! - ax, vy = p[t + 7]! - ay, vz = p[t + 8]! - az
       const long = Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(ux - vx, uy - vy, uz - vz))
-      const steps = Math.max(1, Math.ceil(long / (L.step * 0.5)))
+      const steps = Math.max(1, Math.ceil(long / (step * 0.5)))
       for (let i = 0; i <= steps; i++) {
         for (let j = 0; i + j <= steps; j++) {
           const a = i / steps, b = j / steps
-          const x = Math.floor((ax + ux * a + vx * b - ox) / L.step)
-          const y = Math.floor((ay + uy * a + vy * b - oy) / L.step)
-          const z = Math.floor((az + uz * a + vz * b - oz) / L.step)
-          grid[(z * n[1] + y) * n[0] + x] = 1
+          const x = Math.floor((ax + ux * a + vx * b - ox) / step)
+          const y = Math.floor((ay + uy * a + vy * b - oy) / step)
+          const z = Math.floor((az + uz * a + vz * b - oz) / step)
+          if (x >= 0 && y >= 0 && z >= 0 && x < n[0] && y < n[1] && z < n[2]) grid[(z * n[1] + y) * n[0] + x] = 1
         }
       }
     }
@@ -260,20 +261,31 @@ export function skinVolume(parts: readonly BufferGeometry[], L: GroundSkinLayout
     visit(x, y - 1, z); visit(x, y + 1, z)
     visit(x, y, z - 1); visit(x, y, z + 1)
   }
-  const floor = -oy / L.step
   const full = new Float32Array(total)
   for (let i = 0; i < total; i++) {
     const y = Math.floor(i / n[0]) % n[1]
     full[i] = grid[i] !== 2 ? 1 : Math.min(1, Math.max(0, floor - y))
   }
   const smooth = (from: Float32Array, meters: number, times: number): Float32Array => {
-    const r = Math.max(1, Math.round(meters / L.step))
+    const r = Math.max(1, Math.round(meters / step))
     let f = from
     for (let k = 0; k < times; k++) for (let a = 0; a < 3; a++) f = blur(f, n, a, r)
     return f
   }
-  const near = smooth(full, 0.1, 1)
-  const wide = smooth(full, 0.25, 2)
+  return [smooth(full, radii[0], 1), smooth(full, radii[1], 2)]
+}
+
+/**
+ * 一台的四個通道（0…255）：近處（約 0.15 m）與附近（約 0.5 m）有多滿、燻黑與油污、磨損。
+ * 模型是空殼，外面淹不到的格子算實心；地面（y < 0）也算實心，車底與輪子旁邊才會暗。
+ *
+ * @param parts 這一台的每一塊幾何，讀 `skinAt`（靜止姿勢）；三個頂點一個三角形、不共用頂點
+ */
+export function skinVolume(parts: readonly BufferGeometry[], L: GroundSkinLayout): Uint8Array {
+  const n = [SKIN_VOLUME.x, SKIN_VOLUME.y, SKIN_VOLUME.z] as const
+  const total = n[0] * n[1] * n[2]
+  const [ox, oy, oz] = L.origin
+  const [near, wide] = fullness(parts.map((g) => g.getAttribute('skinAt').array), L.origin, n, L.step, [0.1, 0.25], -oy / L.step)
   const out = new Uint8Array(total * 4)
   for (let i = 0; i < total; i++) {
     out[i * 4] = Math.round(near[i]! * 255)

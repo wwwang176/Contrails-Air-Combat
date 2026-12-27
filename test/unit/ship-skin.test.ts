@@ -1,0 +1,115 @@
+import { readFileSync } from 'node:fs'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { Vector3, type Mesh, type Object3D } from 'three'
+import { createGltfLoader } from '../../src/render/geometry/gltfLoader'
+import { SHIP_ITEM, SHIP_SKIN, deckHeight } from '../../src/render/geometry/shipSkin'
+import { SHIP_LIVERIES } from '../../src/render/shipLiveries'
+import { applyShipSurface, type ShipSkinned } from '../../src/render/shipAssets'
+import { SHIP_CLASSES, createShip } from '../../src/world/ships'
+
+async function load(url: string): Promise<Object3D> {
+  const b = readFileSync(`models-src${url.replace('/models', '')}`)
+  return (await createGltfLoader().parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, '')).scene
+}
+
+const def = SHIP_LIVERIES.fletcher!
+let high: Object3D, low: Object3D, skinned: ShipSkinned
+beforeAll(async () => {
+  high = await load(SHIP_CLASSES.fletcher.url)
+  low = await load(def.far!.url)
+  skinned = applyShipSurface(high, def)
+  applyShipSurface(low, def, skinned)
+})
+
+function kinds(root: Object3D): Set<number> {
+  const out = new Set<number>()
+  root.traverse((o) => {
+    const mesh = o as Mesh
+    if (!mesh.isMesh) return
+    const k = mesh.geometry.getAttribute('skinKind')
+    for (let i = 0; i < k.count; i++) out.add(k.getX(i))
+  })
+  return out
+}
+
+describe('Fletcher 的逐像素表面', () => {
+  it('正式模型每一種表面都有零件用到', () => {
+    expect([...kinds(high)].sort((a, b) => a - b)).toEqual(Object.values(SHIP_SKIN).sort((a, b) => a - b))
+  })
+
+  it('低模的砲、煙囪、艦橋認得出來，材質與正式模型同一份', () => {
+    const k = kinds(low)
+    for (const want of ['hull', 'deck', 'house', 'bridge', 'funnel', 'gun', 'torpedo', 'mast'] as const) expect(k, want).toContain(SHIP_SKIN[want])
+    low.traverse((o) => {
+      const mesh = o as Mesh
+      if (mesh.isMesh) expect([...skinned.materials.values()]).toContain(mesh.material)
+    })
+  })
+
+  it('登記的甲板小件每一件都對得到零件，沒登記的零件不會被認成小件', () => {
+    const seen = new Set<string>()
+    const span = (v: number): string => v.toFixed(2)
+    high.traverse((o) => {
+      const mesh = o as Mesh
+      if (!mesh.isMesh) return
+      const g = mesh.geometry, k = g.getAttribute('skinKind'), at = g.getAttribute('skinAt'), part = g.getAttribute('skinPart')
+      for (let i = 0; i < k.count; i++) {
+        if (k.getY(i) < 1.5) continue
+        expect(k.getX(i)).toBe(SHIP_SKIN.fitting)
+        // 外框的原點加上半個外框：同一塊零件的每個頂點算出來都一樣
+        const s = g.getAttribute('skinSize')
+        const x = Math.abs(at.getX(i) - part.getX(i) + s.getX(i) / 2), z = at.getZ(i) - part.getZ(i) + s.getZ(i) / 2
+        const hit = def.skin!.items.find((e) => SHIP_ITEM[e[0]] === k.getY(i) && Math.hypot(e[1] - x, e[2] - z) < 0.25)
+        expect(hit, `${span(x)}, ${span(z)}`).toBeDefined()
+        seen.add(hit!.join())
+      }
+    })
+    expect([...seen].sort()).toEqual(def.skin!.items.map((e) => e.join()).sort())
+  })
+
+  it('甲板高度從艦首往後降，舷側突出的砲座不影響', () => {
+    expect(deckHeight(skinned.layout, -57)).toBeGreaterThan(5.5)
+    expect(deckHeight(skinned.layout, 15)).toBeLessThan(3.2)
+    expect(deckHeight(skinned.layout, 50)).toBeCloseTo(2.6, 0)
+  })
+
+  it('甲板半寬：兩頭收窄，不把高出甲板的砲座平台算進去', () => {
+    const { half, deck, zMin, zMax } = skinned.layout
+    const at = (z: number): number => half[Math.round((z - zMin) / (zMax - zMin) * (deck.length - 1))]!
+    expect(at(-50)).toBeLessThan(at(-20))
+    expect(at(-20)).toBeLessThan(at(0) + 0.5)
+    expect(Math.max(...half)).toBeLessThan(6.1)
+    expect(Math.min(...half.slice(1, -1))).toBeGreaterThan(0.3)
+  })
+
+  it('體積：船殼裡面是滿的，船外的空中是空的', () => {
+    const { volume, origin, size, step } = skinned.layout
+    const at = (x: number, y: number, z: number): number => {
+      const [i, j, k] = [x, y, z].map((v, a) => Math.floor((v - origin[a]!) / step)) as [number, number, number]
+      return volume[((k * size[1] + j) * size[0] + i) * 2]!
+    }
+    expect(at(0, 1, 0)).toBe(255)
+    expect(at(6.5, 12, 0)).toBe(0)
+  })
+})
+
+describe('遠處換低模', () => {
+  it('遠的畫低模、近的畫正式模型，門檻附近不來回換；沒給鏡頭就畫正式模型', async () => {
+    vi.resetModules()
+    vi.doMock('../../src/render/shipAssets', () => ({
+      shipTemplates: () => [high], shipNumberDecal: () => undefined, shipFarTemplate: () => ({ root: low, distance: 1500 }),
+    }))
+    const { createShipModels } = await import('../../src/render/ships')
+    const ship = createShip(0, SHIP_CLASSES.fletcher, 'red', 0, 0, 0, 0)
+    const models = createShipModels([ship])
+    const [g, far] = models.object.children as [Object3D, Object3D]
+    const shown = (d: number | undefined): string => {
+      models.update([ship], () => {}, 0, undefined, d === undefined ? undefined : new Vector3(d, 0, 0))
+      expect(g.visible).toBe(!far.visible)
+      return far.visible ? 'low' : 'high'
+    }
+    expect([300, 1550, 1600, 1450, 1400, undefined].map(shown)).toEqual(['high', 'high', 'low', 'low', 'high', 'high'])
+    models.dispose()
+    vi.doUnmock('../../src/render/shipAssets')
+  })
+})

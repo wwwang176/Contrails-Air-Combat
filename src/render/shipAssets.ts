@@ -1,8 +1,10 @@
-import { Box3, BufferAttribute, Mesh, MeshStandardMaterial, Object3D, SRGBColorSpace, TextureLoader, type BufferGeometry, type Material, type Texture } from 'three'
+import { Box3, BufferAttribute, Color, Mesh, MeshStandardMaterial, Object3D, SRGBColorSpace, TextureLoader, type BufferGeometry, type Material, type Texture } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { createGltfLoader } from './geometry/gltfLoader'
-import { smoothNormals } from './geometry/smoothNormals'
-import { applyShipLiveryUv, partTones, shipParts } from './shipLivery'
+import { CREASE_DEG, smoothNormals } from './geometry/smoothNormals'
+import { SHIP_SKIN, applyShipSkin, shipSkinLayout, type ShipSkinLayout } from './geometry/shipSkin'
+import { installShipSkin, shipSkinUniforms } from './shipSkin'
+import { applyShipLiveryUv, partTones, shipPartKind, shipParts } from './shipLivery'
 import { fittingGrime, grimedLivery, grimeStamps } from './shipGrime'
 import { buildNumberDecal, numberBox, type ShipNumbersDef } from './shipNumbers'
 import { SHIP_LIVERIES, type ShipLiveryDef } from './shipLiveries'
@@ -12,6 +14,9 @@ import { prepareShipGuns } from './geometry/shipGuns'
 
 /** 每個艦級的樣板，一種圖案一份（見 `ShipLiveryDef.variants`）；沒有塗裝的只有一份 */
 const templates = new Map<ShipClassId, readonly Object3D[]>()
+
+/** 遠處用的低模，有登記 `ShipLiveryDef.far` 的艦級才有 */
+const farTemplates = new Map<ShipClassId, Object3D>()
 
 /** 每個艦級的號碼貼花幾何（所有號碼位置併成一份）。號碼字數一樣，所以同艦級共用 */
 const numberDecals = new Map<ShipClassId, BufferGeometry>()
@@ -154,6 +159,71 @@ export function applyShipLivery(
   })
 }
 
+/** 套過逐像素表面的一艘：版面與三種材質。低模拿正式模型的這一份，切換時花紋留在同一個位置 */
+export interface ShipSkinned {
+  readonly layout: ShipSkinLayout
+  readonly materials: ReadonlyMap<string, MeshStandardMaterial>
+}
+
+/**
+ * 把逐像素的表面套到剛載入的樣板上：每一塊網格烘進艦體座標、展開索引、平滑法線，寫零件的深淺與
+ * 表面資料，材質換成裝了 `shipSkin.ts` 的那一份。要在拆砲座之前呼叫。
+ *
+ * @param from 低模傳正式模型的結果
+ */
+export function applyShipSurface(root: Object3D, def: ShipLiveryDef, from?: ShipSkinned): ShipSkinned {
+  const spec = def.skin
+  if (spec === undefined) throw new Error('這個艦級沒有登記逐像素的表面')
+  root.updateMatrixWorld(true)
+  const meshes: { mesh: Mesh; geo: BufferGeometry; kind: 'body' | 'deck' | 'accent'; material: MeshStandardMaterial }[] = []
+  root.traverse((o) => {
+    const mesh = o as Mesh
+    if (!mesh.isMesh) return
+    const material = mesh.material as MeshStandardMaterial
+    const kind = def.kinds[material.name]
+    if (kind === undefined) throw new Error(`${mesh.name} 的材質 ${material.name} 沒有登記角色`)
+    const geo = mesh.geometry.index === null ? mesh.geometry.clone() : mesh.geometry.toNonIndexed()
+    meshes.push({ mesh, geo: geo.applyMatrix4(mesh.matrixWorld), kind, material })
+  })
+  const layout = from?.layout
+    ?? shipSkinLayout(meshes.map((m) => m.geo), meshes.filter((m) => m.kind === 'deck').map((m) => m.geo), spec)
+  const uniforms = from === undefined ? shipSkinUniforms(layout) : null
+  const materials = new Map(from?.materials)
+  for (const { mesh, geo, kind, material } of meshes) {
+    const parts = shipParts(geo)
+    // 低模的網格名多一段 _LOW，讀正式模型的表
+    const kinds = def.parts[mesh.name.replace('_LOW_', '_')]
+    const smooth = smoothNormals(geo, CREASE_DEG)
+    for (const name of Object.keys(smooth.attributes)) if (name !== 'position' && name !== 'normal') smooth.deleteAttribute(name)
+    const n = smooth.getAttribute('position').count
+    smooth.setAttribute('color', new BufferAttribute(
+      kinds === undefined ? new Float32Array(n * 3).fill(1) : partTones(geo, kinds, mesh.name, parts), 3))
+    applyShipSkin(smooth, parts, (p) => {
+      if (kind === 'deck') return SHIP_SKIN.deck
+      if (kinds === undefined) return SHIP_SKIN.hull
+      const name = shipPartKind(kinds, parts, p)!.name
+      return name in SHIP_SKIN ? SHIP_SKIN[name as keyof typeof SHIP_SKIN] : SHIP_SKIN.fitting
+    }, layout)
+    smooth.applyMatrix4(mesh.matrixWorld.clone().invert())
+    geo.dispose()
+    mesh.geometry.dispose()
+    mesh.geometry = smooth
+    let m = materials.get(material.name)
+    if (m === undefined) {
+      m = material.clone()
+      m.color = new Color(0xffffff)
+      m.map = null
+      m.vertexColors = true
+      m.flatShading = false
+      if (uniforms === null) throw new Error(`低模的材質 ${material.name} 正式模型沒有`)
+      installShipSkin(m, uniforms)
+      materials.set(material.name, m)
+    }
+    mesh.material = m
+  }
+  return { layout, materials }
+}
+
 /**
  * 塗裝貼圖，依路徑快取。**flipY = false**：UV 的原點在圖的左上角（`shipLivery.ts`）；
  * `TextureLoader` 預設會把圖上下翻。
@@ -189,6 +259,10 @@ function loadShipLivery(url: string): Promise<Texture> {
 export async function dressShipModel(id: string, root: Object3D): Promise<void> {
   const livery = SHIP_LIVERIES[id as ShipClassId]
   if (livery === undefined) return
+  if (livery.skin !== undefined) {
+    applyShipSurface(root, livery)
+    return
+  }
   let textures: { texture: Texture, grime: Texture } | null = null
   try {
     textures = await dressedTextures(id, livery)
@@ -269,16 +343,23 @@ export async function preloadShipModels(
   await Promise.all([...new Set(ids)].map(async (id) => {
     if (!templates.has(id)) {
       const livery = SHIP_LIVERIES[id]
-      const urls = livery === undefined ? [] : [livery.layout.url, ...(livery.variants ?? [])]
-      const [gltf, ...originals] = await Promise.all([
+      const urls = livery === undefined || livery.skin !== undefined ? [] : [livery.layout.url, ...(livery.variants ?? [])]
+      const [gltf, far, ...originals] = await Promise.all([
         loader.loadAsync(assetUrl(SHIP_CLASSES[id].url)),
+        livery?.far === undefined ? null : loader.loadAsync(assetUrl(livery.far.url)),
         ...urls.map(loadShipLivery),
       ])
       // 【髒污在載入時蓋】同艦級共用一組印子，幾種圖案蓋同一組；每次載入位置不同。
       // 原圖（快取裡那一份）不動，遊戲讀的是蓋過的那一張
-      const stamps = livery === undefined ? [] : grimeStamps(livery.layout, Math.random)
+      const stamps = originals.length === 0 ? [] : grimeStamps(livery!.layout, Math.random)
       const textures = originals.map((t) => grimedLivery(t, stamps))
-      if (livery !== undefined) {
+      if (livery?.skin !== undefined) {
+        const skinned = applyShipSurface(gltf.scene, livery)
+        if (far !== null) {
+          applyShipSurface(far.scene, livery, skinned)
+          farTemplates.set(id, far.scene)
+        }
+      } else if (livery !== undefined) {
         applyShipLivery(gltf.scene, livery, textures[0]!, fittingGrime(stamps))
       }
       prepareShipGuns(gltf.scene, id)
@@ -300,6 +381,12 @@ export async function preloadShipModels(
 /** 只借用快取；場景實例不得釋放共用模板與貼花幾何。 */
 export function shipTemplates(id: ShipClassId): readonly Object3D[] | undefined {
   return templates.get(id)
+}
+
+/** 遠處用的低模與開始換的距離；沒有登記回 undefined。與 `shipTemplates` 一樣是共用的模板 */
+export function shipFarTemplate(id: ShipClassId): { root: Object3D; distance: number } | undefined {
+  const root = farTemplates.get(id), far = SHIP_LIVERIES[id]?.far
+  return root === undefined || far === undefined ? undefined : { root, distance: far.distance }
 }
 
 export function shipNumberDecal(id: ShipClassId): BufferGeometry | undefined {
