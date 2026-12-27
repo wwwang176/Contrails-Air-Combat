@@ -1,4 +1,4 @@
-import { Group, type PerspectiveCamera, Quaternion, type Scene, Vector3 } from 'three'
+import { Group, type Object3D, type PerspectiveCamera, Quaternion, type Scene, Vector3 } from 'three'
 import { buildAircraft, type AircraftModel } from '../render/geometry/buildAircraft'
 import { createTracers, type Tracers } from '../render/tracers'
 import { createMuzzles, type MuzzleSource, type Muzzles } from '../render/muzzle'
@@ -96,6 +96,11 @@ export interface Showcase {
   setAircraft(spec: AircraftSpec): void
   /** 推進一幀並擺好相機。`camera` 會被就地改寫 */
   update(frameSeconds: number, camera: PerspectiveCamera): void
+  /**
+   * 動態模糊的來源，接到兩個陣列後面；不配置記憶體。飛機以 `SHOWCASE_SPEED` 往前飛、鏡頭跟著它，
+   * 所以它要進 `own`：漏掉的話 `full` 把它當成靜止的世界，整架糊掉
+   */
+  fillMotion(movers: Object3D[], own: Object3D[]): void
   dispose(): void
 }
 
@@ -338,6 +343,14 @@ export function createShowcase(scene: Scene, view: HTMLElement, stage: HTMLEleme
       // 改位置不改朝向。半寬要用相機當下的 fov 與長寬比算，換視窗大小才跟著變
       const halfWidth = Math.tan(camera.fov * DEG * 0.5) * orbit.distance * camera.aspect
       camera.translateX(-(subjectX - 0.5) * 2 * halfWidth)
+    },
+
+    fillMotion(movers: Object3D[], own: Object3D[]): void {
+      if (model !== null) {
+        movers.push(model.group)
+        own.push(model.group)
+      }
+      movers.push(bombVisuals.object, torpedoVisuals.object)
     },
 
     dispose(): void {

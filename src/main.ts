@@ -530,7 +530,7 @@ const visuals = aircraftVisuals.visuals
 
 /**
  * 動態模糊這一幀的來源（`hdr.setMotion`）：會動的飛機與其中鏡頭跟著的那一架。幀迴圈
- * 開頭清空、放進擊墜碎片，戰鬥與選單短片再各自填；不配置記憶體
+ * 開頭清空、放進擊墜碎片，戰鬥、選單短片與機庫再各自填；不配置記憶體
  */
 const motionMovers: Object3D[] = []
 const motionOwn: Object3D[] = []
@@ -2486,8 +2486,9 @@ function frame(now: number) {
     // 【展示場還沒建好就照畫海天】進機庫的第一幀有可能落在 `onAircraft`
     // 之前，那一幀畫成黑的會閃一下。**這一幀不放短片** —— 放的話它會從暗場重新開一段
     if (screen === 'hangar') {
-      if (showcase !== null) renderHangarFrame(frameSeconds, elapsed, showcase, ctx, terrain)
-      else ctx.draw(ctx.scene, ctx.camera)
+      if (showcase !== null) {
+        renderHangarFrame(frameSeconds, elapsed, showcase, ctx, terrain, motionMovers, motionOwn)
+      } else ctx.draw(ctx.scene, ctx.camera)
     } else {
       drawMenuBackground(frameSeconds, elapsed)
     }
