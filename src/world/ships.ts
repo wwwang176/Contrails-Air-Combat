@@ -129,10 +129,12 @@ export interface ShipGun extends RandomBurstCycle {
   flash: number
   hp: number
   /**
-   * 還活著嗎。**死了之後那個盒從命中判定裡拿掉** —— 打掉的砲位是一個洞，
-   * 不是還會擋子彈的殘骸。
+   * 現在有人操作嗎。**打掉之後那個盒從命中判定裡拿掉** —— 這段時間的砲位是一個洞，
+   * 不會擋子彈。船還在的話，`GUN_RECREW_SECONDS` 之後由其他水兵接手，血量回滿
    */
   alive: boolean
+  /** 打掉之後過了幾秒；`alive` 時是 0 */
+  downFor: number
   /**
    * 命中盒，艦體座標，**已經含 ×1.5 的膨脹**（不膨脹的話砲位很難打中）。
    */

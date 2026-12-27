@@ -323,6 +323,9 @@ export const FLAK_WOBBLE_AMPLITUDE = 1.2 * DEG
 /** 搖晃頻率，rad/s。與飛機砲塔同一個值。 */
 export const SHIP_WOBBLE_OMEGA = 2 * Math.PI * 0.7
 
+/** 船上的砲位被打掉之後，隔這麼久由其他水兵接手，s。**由試飛裁定。** */
+export const GUN_RECREW_SECONDS = 15
+
 /** 一艘船最多幾個砲區。與 `shipAA.ts` 的併區上限一致。 */
 export const MAX_SHIP_GUNS = 8
 
@@ -373,6 +376,7 @@ export function createShipGuns(cls: ShipClass, priorities: ShipBomberPriority = 
       flash: 0,
       hp: spec.hp,
       alive: true,
+      downFor: 0,
       box: {
         center: zone.position,
         half: new Vector3(spec.boxHalf, spec.boxHalf, spec.boxHalf),
@@ -442,6 +446,7 @@ export function createGroundBattery(
     flash: 0,
     hp: spec.hp,
     alive: true,
+    downFor: 0,
     box: {
       center: zone.position,
       half: new Vector3(spec.boxHalf, spec.boxHalf, spec.boxHalf),
@@ -490,6 +495,7 @@ function resetGuns(guns: ShipGun[], shipIndex = 0): void {
     // 才不會變回艦砲的血量
     g.hp = g.spec.hp
     g.alive = true
+    g.downFor = 0
     const k = shipIndex * MAX_SHIP_GUNS + i
     g.phase = wobblePhase(shipIndex, i)
     g.searchCooldown = ((k * GOLDEN) % 1) * SEARCH_INTERVAL
@@ -542,7 +548,7 @@ export function stepGunPlatform(
   holdFire = false,
 ): void {
   const guns = ship.guns
-  // 【沉了的砲台一門砲都不動】與「砲位死了完全不動」同一條規則，只是整座。
+  // 【沉了的砲台一門砲都不動】也不會有人接手。
   if (!ship.alive || guns.length === 0) return
 
   const q = ship.orientation
@@ -563,8 +569,16 @@ export function stepGunPlatform(
 
   for (let i = 0; i < guns.length; i++) {
     const g = guns[i]!
-    // 【死掉的砲位完全不動】不搜尋、不轉、不開火，連射速時鐘都不走
-    if (!g.alive) continue
+    // 【打掉的砲位完全不動】不搜尋、不轉、不開火，連射速時鐘都不走；時間到了換人接手，從重新找目標開始。
+    // 陸上的砲位走不到這裡：它的存活就是整座砲台的存活
+    if (!g.alive) {
+      g.downFor += dt
+      if (g.downFor < GUN_RECREW_SECONDS) continue
+      g.alive = true
+      g.downFor = 0
+      g.hp = g.spec.hp
+      g.targetIndex = -1
+    }
     // 【讀砲身上的那一份】同屬 flak 層的艦砲與陸砲強度不同
     const spec = g.spec
     const firingWindow = stepGunnerBurst(g, dt, ship.index * MAX_SHIP_GUNS + i)

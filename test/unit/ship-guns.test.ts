@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { Quaternion, Vector3 } from 'three'
 import { SHIP_CLASSES, createShip, type Ship } from '../../src/world/ships'
 import {
-  FLAK_FUSE_ERROR, SHIP_GUN_SPECS, SHIP_OWNER_BASE, createShipGuns, ownerShipIndex, shipOwner,
+  FLAK_FUSE_ERROR, GUN_RECREW_SECONDS, SHIP_GUN_SPECS, SHIP_OWNER_BASE, createShipGuns, ownerShipIndex, shipOwner,
   stepGunPlatform,
 } from '../../src/world/shipGuns'
 import { Projectiles } from '../../src/world/Projectiles'
@@ -188,6 +188,28 @@ describe('stepGunPlatform', () => {
     const s = shipWith('mg')
     for (const g of s.guns) g.alive = false
     expect(run(s, [target(0, 0, 600, 0)], 3).live).toBe(0)
+  })
+
+  it('打掉的砲位隔一段時間有人接手，血量回滿、重新開火；再被打掉要從頭等', () => {
+    const s = shipWith('mg'), all = [target(0, 0, 600, 0)]
+    for (let round = 0; round < 2; round++) {
+      for (const g of s.guns) { g.alive = false; g.hp = -5 }
+      const before = s.guns.reduce((n, g) => n + g.shots, 0)
+      run(s, all, GUN_RECREW_SECONDS - 0.5)
+      expect(s.guns.some((g) => g.alive)).toBe(false)
+      expect(s.guns.reduce((n, g) => n + g.shots, 0)).toBe(before)
+      run(s, all, 3)
+      for (const g of s.guns) expect([g.alive, g.hp]).toEqual([true, g.spec.hp])
+      expect(s.guns.reduce((n, g) => n + g.shots, 0)).toBeGreaterThan(before)
+    }
+  })
+
+  it('沉了的船沒有人接手', () => {
+    const s = shipWith('mg')
+    s.alive = false
+    for (const g of s.guns) g.alive = false
+    run(s, [target(0, 0, 600, 0)], GUN_RECREW_SECONDS + 1)
+    expect(s.guns.some((g) => g.alive)).toBe(false)
   })
 
   /**
