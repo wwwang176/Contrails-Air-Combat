@@ -186,4 +186,28 @@ export const COCKPITS: Readonly<Record<string, CockpitConfig>> = {
       spokes: [[0, 0, 78.5], [90, 0, 78.5], [180, 0, 78.5], [270, 0, 78.5], [45, 8.7, 78.5], [135, 8.7, 78.5], [225, 8.7, 78.5], [315, 8.7, 78.5]],
     },
   },
+  ki84: {
+    eye: [0, 0.94, 1.27],
+    clipX: 0.52,
+    ownFrames: false,
+    engine: { map: [18, 48], rpm: [1200, 2900] },
+    ball: 0.017,
+    compass: true,
+    needles: {
+      Needle_Asi: { src: 'ias_kmh', table: [[100, 0], [800, 644]] },
+      Needle_Alt: { src: 'alt_m', table: [[0, 180], [12000, 1044]] },
+      Needle_Climb: { src: 'climb_ms', table: [[-10, -270], [10, 90]] },
+      Needle_Man: { src: 'map', table: [[14.172, -180], [41.731, 135]] },
+      Needle_Rpm: { src: 'rpm', table: [[0, -150], [3500, 150]] },
+      Needle_Turn: { src: 'turn_dps', table: [[-5, -40], [5, 40]] },
+    },
+    sight: {
+      width: 1.5,
+      color: [1, 0.78, 0.5],
+      dot: 0,
+      rings: [20, 40],
+      dashed: [[60, 16, 0]],
+      spokes: [[0, 54, 60], [45, 54, 60], [90, 54, 60], [135, 54, 60], [180, 54, 60], [225, 54, 60], [270, 54, 60], [315, 54, 60], [45, 1.5, 4.5], [135, 1.5, 4.5], [225, 1.5, 4.5], [315, 1.5, 4.5]],
+    },
+  },
 }
