@@ -9,7 +9,7 @@ import {
   distanceToRoad, farUpland, roadTreeClear,
 } from '../../src/world/leyte'
 import {
-  FAR_LAND_NAME, ROAD_COLOR, bakeRoadSegments, createLeyteGround, isLeyteGrass, LEYTE_TILE_CELLS, leyteShade,
+  FAR_LAND_NAME, ROAD_COLOR, SAND, bakeRoadSegments, createLeyteGround, isLeyteGrass, LEYTE_TILE_CELLS, leyteShade,
   roadCoverageAt, roadHalfWidthAt, type CanopyMap,
 } from '../../src/render/leyteGround'
 import {
@@ -92,9 +92,9 @@ describe('leyte 的地面網格', () => {
     g.dispose()
   })
 
-  it('沙灘只在 SAND_TOP 以下；平地是草色', () => {
-    const sand = leyteShade(SAND_TOP - 0.1, 0, new Color()).getHex()
-    expect(leyteShade(PLAIN_HEIGHT, 0, new Color()).getHex()).not.toBe(sand)
+  it('植被只長在 SAND_TOP 以上；頂點色沒有沙，沙由材質逐像素畫', () => {
+    const low = leyteShade(SAND_TOP - 0.1, 1, new Color()).getHex()
+    expect(leyteShade(PLAIN_HEIGHT, 0, new Color()).getHex()).toBe(low)
     expect(isLeyteGrass(SAND_TOP - 0.1)).toBe(false)
     expect(isLeyteGrass(PLAIN_HEIGHT)).toBe(true)
   })
@@ -193,7 +193,7 @@ describe('公路只有一份座標', () => {
   })
 
   it('路面是土色，接近沙灘而不是柏油', () => {
-    const sand = leyteShade(SAND_TOP - 0.1, 0, new Color())
+    const sand = SAND
     const road = new Color(ROAD_COLOR)
     const dist = Math.abs(road.r - sand.r) + Math.abs(road.g - sand.g) + Math.abs(road.b - sand.b)
     expect(dist).toBeLessThan(0.25)

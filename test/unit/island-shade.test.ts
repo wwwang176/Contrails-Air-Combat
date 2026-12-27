@@ -16,12 +16,13 @@ const c = new Color()
  * 95% 的地。坡度只用來壓密度。
  */
 describe('島上的草帶', () => {
+  /** 只有長草的高度會被樹冠壓暗：林相的分界與 isGrass 是同一個高度 */
   it('isGrass 與 shade 對同一個高度給同一個答案', () => {
     const grassHex = shade(GRASS_MIN_HEIGHT + 1, 0, c).getHex()
     let checked = 0
     for (const top of [100, 350, 900]) {
       for (let h = 0; h < top; h += top / 400) {
-        expect(isGrass(h)).toBe(shade(h, 0, c).getHex() === grassHex)
+        expect(isGrass(h)).toBe(shade(h, 1, c).getHex() !== grassHex)
         checked++
       }
     }
@@ -84,10 +85,10 @@ describe('島上的草帶', () => {
     expect(shade(400, 9, c).getHex()).toBe(shade(400, 1, c).getHex())
   })
 
-  it('shade 的兩段是硬分界，不漸層', () => {
-    // low-poly 的面就是要看得出來 —— 相鄰兩個高度只會落在兩個顏色上
+  it('頂點色沒有沙，整座島一個草色', () => {
+    // 沙寫進頂點色的話，沙與草在一整格之間內插，交界是一格一格的大鋸齒
     const seen = new Set<number>()
     for (let h = 0; h < 1000; h += 0.5) seen.add(shade(h, 0, c).getHex())
-    expect(seen.size).toBe(2)
+    expect(seen.size).toBe(1)
   })
 })

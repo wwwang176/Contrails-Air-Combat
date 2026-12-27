@@ -36,12 +36,14 @@ export function writeFieldNormal(field: HeightFieldData, col: number, row: numbe
  * **頂點高度直接讀 `field.data`**，與碰撞共用高度來源；整格沉在水下的不畫。
  * 範圍不到一格時回 null。
  *
+ * @param shore 岸邊的兩個值，格點逐一對應高度場（`shoreProfile.ts`）。材質掛了 `landDetail` 就要給
  * @param shadeAt 地色。群島用 `shade`；雷伊泰有自己的沙灘分界（`leyteGround.ts`）
  */
 export function buildGroundRect(
   field: HeightFieldData, c0: number, c1: number, r0: number, r1: number,
   coverAt: (x: number, z: number) => number,
   shadeAt: (h: number, cover: number, out: Color) => Color,
+  shore?: Float32Array,
 ): BufferGeometry | null {
   const { size, cell, data } = field
   const half = (size - 1) / 2
@@ -52,6 +54,7 @@ export function buildGroundRect(
   const positions = new Float32Array(nx * nz * 3)
   const colors = new Float32Array(nx * nz * 3)
   const normals = new Float32Array(nx * nz * 3)
+  const shores = shore === undefined ? null : new Float32Array(nx * nz * 2)
   const scratch = new Color()
 
   for (let j = 0; j < nz; j++) {
@@ -70,6 +73,10 @@ export function buildGroundRect(
       colors[v] = c.r
       colors[v + 1] = c.g
       colors[v + 2] = c.b
+      if (shores !== null) {
+        shores[(j * nx + i) * 2] = shore![(row * size + col) * 2]!
+        shores[(j * nx + i) * 2 + 1] = shore![(row * size + col) * 2 + 1]!
+      }
     }
   }
 
@@ -104,6 +111,7 @@ export function buildGroundRect(
   const geo = new BufferGeometry()
   geo.setAttribute('position', new BufferAttribute(positions, 3))
   geo.setAttribute('color', new BufferAttribute(colors, 3))
+  if (shores !== null) geo.setAttribute('aShore', new BufferAttribute(shores, 2))
   geo.setIndex(new BufferAttribute(indices.subarray(0, k), 1))
   geo.setAttribute('normal', new BufferAttribute(normals, 3))
   geo.computeBoundingSphere()

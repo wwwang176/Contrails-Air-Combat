@@ -1,4 +1,4 @@
-import type { Color, MeshStandardMaterial } from 'three'
+import { Color, type MeshStandardMaterial } from 'three'
 import { DETAIL_LAYER, groundDetailGlsl, groundDetailUniforms } from './groundDetail'
 
 /**
@@ -6,7 +6,9 @@ import { DETAIL_LAYER, groundDetailGlsl, groundDetailUniforms } from './groundDe
  *
  * 群島與雷伊泰的地面是頂點色，沒有田色貼圖可以把大塊的深淺先烘進去，所以全部逐像素算：
  * 幾次貼圖取樣，沒有田色算式，不貴。紋理與內陸同一張（`groundDetail.ts`），草、沙、路各用一層；
- * 沙借雪那一層的風紋。
+ * 沙借雪那一層的風紋、岩石借碎石那一層。
+ *
+ * 【幾何要帶 `aShore`】沙灘頂的高度與岩石的份量（`shoreProfile.ts`）。沒帶的話讀到 0，整座島沒有沙
  */
 
 /** 細的紋理補到離鏡頭多遠，m；最後 `FINE_BAND` 淡出。與內陸的 `fineRadius` 相同 */
@@ -17,11 +19,29 @@ export interface LandDetailOptions {
   /** 沒有樹的地色、林子底下的地色：兩者之間的漸變拆成一塊一塊的 */
   readonly open: Color
   readonly wood: Color
-  /** 這個高度以下是沙，m */
-  readonly sandTop: number
+  /** 沙的顏色。頂點色一律是草，沙由這裡逐像素畫：照頂點分的話交界是一格一格的大鋸齒 */
+  readonly sand: Color
+  /** 沙與草的交界上下起伏多少，沙灘頂高度的幾成。太小的話看起來是一條等高線 */
+  readonly edge: number
   /** GLSL 運算式：這一點被路蓋住多少，0..1。省略 = 沒有路 */
   readonly road?: string
 }
+
+function glsl(c: Color): string {
+  return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`
+}
+
+/** 岸邊岩石的顏色 */
+const ROCK = new Color(0x73757a)
+/** 被海水打濕的範圍：`WET_BASE` + 沙灘頂高度的幾成以上全乾，m。沙灘越長濕的一帶越寬 */
+const WET_BASE = 0.2
+const WET_SHARE = 0.32
+/** 濕沙的顏色倍率：變深、偏暖 */
+const WET_TINT = 'vec3(0.52, 0.49, 0.46)'
+/** 濕沙的粗糙度少多少：表面有一層水，迎光時會反光 */
+const WET_GLOSS = 0.5
+/** 濕的地方反光的強度倍率：1 會亮得像積水 */
+const WET_SHINE = 0.5
 
 /**
  * 掛在材質自己的 `onBeforeCompile` 之後、`matteGround` 之前。插在 `alphamap_fragment`：
@@ -35,34 +55,57 @@ export function landDetail(material: MeshStandardMaterial, o: LandDetailOptions)
     compile.call(this, shader, renderer)
     Object.assign(shader.uniforms, groundDetailUniforms(renderer.capabilities.getMaxAnisotropy()))
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vLandWorld;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLandWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;')
-    // 沙的分界加一點起伏，不是一條等高線
+      .replace('#include <common>', '#include <common>\nattribute vec2 aShore;\nvarying vec2 vShore;\nvarying vec3 vLandWorld;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShore = aShore;\nvLandWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;')
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
+varying vec2 vShore;
 varying vec3 vLandWorld;
 vec4 fieldRow = vec4(0.0);
 float fieldKind = 0.0;
 float fieldGrime = 0.0;
 ${groundDetailGlsl('summer', { open: o.open.getHex(), wood: o.wood.getHex() })}`)
       .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+vec2 w = vLandWorld.xz;
+vec2 gx = dFdx(w);
+vec2 gy = dFdy(w);
+float la = length(gx);
+float lb = length(gy);
+float px = max(max(min(la, lb), max(la, lb) * 0.35), 1.0e-3);
+float landSand = 0.0;
+float landWet = 0.0;
+float landRock = 0.0;
+float shoreEdge = vShore.x * ${o.edge.toFixed(2)};
+// 內陸比這裡高，整段跳過
+if (vLandWorld.y < vShore.x + 1.6 * shoreEdge) {
+  float n1 = detailTap(w, px, 0.0, 47.0, 0.4536, 0.8912).z;
+  float n2 = detailTap(w, px, 0.0, 211.0, -0.6536, 0.7568).z;
+  landSand = 1.0 - smoothstep(vShore.x - 0.2 * shoreEdge, vShore.x + 0.9 * shoreEdge, vLandWorld.y + (0.5 * n1 + 0.8 * n2) * shoreEdge);
+  // 沙換成岩石的地方也是一塊一塊的，不是整片慢慢變色
+  landRock = vShore.y <= 0.0 ? 0.0 : smoothstep(0.35, 0.65, vShore.y + (n1 + n2) * 0.8 * (1.0 - vShore.y));
+  // 岩石的深淺比沙大得多：凹處暗、受光的面亮，不然看起來是一片泥
+  vec3 rock = ${glsl(ROCK)} * clamp(1.0 + 1.5 * n1 + 0.7 * n2, 0.45, 1.6);
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(${glsl(o.sand)}, rock, landRock), landSand);
+  float dryAt = ${WET_BASE.toFixed(2)} + ${WET_SHARE.toFixed(2)} * vShore.x;
+  landWet = landSand * (1.0 - smoothstep(0.2 * dryAt, dryAt, vLandWorld.y + (0.7 * n2 + 0.25 * n1) * dryAt));
+}
 if (uDetailOn > 0.5) {
-  vec2 w = vLandWorld.xz;
-  vec2 gx = dFdx(w);
-  vec2 gy = dFdy(w);
-  float la = length(gx);
-  float lb = length(gy);
-  float px = max(max(min(la, lb), max(la, lb) * 0.35), 1.0e-3);
-  float edge = detailTap(w, px, 0.0, 47.0, 0.4536, 0.8912).z * 3.0;
-  fieldKind = vLandWorld.y + edge < ${o.sandTop.toFixed(1)} ? ${snow.toFixed(1)} : ${o.road === undefined ? grass.toFixed(1) : `(${o.road} > 0.5 ? ${gravel.toFixed(1)} : ${grass.toFixed(1)})`};
+  fieldKind = landSand > 0.5 ? (landRock > 0.5 ? ${gravel.toFixed(1)} : ${snow.toFixed(1)}) : ${o.road === undefined ? grass.toFixed(1) : `(${o.road} > 0.5 ? ${gravel.toFixed(1)} : ${grass.toFixed(1)})`};
   diffuseColor.rgb = detailCoarse(diffuseColor.rgb, w, px);
   float fine = 1.0 - smoothstep(${(FINE_RADIUS - FINE_BAND).toFixed(1)}, ${FINE_RADIUS.toFixed(1)}, distance(w, cameraPosition.xz));
   if (fine > 0.0) diffuseColor.rgb = detailFine(diffuseColor.rgb, w, gx, gy, fine, fine);
-}`)
+}
+diffuseColor.rgb *= mix(vec3(1.0), ${WET_TINT}, landWet);
+detailRough += ${WET_GLOSS.toFixed(2)} * landWet;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = clamp(roughnessFactor - detailRough, 0.3, 1.0);`)
+      // 【排在 matteGround 的倍率之前】兩邊都是乘法，次序不影響結果
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+float wetShine = mix(1.0, ${WET_SHINE.toFixed(2)}, landWet);
+reflectedLight.directSpecular *= wetShine;
+reflectedLight.indirectSpecular *= wetShine;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 normal = normalize(normal - (viewMatrix * vec4(detailSlope.x, 0.0, detailSlope.y, 0.0)).xyz);`)
   }
-  material.customProgramCacheKey = () => `${key()}:land-detail:${o.sandTop}:${o.road ?? ''}`
+  material.customProgramCacheKey = () => `${key()}:land-detail:${o.edge}:${o.road ?? ''}`
 }

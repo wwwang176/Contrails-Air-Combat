@@ -7,6 +7,7 @@ import type { IslandDesc } from '../world/archipelago'
 import { buildGroundRect } from './groundGeometry'
 import { createTerrainBatch } from './terrainBatch'
 import { landDetail } from './landDetail'
+import { shoreAttribute, type BeachSpec } from './shoreProfile'
 import { matteGround } from './matteGround'
 export { buildGroundRect, DRAW_FLOOR } from './groundGeometry'
 
@@ -39,6 +40,8 @@ const GRASS = new Color(0x4a5f42)
  * 而症狀是植被的下界變成 200，12～200 m 的大片綠帶光禿。
  */
 export const GRASS_MIN_HEIGHT = 12
+/** 沙灘的長短。頂不高過 `GRASS_MIN_HEIGHT`，樹才不會長在沙上 */
+const BEACH: BeachSpec = { gentle: 0.13, steep: 0.4, long: 95, short: 9, maxTop: GRASS_MIN_HEIGHT }
 /**
  * 樹冠的平均色。針葉與灌木按樹冠面積加權 —— `CONE_CROWN_R²` 對
  * `ISLAND_BUSH_RATIO × BUSH_R²`，也就是 66% 對 34%。
@@ -50,28 +53,29 @@ export const GRASS_MIN_HEIGHT = 12
 export const CANOPY = new Color(0x30452e)
 
 /**
- * 這個高度、被樹冠遮住這麼多時，地該是什麼顏色。
+ * 這個高度、被樹冠遮住這麼多時，**草地**該是什麼顏色。頂點色用它，一路到峰頂都是綠的。
  *
- * 【只有兩段】水線上是沙、再上去全是草，一路到峰頂。島是綠的。
+ * 【沙不在這裡】`GRASS_MIN_HEIGHT` 以下的沙由材質逐像素蓋上去（`landDetail.ts`）。寫進頂點色的話
+ * 沙與草在一整格之間內插，交界是一格一格的大鋸齒。
  *
  * 【草的那一段要先帶上林相】`FLORA_RADIUS` 外一棵樹都不畫，而地色比樹冠
  * 亮很多 —— 飛進圈的瞬間整座島同時變暗變花。先按實際被遮住的面積比往樹冠
  * 色混，樹進圈就只是加上質感。覆蓋率由 `flora.ts` 的 `islandCanopyCover`
  * 算，與植被的放置同源。
  *
- * 【沙灘不吃覆蓋率】樹長不到那裡去。
+ * 【沙灘那一段不吃覆蓋率】樹長不到那裡去，交界上露出來的才是乾淨的草。
  */
 export function shade(h: number, cover: number, out: Color): Color {
-  if (h < GRASS_MIN_HEIGHT) return out.copy(SAND)
+  if (h < GRASS_MIN_HEIGHT) return out.copy(GRASS)
   return out.copy(GRASS).lerp(CANOPY, Math.min(1, Math.max(0, cover)))
 }
 
 /**
  * 這裡看起來是草嗎。**島上的樹只長在回真的地方。**
  *
- * 【為什麼是謂語而不是一個常數】判準與地的顏色必須是同一條式子，不然會出現
+ * 【為什麼是謂語而不是一個常數】判準與畫沙的分界必須是同一個高度，不然會出現
  * 樹長在沙灘上。給一支謂語，放置那一側根本不必看到常數，也就沒有拿錯
- * `SHORE_BAND` 的機會。`island-shade.test.ts` 逐高度比對它與 `shade`。
+ * `SHORE_BAND` 的機會。
  *
  * 【不吃坡度】實測群島的島很陡：草帶 16.24 km² 裡坡度 20° 以內只有 3.7%。
  * 用坡度當判準會砍掉 95% 的地 —— 坡度只用來壓密度。
@@ -84,7 +88,7 @@ export function isGrass(h: number): boolean {
  * 一座島的 geometry。範圍取不到任何格點時回 null（島小到落在格線之間）。
  */
 function buildIsland(
-  field: HeightFieldData, isl: IslandDesc, coverAt: (x: number, z: number) => number,
+  field: HeightFieldData, isl: IslandDesc, coverAt: (x: number, z: number) => number, shore: Float32Array,
 ): BufferGeometry | null {
   const { size, cell } = field
   const half = (size - 1) / 2
@@ -94,7 +98,7 @@ function buildIsland(
   const c1 = Math.min(last, Math.ceil((isl.cx + isl.outerRadius) / cell + half))
   const r0 = Math.max(0, Math.floor((isl.cz - isl.outerRadius) / cell + half))
   const r1 = Math.min(last, Math.ceil((isl.cz + isl.outerRadius) / cell + half))
-  return buildGroundRect(field, c0, c1, r0, r1, coverAt, shade)
+  return buildGroundRect(field, c0, c1, r0, r1, coverAt, shade, shore)
 }
 
 export function createIslands(
@@ -108,12 +112,13 @@ export function createIslands(
 ): { object: Object3D; dispose(): void } {
   const group = new Group()
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: ROUGHNESS })
-  landDetail(material, { open: GRASS, wood: CANOPY, sandTop: GRASS_MIN_HEIGHT })
+  landDetail(material, { open: GRASS, wood: CANOPY, sand: SAND, edge: 0.33 })
   matteGround(material)
   const geometries: BufferGeometry[] = []
 
+  const shore = shoreAttribute(field, BEACH)
   for (const isl of islands) {
-    const geo = buildIsland(field, isl, coverAt)
+    const geo = buildIsland(field, isl, coverAt, shore)
     if (geo === null) continue
     geometries.push(geo)
   }

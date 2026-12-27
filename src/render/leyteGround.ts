@@ -8,6 +8,7 @@ import { FIELD_HALF, LEYTE_ROADS, ROAD_WIDTH, SAND_TOP, farHeight } from '../wor
 import { buildGroundRect, DRAW_FLOOR } from './groundGeometry'
 import { createTerrainBatch } from './terrainBatch'
 import { landDetail } from './landDetail'
+import { beachTop, shoreAttribute, type BeachSpec } from './shoreProfile'
 import { matteGround } from './matteGround'
 
 /**
@@ -30,7 +31,7 @@ import { matteGround } from './matteGround'
  */
 
 const ROUGHNESS = 0.95
-const SAND = new Color(0xc2b280)
+export const SAND = new Color(0xc2b280)
 const GRASS = new Color(0x55703f)
 /** 樹冠的平均色：闊葉樹與灌木。地色按林相覆蓋率往它混 */
 const CANOPY = new Color(0x2f4a2a)
@@ -68,6 +69,11 @@ const ROAD_CENTER_SHADE = 0.7
  */
 const ROAD_BEACH_FADE = 3
 
+/** 沙灘的長短。平地高 8 m，頂要壓在它底下很多，不然整片平地變成沙 */
+const BEACH: BeachSpec = { gentle: 0.036, steep: 0.085, long: 125, short: 30, maxTop: 4.6 }
+/** 場外的岸線格子太粗，量不出坡度，一律當成這麼陡 */
+const FAR_SHORE_SLOPE = 0.044
+
 /** 一塊方塊幾格邊長。40 × 80 m = 3.2 km */
 export const LEYTE_TILE_CELLS = 40
 
@@ -76,9 +82,12 @@ export function isLeyteGrass(h: number): boolean {
   return h >= SAND_TOP
 }
 
-/** 這個高度、被樹冠遮住這麼多時的地色。沙灘不吃覆蓋率 —— 樹長不到那裡 */
+/**
+ * 這個高度、被樹冠遮住這麼多時的草地色，頂點色用。沙灘那一段不吃覆蓋率 —— 樹長不到那裡。
+ * 沙由材質逐像素蓋上去（`landDetail.ts`）
+ */
 export function leyteShade(h: number, cover: number, out: Color): Color {
-  if (!isLeyteGrass(h)) return out.copy(SAND)
+  if (!isLeyteGrass(h)) return out.copy(GRASS)
   return out.copy(GRASS).lerp(CANOPY, Math.min(1, Math.max(0, cover)))
 }
 
@@ -352,7 +361,7 @@ function createGroundMaterial(
   // 【快取鍵】注入的程式要有自己的鍵，否則 three 會拿別的 MeshStandardMaterial
   // 編好的程式來用 —— 症狀是路不見了，或別的東西上面畫出一條路
   m.customProgramCacheKey = () => 'leyte-ground-road-canopy'
-  landDetail(m, { open: GRASS, wood: CANOPY_MAP, sandTop: SAND_TOP, road: 'roadPaint' })
+  landDetail(m, { open: GRASS, wood: CANOPY_MAP, sand: SAND, edge: 0.5, road: 'roadPaint' })
   matteGround(m)
   return m
 }
@@ -456,7 +465,7 @@ function buildFarTile(
       positions[v + 1] = h
       positions[v + 2] = z
       if (isLeyteGrass(h)) c.copy(GRASS).lerp(CANOPY_MAP, Math.min(1, Math.max(0, coverAt(x, z, h))))
-      else c.copy(SAND)
+      else c.copy(GRASS)
       colors[v] = c.r
       colors[v + 1] = c.g
       colors[v + 2] = c.b
@@ -485,6 +494,9 @@ function buildFarTile(
   const geo = new BufferGeometry()
   geo.setAttribute('position', new BufferAttribute(positions, 3))
   geo.setAttribute('color', new BufferAttribute(colors, 3))
+  const shores = new Float32Array(n * n * 2)
+  for (let i = 0; i < n * n; i++) shores[i * 2] = beachTop(FAR_SHORE_SLOPE, BEACH)
+  geo.setAttribute('aShore', new BufferAttribute(shores, 2))
   geo.setIndex(indices)
   geo.setAttribute('normal', new BufferAttribute(normals, 3))
   geo.computeBoundingSphere()
@@ -508,6 +520,7 @@ export function createLeyteGround(
   const roadMap = bakeRoadSegments()
   const roadTex = roadSegmentTextures(roadMap)
   const canopyUniform = { value: canopyTexture(canopy) }
+  const shore = shoreAttribute(field, BEACH)
   const material = createGroundMaterial(roadTex, roadMap, canopyUniform, canopy)
   const geometries: BufferGeometry[] = []
   const last = field.size - 1
@@ -515,7 +528,7 @@ export function createLeyteGround(
     for (let c0 = 0; c0 < last; c0 += LEYTE_TILE_CELLS) {
       const geo = buildGroundRect(
         field, c0, Math.min(last, c0 + LEYTE_TILE_CELLS), r0, Math.min(last, r0 + LEYTE_TILE_CELLS),
-        NO_COVER, leyteShade,
+        NO_COVER, leyteShade, shore,
       )
       if (geo === null) continue
       geometries.push(geo)

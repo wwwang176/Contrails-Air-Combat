@@ -522,19 +522,24 @@ export const FACE_FRAGMENT = /* glsl */ `
       if (uFoamMode > 0.5 && oceanDist < 8500.0) {
         vec2 xz = vOceanWorld.xz;
         vec2 coastUV = xz / uShoreExtent + 0.5;
-        float ground = textureLod(uTerrainH, coastUV, 0.0).r;
-        float depth = vOceanWorld.y - ground;
         float reach = max(uFoamDepth, 0.01);
         // 群島海床到 -8 m 就變平。外側用離岸圖延伸浪帶，避免浪谷在外海誤觸。
         float coast = uFoamMode > 1.5 ? textureLod(uShoreMap, coastUV, 0.0).r : 0.0;
+        float ground = -100.0;
+        float depth = 100.0;
         float shallow = smoothstep(0.25, 0.72, coast);
         float visibility = fade * (1.0 - oceanAerial) * (1.0 - smoothstep(3500.0, 8500.0, oceanDist));
         // 保留現有海面明暗與時段色。淺灘多透出藍綠色，掠射角仍以天空反射為主。
-        float shelf = smoothstep(0.04, 0.95, coast);
-        float shoal = 1.0 - smoothstep(0.0, 8.0, max(-ground, depth * 0.6));
-        float tintWeight = shelf * (0.46 + 0.54 * shoal)
-          * smoothstep(0.0, 0.48, oceanV.y) * visibility;
-        gl_FragColor.rgb += gl_FragColor.b * vec3(0.01, 1.35, 0.72) * tintWeight;
+        // 離岸圖低於 0.04 的外海份量是 0，整段跳過，海底高度也不必查
+        if (coast > 0.04) {
+          ground = textureLod(uTerrainH, coastUV, 0.0).r;
+          depth = vOceanWorld.y - ground;
+          float shelf = smoothstep(0.04, 0.95, coast);
+          float shoal = 1.0 - smoothstep(0.0, 8.0, max(-ground, depth * 0.6));
+          float tintWeight = shelf * (0.46 + 0.54 * shoal)
+            * smoothstep(0.0, 0.48, oceanV.y) * visibility;
+          gl_FragColor.rgb += gl_FragColor.b * vec3(0.01, 1.35, 0.72) * tintWeight;
+        }
         float crestMask = smoothstep(1.05, 2.95, vOceanWorld.y);
         if (shallow + crestMask > 0.0) {
           vec2 drift = xz - uTime * vec2(1.3, 0.45);
