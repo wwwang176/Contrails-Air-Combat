@@ -176,7 +176,7 @@ describe('照著色器程式拆開', () => {
     let total = 0
     for (const [program, part] of parts) {
       const kind = part.getAttribute('skinKind')
-      total += kind.count
+      total += part.index!.count
       for (let i = 0; i < kind.count; i++) expect(GROUND_PROGRAMS[program]).toContain(kind.getX(i))
       expect(Object.keys(part.attributes).sort()).toEqual(Object.keys(g.attributes).sort())
     }

@@ -55,7 +55,7 @@ describe('佈景裡停著的車', () => {
     expect(elevate.geometry).toBe(low.elevate)
     const drawn = p.object.children.filter((o): o is BatchedMesh => o instanceof BatchedMesh)
     const vertices = drawn.reduce((n, m) => n + Array.from({ length: m.instanceCount }, (_, i) => i)
-      .filter((i) => m.getVisibleAt(i)).reduce((a, i) => a + m.getGeometryRangeAt(m.getGeometryIdAt(i))!.vertexCount, 0), 0)
+      .filter((i) => m.getVisibleAt(i)).reduce((a, i) => a + m.getGeometryRangeAt(m.getGeometryIdAt(i))!.count, 0), 0)
     expect(vertices).toBe([body, traverse, elevate].reduce((n, o) => n + o.geometry.getAttribute('position').count, 0))
     p.dispose()
   })

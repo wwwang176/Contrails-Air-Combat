@@ -49,7 +49,7 @@ function submitted(batches: readonly BatchedMesh[]): { material: unknown; matrix
   for (const batch of batches) if (batch.visible) for (let id = 0; id < batch.instanceCount; id++) {
     if (!batch.getVisibleAt(id)) continue
     const matrix = batch.getMatrixAt(id, new Matrix4())!, material: unknown = batch.userData['source']
-    const vertices = batch.getGeometryRangeAt(batch.getGeometryIdAt(id))!.vertexCount
+    const vertices = batch.getGeometryRangeAt(batch.getGeometryIdAt(id))!.count
     const same = out.find(o => o.material === material && o.matrix.equals(matrix))
     if (same === undefined) out.push({ material, matrix, vertices })
     else same.vertices += vertices

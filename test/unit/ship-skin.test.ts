@@ -115,7 +115,7 @@ describe('有逐像素表面的艦級', () => {
 describe('照著色器程式併網格', () => {
   const triangles = (root: Object3D): number => {
     let n = 0
-    root.traverse((o) => { if ((o as Mesh).isMesh) n += (o as Mesh).geometry.getAttribute('position').count / 3 })
+    root.traverse((o) => { if ((o as Mesh).isMesh) n += ((o as Mesh).geometry.index ?? (o as Mesh).geometry.getAttribute('position')).count / 3 })
     return n
   }
 

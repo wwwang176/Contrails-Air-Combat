@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, Vector3 } from 'three'
+import { weldVertices } from '../weld'
 
 /**
  * # 車輛與地面砲的表面：每個頂點的資料與遮蔽的體積
@@ -63,7 +64,7 @@ export type GroundProgram = keyof typeof GROUND_PROGRAMS
 const PROGRAM_OF = new Map<number, GroundProgram>((Object.keys(GROUND_PROGRAMS) as GroundProgram[])
   .flatMap((p) => GROUND_PROGRAMS[p].map((k) => [k, p] as const)))
 
-/** 照著色器程式把一塊幾何切開：每支程式要畫的三角形各一份新的幾何，沒有三角形的不列。`g` 不共用頂點 */
+/** 照著色器程式把一塊幾何切開：每支程式要畫的三角形各一份新的幾何（有索引），沒有三角形的不列。`g` 不共用頂點 */
 export function splitByProgram(g: BufferGeometry): Map<GroundProgram, BufferGeometry> {
   const kind = g.getAttribute('skinKind')
   const picks = new Map<GroundProgram, number[]>()
@@ -82,7 +83,7 @@ export function splitByProgram(g: BufferGeometry): Map<GroundProgram, BufferGeom
       list.forEach((i, k) => { for (let c = 0; c < size; c++) to[k * size + c] = from[i * size + c]! })
       part.setAttribute(name, new BufferAttribute(to, size, a.normalized))
     }
-    out.set(program, part)
+    out.set(program, weldVertices(part))
   }
   return out
 }
@@ -204,24 +205,32 @@ export function applySkin(geo: BufferGeometry, kind: number, L: GroundSkinLayout
   geo.setAttribute('skinSize', new BufferAttribute(size, 3))
 }
 
-/** 沿一個軸的移動平均，半徑 `r` 格；超出範圍的當作最邊上那一格 */
-function blur(src: Float32Array, n: readonly number[], axis: number, r: number): Float32Array {
-  const out = new Float32Array(src.length)
+/**
+ * 沿一個軸的移動平均，半徑 `r` 格，寫進 `out`；超出範圍的當作最邊上那一格。
+ * 一層一層順著記憶體走：一艘船幾百萬格，跳著讀會慢好幾倍
+ */
+function blur(src: Float32Array, out: Float32Array, n: readonly number[], axis: number, r: number): void {
   const stride = axis === 0 ? 1 : axis === 1 ? n[0]! : n[0]! * n[1]!
-  const len = n[axis]!
+  const len = n[axis]!, block = stride * len
   const w = 1 / (2 * r + 1)
-  for (let i = 0; i < src.length; i++) {
-    const at = Math.floor(i / stride) % len
-    if (at !== 0) continue
-    let sum = 0
-    const read = (k: number): number => src[i + Math.min(len - 1, Math.max(0, k)) * stride]!
-    for (let k = -r; k <= r; k++) sum += read(k)
+  // 同一層的每一條線各一個總和
+  const sum = new Float64Array(stride)
+  for (let start = 0; start < src.length; start += block) {
+    sum.fill(0)
+    for (let k = -r; k <= r; k++) {
+      const from = start + Math.min(len - 1, Math.max(0, k)) * stride
+      for (let s = 0; s < stride; s++) sum[s]! += src[from + s]!
+    }
     for (let k = 0; k < len; k++) {
-      out[i + k * stride] = sum * w
-      sum += read(k + r + 1) - read(k - r)
+      const to = start + k * stride
+      const add = start + Math.min(len - 1, k + r + 1) * stride, drop = start + Math.max(0, k - r) * stride
+      for (let s = 0; s < stride; s++) {
+        const v = sum[s]!
+        out[to + s] = v * w
+        sum[s] = v + (src[add + s]! - src[drop + s]!)
+      }
     }
   }
-  return out
 }
 
 /** 凸塊：最長的一邊、最薄的一邊（m）與離地多高才算 */
@@ -293,34 +302,46 @@ export function fullness(
       }
     }
   }
+  // 從上面的角落往內淹：一次填滿 x 向的一段，再看上下前後四排
+  const row = n[0], layer = n[0] * n[1]
   const stack: number[] = []
-  const visit = (x: number, y: number, z: number): void => {
-    if (x < 0 || y < 0 || z < 0 || x >= n[0] || y >= n[1] || z >= n[2]) return
-    const i = (z * n[1] + y) * n[0] + x
+  const seed = (i: number): void => {
     if (grid[i] !== 0) return
     grid[i] = 2
     stack.push(i)
   }
-  visit(0, n[1] - 1, 0)
+  seed((n[1] - 1) * row)
   while (stack.length > 0) {
     const i = stack.pop()!
-    const x = i % n[0], y = Math.floor(i / n[0]) % n[1], z = Math.floor(i / (n[0] * n[1]))
-    visit(x - 1, y, z); visit(x + 1, y, z)
-    visit(x, y - 1, z); visit(x, y + 1, z)
-    visit(x, y, z - 1); visit(x, y, z + 1)
+    const first = i - i % row, z = Math.floor(i / layer), y = (first - z * layer) / row
+    let a = i, b = i
+    while (a > first && grid[a - 1] === 0) grid[--a] = 2
+    while (b < first + row - 1 && grid[b + 1] === 0) grid[++b] = 2
+    for (let c = a; c <= b; c++) {
+      if (y > 0) seed(c - row)
+      if (y < n[1] - 1) seed(c + row)
+      if (z > 0) seed(c - layer)
+      if (z < n[2] - 1) seed(c + layer)
+    }
   }
   const full = new Float32Array(total)
-  for (let i = 0; i < total; i++) {
-    const y = Math.floor(i / n[0]) % n[1]
-    full[i] = grid[i] !== 2 ? 1 : Math.min(1, Math.max(0, floor - y))
+  for (let i = 0; i < total; i += row) {
+    const outside = Math.min(1, Math.max(0, floor - (i / row) % n[1]))
+    for (let c = i; c < i + row; c++) full[c] = grid[c] === 2 ? outside : 1
   }
-  const smooth = (from: Float32Array, meters: number, times: number): Float32Array => {
+  const smooth = (meters: number, times: number): Float32Array => {
     const r = Math.max(1, Math.round(meters / step))
-    let f = from
-    for (let k = 0; k < times; k++) for (let a = 0; a < 3; a++) f = blur(f, n, a, r)
-    return f
+    let from: Float32Array = full, to: Float32Array = new Float32Array(total), spare: Float32Array | undefined
+    for (let k = 0; k < times * 3; k++) {
+      blur(from, to, n, k % 3, r)
+      // `full` 兩份都要讀，不能拿來寫
+      const next = from === full ? spare ??= new Float32Array(total) : from
+      from = to
+      to = next
+    }
+    return from
   }
-  return [smooth(full, radii[0], 1), smooth(full, radii[1], 2)]
+  return [smooth(radii[0], 1), smooth(radii[1], 2)]
 }
 
 /**
@@ -342,16 +363,23 @@ export function skinVolume(parts: readonly BufferGeometry[], L: GroundSkinLayout
   for (const s of [...L.spec.stains, ...lumpStains(parts, L.spec)]) {
     const d = [s.to[0] - s.from[0], s.to[1] - s.from[1], s.to[2] - s.from[2]] as const
     const long = d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
-    for (let i = 0; i < total; i++) {
-      const x = ox + (i % n[0] + 0.5) * L.step - s.from[0]
-      const y = oy + (Math.floor(i / n[0]) % n[1] + 0.5) * L.step - s.from[1]
-      const z = oz + (Math.floor(i / (n[0] * n[1])) + 0.5) * L.step - s.from[2]
+    // 半徑以外碰不到，只看線段外框裡的格子
+    const reach = (a: 0 | 1 | 2): [first: number, last: number] => [
+      Math.max(0, Math.floor((Math.min(s.from[a], s.to[a]) - s.radius - L.origin[a]) / L.step - 0.5)),
+      Math.min(n[a] - 1, Math.ceil((Math.max(s.from[a], s.to[a]) + s.radius - L.origin[a]) / L.step - 0.5)),
+    ]
+    const [i0, i1] = reach(0), [j0, j1] = reach(1), [k0, k1] = reach(2)
+    for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = ox + (i + 0.5) * L.step - s.from[0]
+      const y = oy + (j + 0.5) * L.step - s.from[1]
+      const z = oz + (k + 0.5) * L.step - s.from[2]
       const t = long === 0 ? 0 : Math.min(1, Math.max(0, (x * d[0] + y * d[1] + z * d[2]) / long))
       const near01 = 1 - Math.hypot(x - d[0] * t, y - d[1] * t, z - d[2] * t) / s.radius
       if (near01 <= 0) continue
       const amount = near01 * near01 * (3 - 2 * near01) * 255
-      out[i * 4 + 2] = Math.max(out[i * 4 + 2]!, Math.round(amount * (s.grime ?? 0)))
-      out[i * 4 + 3] = Math.max(out[i * 4 + 3]!, Math.round(amount * (s.wear ?? 0)))
+      const at = ((k * n[1] + j) * n[0] + i) * 4
+      out[at + 2] = Math.max(out[at + 2]!, Math.round(amount * (s.grime ?? 0)))
+      out[at + 3] = Math.max(out[at + 3]!, Math.round(amount * (s.wear ?? 0)))
     }
   }
   return out

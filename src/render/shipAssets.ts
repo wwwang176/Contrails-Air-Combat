@@ -2,6 +2,7 @@ import { Box3, BufferAttribute, BufferGeometry, Color, Mesh, type Material, type
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { createGltfLoader } from './geometry/gltfLoader'
 import { CREASE_DEG, smoothNormals } from './geometry/smoothNormals'
+import { weldVertices } from './geometry/weld'
 import { SHIP_SKIN, applyShipSkin, shipProgramOf, shipSkinLayout, type ShipProgram, type ShipSkinLayout } from './geometry/shipSkin'
 import { installShipSkin, shipCamoUniforms, shipSkinUniforms, type ShipSkinUniforms } from './shipSkin'
 import { partTones, shipPartKind, shipParts } from './shipParts'
@@ -155,6 +156,9 @@ export function finishShipSurface(root: Object3D, skinned: ShipSkinned): void {
     if (mesh.name.startsWith(SHIP_GUN_PREFIX)) {
       if (triangles.size !== 1 || !triangles.has('gun')) throw new Error(`${mesh.name} 有不是砲的零件：${[...triangles.keys()].join('、')}`)
       mesh.material = material('gun')
+      const loose = mesh.geometry
+      mesh.geometry = weldVertices(loose)
+      loose.dispose()
       return
     }
     const place = inverse.clone().multiply(mesh.matrixWorld)
@@ -178,8 +182,14 @@ export function finishShipSurface(root: Object3D, skinned: ShipSkinned): void {
     mesh.geometry.dispose()
   }
   for (const [p, list] of pieces) {
-    const geo = mergeGeometries(list)
-    if (geo === null) throw new Error(`船的表面 ${p} 併不起來`)
+    const merged = mergeGeometries(list)
+    if (merged === null) throw new Error(`船的表面 ${p} 併不起來`)
+    // 不會動的這幾塊已經在艦體座標裡，表面要的位置與法線就是幾何自己的：指到同一份，顯示卡只存一次
+    merged.deleteAttribute('skinAt')
+    merged.deleteAttribute('skinNormal')
+    const geo = weldVertices(merged)
+    geo.setAttribute('skinAt', geo.getAttribute('position'))
+    geo.setAttribute('skinNormal', geo.getAttribute('normal'))
     const mesh = new Mesh(geo, material(p))
     mesh.name = `shipSkin.${p}`
     root.add(mesh)
