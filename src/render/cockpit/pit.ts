@@ -373,17 +373,20 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
         camera.aspect = aspect
         camera.updateProjectionMatrix()
       }
-      const { autoClear } = rd, { autoReset } = rd.info
-      rd.autoClear = false
+      const { autoClear, autoClearColor } = rd, { autoReset } = rd.info
+      // 【讓 `render` 自己清】它先畫影子才清。自己先清的話，中間換去畫影子那一下，整張多重取樣的
+      // 畫面要存出去再讀回來。底下鋪了世界時連顏色一起清：反正整張會蓋掉
+      rd.autoClear = true
+      rd.autoClearColor = under !== null
       // 繪製數要與世界那一趟加總
       rd.info.autoReset = false
       if (under !== null) scene.add(under)
       try {
-        rd.clearDepth()
         rd.render(scene, camera)
       } finally {
         if (under !== null) scene.remove(under)
         rd.autoClear = autoClear
+        rd.autoClearColor = autoClearColor
         rd.info.autoReset = autoReset
         restore(rd)
       }

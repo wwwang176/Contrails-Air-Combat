@@ -376,6 +376,8 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
     if (options.autoExposure) meter(target.texture, null)
     renderer.setRenderTarget(target)
     copyMaterial.uniforms['tDiffuse']!.value = world
+    // 動態模糊已經讀過世界的深度，這一趟的沒有人用
+    target.resolveDepthBuffer = false
     overlay(world !== target.texture || target.samples > 0 ? copyQuad : null)
     renderer.info.autoReset = autoReset
   }
@@ -416,6 +418,8 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
     outputCamera,
     draw(scene, camera, overlay = null) {
       const previous = renderer.getRenderTarget()
+      // 解析出來的深度只有動態模糊讀
+      target.resolveDepthBuffer = target.depthTexture !== null
       renderer.setRenderTarget(target)
       renderer.render(scene, camera)
       let shown: Texture = target.texture
