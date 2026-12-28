@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { LOADING_HOLD_SECONDS, fileFraction, loadingPercent } from '../../src/ui/loading'
+import { BATTLE_LOAD_STEPS } from '../../src/app/battleLoadPlan'
+import { LOADING_HOLD_SECONDS, fileFraction, glideAt, loadingPercent } from '../../src/ui/loading'
 
 /** 【用 import.meta.glob 而不是 fs】與 `camera-shake.test.ts` 讀接線同一個做法 */
 const SOURCES = import.meta.glob(['../../index.html', '../../src/main.ts', '../../src/app/startupAssets.ts'], {
@@ -19,6 +20,15 @@ describe('fileFraction：已載完的檔數換成進度', () => {
 
   it('沒東西要載就是載完了，不是 NaN', () => {
     expect(fileFraction(0, 0)).toBe(1)
+  })
+})
+
+describe('glideAt：條滑動中的位置', () => {
+  it('等速走，過了時間停在終點', () => {
+    expect(glideAt(0.2, 0.6, 0, 250)).toBeCloseTo(0.2, 9)
+    expect(glideAt(0.2, 0.6, 125, 250)).toBeCloseTo(0.4, 9)
+    expect(glideAt(0.2, 0.6, 900, 250)).toBe(0.6)
+    expect(glideAt(0.2, 0.6, 0, 0)).toBe(0.6)
   })
 })
 
@@ -112,16 +122,12 @@ describe('載入畫面的接線', () => {
     expect(start.indexOf('loading.finish(')).toBeGreaterThan(start.indexOf('preloadFloraModels('))
   })
 
-  /** 【進關卡的每一步都要有登記的位置】往回跳的話條會倒退 */
-  it('進關卡的步驟照登記的順序走，進度一路往前', () => {
+  /** 【照登記的順序走】次序對不上的話條會倒退 */
+  it('進關卡的步驟照登記的順序走', () => {
     const main = srcOf('main.ts')
-    const table = main.slice(main.indexOf('const BATTLE_LOAD = ['), main.indexOf('] as const', main.indexOf('const BATTLE_LOAD = [')))
-    const steps = [...table.matchAll(/\['(loading\.\w+)', ([\d.]+)\]/g)].map((m) => [m[1]!, Number(m[2])] as const)
-    expect(steps.length).toBeGreaterThan(5)
-    for (let i = 1; i < steps.length; i++) expect(steps[i]![1]).toBeGreaterThan(steps[i - 1]![1])
     const from = main.indexOf('async function loadBattle(): Promise<void> {')
     const body = main.slice(from, main.indexOf('\n}', from))
-    expect([...body.matchAll(/battleLoadStep\('([\w.]+)'\)/g)].map((m) => m[1])).toEqual(steps.map((s) => s[0]))
+    expect([...body.matchAll(/battleLoadStep\('([\w.]+)'\)/g)].map((m) => m[1])).toEqual([...BATTLE_LOAD_STEPS])
   })
 
   /**

@@ -485,7 +485,6 @@
         display: block; height: 100%;
         background: linear-gradient(90deg, #a78a58, #dfc38b);
         transform: scaleX(0); transform-origin: left; will-change: transform;
-        transition: transform .25s ease-out;
       }
       .load-row {
         display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
@@ -493,7 +492,6 @@
       }
       #loading-step { min-width: 0; overflow-wrap: anywhere; }
       #loading-pct { flex: none; min-width: 4ch; text-align: right; color: #f1dfb8; font-variant-numeric: tabular-nums; }
-      @media (prefers-reduced-motion: reduce) { #loading-fill { transition: none; } }
 
       /* ── 觸控操作 #touch（input/touch.ts）───────────────
          左半邊拖曳瞄準、右半邊拖曳環顧，按鈕都在右邊。尺寸全部吃 vh：

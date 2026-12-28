@@ -229,6 +229,7 @@ import {
   type BattleHudMarkersDependencies,
 } from './app/battleHudMarkers'
 import { warmBattleGraphics } from './app/battleWarmup'
+import { BATTLE_LOAD_STEPS, battleLoadPlan, type BattleLoadStep } from './app/battleLoadPlan'
 import { drawEachOnceNow } from './render/drawEachOnce'
 import { assetUrl } from './core/asset'
 import { createBattleAudioController } from './app/battleAudioController'
@@ -1403,18 +1404,22 @@ function playerTutorials(): Tutorial[] {
 /** 進戰鬥、重新開始時世界的聲音從靜音淡入的長度，s */
 const BATTLE_FADE_IN = 1
 
-/**
- * 進關卡的每一步與開始時的進度。位置照各步實際花的時間排，條才走得均勻。
- * 音效那一段是下載，自己從這一步推到下一步。
- */
-const BATTLE_LOAD = [
-  ['loading.clear', 0.02], ['loading.scenery', 0.05], ['loading.terrain', 0.08], ['loading.forces', 0.26],
-  ['loading.cockpit', 0.31], ['loading.fields', 0.46], ['loading.vegetation', 0.53], ['loading.audio', 0.62],
-  ['loading.shaders', 0.7], ['loading.view', 0.8],
-] as const
+/** 這一場的進度分配，`loadBattle` 開頭照地圖定 */
+let loadPlan = battleLoadPlan('sea')
 
-function battleLoadStep(label: typeof BATTLE_LOAD[number][0]): Promise<void> {
-  return loading.step(label, BATTLE_LOAD.find((s) => s[0] === label)![1])
+/** 這台電腦比 `battleLoadPlan` 的時間慢幾倍。每進一場照實際花的時間重估，給下一場用 */
+let loadPace = 1.5
+
+function battleLoadStep(label: BattleLoadStep): Promise<void> {
+  const { from, to, ms } = loadPlan[label]
+  // 滑到九成就停著等：預估得太快時，滿格不該先到
+  return loading.step(label, from, { to: from + (to - from) * 0.9, seconds: ms * loadPace / 1000 })
+}
+
+/** 這一步裡面走了幾成（0…1） */
+function battleLoadWithin(label: BattleLoadStep, f: number): void {
+  const { from, to } = loadPlan[label]
+  loading.set(label, from + (to - from) * f)
 }
 
 /** 座艙在載入畫面後面畫一次，第一次按 C 才不會卡。沒有內裝的機種不做事 */
@@ -1429,6 +1434,8 @@ function drawCockpitOnce(position: Vector3, orientation: Quaternion): void {
 async function loadBattle(): Promise<void> {
   loadingBattle = true
   tutorialPending = []
+  loadPlan = battleLoadPlan(battleTerrainKind())
+  const started = performance.now()
   loading.show()
   try {
     await loading.hold()
@@ -1468,15 +1475,17 @@ async function loadBattle(): Promise<void> {
     // 沒載完時這是唯一還要連網的一步，所以進度條給它一整段，每載完一支推一格
     await battleLoadStep('loading.audio')
     await audio.load((done, total) => {
-      loading.set('loading.audio', 0.62 + 0.08 * fileFraction(done, total))
+      battleLoadWithin('loading.audio', fileFraction(done, total))
     })
     await battleLoadStep('loading.shaders')
     // 船與地面單位擺到定位，會動的砲塔這時才有數量；數量是 0 的東西畫了等於沒畫
     battleScenery.shipModels?.update(world.ships, () => {}, 0, undefined, spawn)
     battleScenery.groundModels?.update(world.groundTargets, spawn, 0, null, battleScenery.searchlights)
     await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation, cameraSmoke,
-      () => battleLoadStep('loading.view'), (f) => loading.set('loading.view', 0.82 + 0.16 * f),
+      () => battleLoadStep('loading.view'), (f) => battleLoadWithin('loading.view', f),
       () => drawCockpitOnce(spawn, player.aircraft.state.orientation))
+    const planned = BATTLE_LOAD_STEPS.reduce((n, s) => n + loadPlan[s].ms, 0)
+    loadPace = Math.min(8, Math.max(0.5, (performance.now() - started) / planned))
     await loading.finish('brief.go')
   } finally {
     loadingBattle = false
