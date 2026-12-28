@@ -11,6 +11,8 @@ import type { InputState } from './InputState'
  * 時間常數決定「多久才轉到」。兩個都要短，轉頭才跟手。
  */
 const LOOK_SENSITIVITY = 5.5
+/** 座艙裡轉頭的靈敏度乘這個：窗框與儀表就在眼前，照機外的速度轉會甩過頭 */
+export const SEATED_LOOK = 0.5
 const LOOK_YAW_LIMIT = 160 * (Math.PI / 180)
 const LOOK_PITCH_LIMIT = 80 * (Math.PI / 180)
 
@@ -25,7 +27,7 @@ export function slewLook(
   state: Pick<InputState, 'dead' | 'lookYaw' | 'lookPitch' | 'lookScale' | 'head'>, dx: number, dy: number,
 ): void {
   if (state.dead) return
-  const k = LOOK_SENSITIVITY * state.lookScale
+  const k = LOOK_SENSITIVITY * state.lookScale * (state.head === null ? 1 : SEATED_LOOK)
   if (state.head !== null) {
     const { viewRoll, pitch } = state.head
     const c = Math.cos(viewRoll), s = Math.sin(viewRoll)

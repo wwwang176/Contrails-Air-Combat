@@ -8,7 +8,7 @@ import { COCKPITS } from '../../src/render/cockpit/planes'
 import { DIALS, dialMask } from '../../src/render/cockpit/dials'
 import { creases, luminous } from '../../src/render/cockpit/pitGeometry'
 import { ALL_SPECS } from '../../src/battle/skirmish'
-import { slewLook } from '../../src/input/actions'
+import { SEATED_LOOK, slewLook } from '../../src/input/actions'
 import { readCockpitFov, readHeadTilt, saveCockpitFov, saveHeadTilt } from '../../src/input/cockpitPreferences'
 import { createInputState } from '../../src/input/InputState'
 
@@ -69,6 +69,16 @@ describe('座艙裡的頭', () => {
       expect([readCockpitFov(), readHeadTilt()], bad).toEqual([75, 1])
     }
     vi.unstubAllGlobals()
+  })
+
+  it('座艙裡轉頭比機外慢', () => {
+    const outside = createInputState(), seated = createInputState()
+    seated.head = { pitch: 0, viewRoll: 0 }
+    slewLook(outside, 0.1, 0.1)
+    slewLook(seated, 0.1, 0.1)
+    expect(seated.lookYaw).toBeCloseTo(outside.lookYaw * SEATED_LOOK, 12)
+    expect(seated.lookPitch).toBeCloseTo(outside.lookPitch * SEATED_LOOK, 12)
+    expect(SEATED_LOOK).toBeLessThan(1)
   })
 
   it('畫面轉了 90 度時，往右拖換成上下轉頭', () => {
