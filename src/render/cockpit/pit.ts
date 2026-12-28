@@ -10,8 +10,9 @@ import { createGltfLoader } from '../geometry/gltfLoader'
 import { mirrorReflective } from '../environment'
 import type { Lights } from '../lighting'
 import { needleAngle, type CockpitConfig, type NeedleSource } from './config'
+import { DIALS, dialMask } from './dials'
 import { pitVolume, splitPit } from './pitGeometry'
-import { createPitMaterial } from './pitSkin'
+import { createPitMaterial, glowMarks } from './pitSkin'
 import { createSightMaterial } from './sight'
 
 /**
@@ -116,7 +117,7 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
   keep(volume.texture)
   const floorY = cfg.eye[1] - 0.85, railY = cfg.eye[1] - 0.18
   const plain = keep(createPitMaterial(volume, floorY, railY, null))
-  const faced = keep(createPitMaterial(volume, floorY, railY, faces))
+  const faced = keep(createPitMaterial(volume, floorY, railY, faces, keep(dialMask(DIALS[id] ?? []))))
   const add = (parent: Object3D, geo: typeof parts.fixed | null, material: MeshStandardMaterial): void => {
     if (geo === null) return
     const m = new Mesh(keep(geo), material)
@@ -150,6 +151,7 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
         map: name === 'CP_Horizon' ? horizon : compass, roughness: 0.6, side: DoubleSide,
       }))
       m.color.setScalar(1.5)
+      glowMarks(m)
       mesh.material = m
       mesh.receiveShadow = true
     }

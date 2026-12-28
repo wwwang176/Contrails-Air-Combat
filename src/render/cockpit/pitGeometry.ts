@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, Color, Data3DTexture, LinearFilter, Matrix4, Mesh, RGFormat, UnsignedByteType, Vector3,
+  Box3, BufferAttribute, BufferGeometry, Color, Data3DTexture, LinearFilter, Matrix4, Mesh, RGFormat, UnsignedByteType, Vector3,
   type MeshStandardMaterial, type Object3D,
 } from 'three'
 import { fullness } from '../geometry/ground/skin'
@@ -83,6 +83,44 @@ export function creases(p: ArrayLike<number>): Uint8Array {
   return out
 }
 
+/** 夜光漆的小塊最薄的方向不超過這麼厚，m */
+const LUME_THICK = 0.005
+
+/**
+ * 夜光材質裡哪些三角形真的塗夜光漆：印在面板上的記號是薄片；同色的把手、旋鈕是實心的，不發光。
+ * 相連的三角形算同一塊。
+ *
+ * @param p 三角形的頂點座標，三個一組、不共用頂點
+ */
+export function luminous(p: ArrayLike<number>): boolean[] {
+  const tris = p.length / 9
+  const parent = Array.from({ length: tris }, (_, t) => t)
+  const find = (t: number): number => {
+    while (parent[t] !== t) t = parent[t] = parent[parent[t]!]!
+    return t
+  }
+  const owner = new Map<string, number>()
+  for (let i = 0; i < tris * 3; i++) {
+    const t = (i / 3) | 0
+    const key = [0, 1, 2].map((c) => Math.round(p[i * 3 + c]! * 1e4)).join()
+    const other = owner.get(key)
+    if (other === undefined) owner.set(key, t)
+    else parent[find(t)] = find(other)
+  }
+  const boxes = new Map<number, Box3>()
+  const v = new Vector3()
+  for (let i = 0; i < tris * 3; i++) {
+    const root = find((i / 3) | 0)
+    let box = boxes.get(root)
+    if (box === undefined) boxes.set(root, box = new Box3())
+    box.expandByPoint(v.set(p[i * 3]!, p[i * 3 + 1]!, p[i * 3 + 2]!))
+  }
+  return parent.map((_, t) => {
+    const { x, y, z } = boxes.get(find(t))!.getSize(v)
+    return Math.min(x, y, z) <= LUME_THICK
+  })
+}
+
 interface Piece {
   geo: BufferGeometry
   /** 靜止姿勢：幾何 → 機體座標 */
@@ -120,6 +158,11 @@ export function assemblePit(pieces: readonly Piece[]): BufferGeometry {
       if (gu !== undefined) { uv[o * 2] = gu.getX(s); uv[o * 2 + 1] = gu.getY(s) }
       piece.color.toArray(col, o * 3)
       kind.set([piece.kind, piece.roughness, piece.metalness, piece.touch], o * 4)
+    }
+    if (piece.kind === PIT.lume) {
+      luminous(at.subarray(start * 3, o * 3)).forEach((lit, t) => {
+        if (!lit) for (let c = 0; c < 3; c++) kind[(start + t * 3 + c) * 4] = PIT.plastic
+      })
     }
     const sharp = creases(at.subarray(start * 3, o * 3))
     for (let t = start; t < o; t += 3) {

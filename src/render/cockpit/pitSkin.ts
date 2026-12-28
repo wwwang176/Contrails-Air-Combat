@@ -132,6 +132,12 @@ const vec3 PIT_GRIME = vec3(0.022, 0.019, 0.015);
 float pitRim(float e, float w) { float px = max(fwidth(e), 1.0e-5); return clamp((w - e) / px + 0.5, 0.0, 1.0) * min(1.0, w / px + 0.15); }
 `
 
+/**
+ * 夜光漆的亮度，線性 RGB，微偏綠。夜裡沒有座艙燈，錶盤全靠它讀；大小固定，白天蓋不過日光
+ */
+const LUME = [0.066, 0.098, 0.05] as const
+const LUME_GLSL = `vec3(${LUME.join(', ')})`
+
 const k = (v: number): string => `abs(kind - ${v.toFixed(1)}) < 0.5`
 
 /**
@@ -254,8 +260,13 @@ const SURFACE = /* glsl */ `
   #else
     metalnessFactor = 0.25 * metalAmount;
   #endif
-  if (${k(PIT.lume)}) totalEmissiveRadiance += vec3(0.102, 0.093, 0.051);
+  if (${k(PIT.lume)}) totalEmissiveRadiance += ${LUME_GLSL};
 }
+`
+
+/** 錶盤圈裡的刻度與數字發光。看綠色那一格：米白、琥珀色的字亮，紅色警戒區不亮。要在髒污改顏色之前 */
+const DIAL_GLOW = /* glsl */ `
+totalEmissiveRadiance += ${LUME_GLSL} * smoothstep(0.1, 0.45, texture2D(map, vMapUv).g) * texture2D(uPitDials, vMapUv).r;
 `
 
 const NORMAL = /* glsl */ `
@@ -279,13 +290,23 @@ function swap(source: string, find: string, put: string): string {
   return source.replace(find, put)
 }
 
+/** 姿態儀與航向帶：只有最亮的線與字塗夜光漆，姿態儀的天空那一半不發光 */
+export function glowMarks(m: MeshStandardMaterial): void {
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = swap(shader.fragmentShader, '#include <emissivemap_fragment>',
+      `totalEmissiveRadiance += ${LUME_GLSL} * smoothstep(0.35, 0.6, texture2D(map, vMapUv).g);`)
+  }
+  m.customProgramCacheKey = () => 'pit-marks'
+}
+
 /**
  * 內裝的材質。`map` 是儀表與標牌的貼圖，沒有的那一份顏色取自頂點。
  *
+ * @param dials 錶盤的遮罩（`dials.ts`），與 `map` 一起給
  * @param floorY 這個高度以下、朝上的面當成地板
  * @param railY 座艙邊緣的高度：越往下越暗
  */
-export function createPitMaterial(volume: PitVolume, floorY: number, railY: number, map: Texture | null): MeshStandardMaterial {
+export function createPitMaterial(volume: PitVolume, floorY: number, railY: number, map: Texture | null, dials: Texture | null = null): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ side: DoubleSide, map })
   // 貼圖畫得偏暗，提亮到跟旁邊的漆一致
   if (map !== null) m.color.setScalar(1.5)
@@ -302,10 +323,14 @@ export function createPitMaterial(volume: PitVolume, floorY: number, railY: numb
     shader.vertexShader = swap(shader.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>${VERTEX_MAIN}`)
     let f = swap(shader.fragmentShader, '#include <common>', `#include <common>${FRAGMENT_PARS}`)
     if (map === null) f = swap(f, '#include <color_fragment>', 'diffuseColor.rgb = vPitColor;')
-    f = swap(f, '#include <normal_fragment_begin>', `${SURFACE}#include <normal_fragment_begin>`)
+    if (dials !== null) {
+      shader.uniforms['uPitDials'] = { value: dials }
+      f = `uniform sampler2D uPitDials;\n${f}`
+    }
+    f = swap(f, '#include <normal_fragment_begin>', `${dials === null ? '' : DIAL_GLOW}${SURFACE}#include <normal_fragment_begin>`)
     f = swap(f, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>${NORMAL}`)
     shader.fragmentShader = swap(f, '#include <lights_fragment_end>', `#include <lights_fragment_end>${LIGHT}`)
   }
-  m.customProgramCacheKey = () => `pit:${map === null ? 0 : 1}`
+  m.customProgramCacheKey = () => `pit:${map === null ? 0 : 1}${dials === null ? 0 : 1}`
   return m
 }

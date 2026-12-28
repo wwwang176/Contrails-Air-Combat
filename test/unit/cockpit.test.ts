@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { Quaternion, Vector3 } from 'three'
+import { BoxGeometry, Quaternion, Vector3 } from 'three'
 import { DEG } from '../../src/core/math'
 import { HEAD_DOWN, HEAD_UP, HEAD_YAW, PilotHead } from '../../src/camera/pilotHead'
 import { needleAngle } from '../../src/render/cockpit/config'
 import { COCKPITS } from '../../src/render/cockpit/planes'
-import { creases } from '../../src/render/cockpit/pitGeometry'
+import { DIALS, dialMask } from '../../src/render/cockpit/dials'
+import { creases, luminous } from '../../src/render/cockpit/pitGeometry'
 import { ALL_SPECS } from '../../src/battle/skirmish'
 import { cycleHeadTilt, slewLook, stepCockpitFov } from '../../src/input/actions'
 import { createInputState } from '../../src/input/InputState'
@@ -77,6 +78,21 @@ describe('座艙裡的頭', () => {
 })
 
 describe('座艙儀表', () => {
+  it('夜光：薄片記號發光，同一份材質裡實心的把手不發光', () => {
+    const box = (x: number, thick: number): number[] => {
+      const g = new BoxGeometry(0.03, 0.03, thick).toNonIndexed().translate(x, 0, 0)
+      return [...g.getAttribute('position').array]
+    }
+    const lit = luminous([...box(0, 0.001), ...box(0.1, 0.03)])
+    expect(lit).toEqual([...Array(12).fill(true), ...Array(12).fill(false)])
+  })
+
+  it('每台座艙都有錶盤；遮罩圈裡亮、圈外暗', () => {
+    expect(Object.keys(DIALS).sort()).toEqual(Object.keys(COCKPITS).sort())
+    const { data } = dialMask([[1024, 512, 100]]).image as { data: Uint8Array }
+    expect([data[128 * 512 + 256], data[128 * 512 + 300]]).toEqual([255, 0])
+  })
+
   it('對照表中間線性、兩端停住；轉圈的取餘數', () => {
     const n = { src: 'ias_kt', table: [[0, 0], [100, 90], [200, 270]] } as const
     expect([-5, 50, 150, 900].map((v) => needleAngle(n, v))).toEqual([0, 45, 180, 270])
