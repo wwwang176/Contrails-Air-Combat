@@ -40,7 +40,7 @@ export interface TouchControls {
 
 /**
  * 觸控操作層：**左半邊拖曳 = 瞄準**（設定是滑鼠搖桿時是**推搖桿**）、**右半邊拖曳 = 自由視角**，
- * 按鈕都在右邊。
+ * 飛行中常按的按鈕在右邊，暫停與戰績在左上角。
  *
  * 寫的是與鍵鼠同一份 `InputState`：瞄準累加到 `aimDeltaX/Y`（與滑鼠同一個
  * 單位），自由視角走 `slewLook`，投彈鈕走 `pressBomb`，望遠鈕按住時 `zoom`。
@@ -153,6 +153,7 @@ export function attachTouch(root: HTMLElement, state: InputState): TouchControls
       case 'score': state.scoreboardHeld = true; break
       case 'bomb': pressBomb(state); break
       case 'view': if (!state.dead) state.zoom = true; break
+      case 'cockpit': state.cockpit = !state.cockpit; break
       case 'pause': state.pauseRequested = true; break
     }
   })

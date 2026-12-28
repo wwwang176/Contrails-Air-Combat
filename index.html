@@ -539,10 +539,12 @@
       .t-up, .t-down { right: 34vh; width: 14vh; height: 11.5vh; }
       .t-up { bottom: 43.5vh; }
       .t-down { bottom: 30vh; }
-      .t-bomb, .t-view, .t-score { bottom: 60vh; height: 10vh; }
+      .t-bomb, .t-view, .t-cockpit { bottom: 60vh; height: 10vh; }
       .t-bomb { right: 5vh; width: 17vh; }
       .t-view { right: 25vh; width: 12vh; }
-      .t-score { right: 40vh; width: 12vh; }
+      .t-cockpit { right: 40vh; width: 12vh; }
+      :lang(en) .t-cockpit { width: 15vh; }
+      .t-score { left: 15vh; top: 2.5vh; width: 12vh; height: 10vh; }
       /* ── 手機直放 #rotate ──────────────────────────────
          手機（觸控、短邊不超過 600px）直放時整個蓋住，選單與戰鬥都一樣。
          【條件要與 input/touch.ts 的 PHONE_PORTRAIT 一字不差】那一份負責在戰鬥中
@@ -711,6 +713,7 @@
       <i class="t-ring stick" hidden></i>
       <div class="t-btn t-pause" data-t="pause">Ⅱ</div>
       <div class="t-btn t-score" data-t="score" data-i18n="touch.score">戰績</div>
+      <div class="t-btn t-cockpit" data-t="cockpit" data-i18n="touch.cockpit">座艙</div>
       <div class="t-btn t-view" data-t="view" data-i18n="touch.view">視角</div>
       <!-- 投彈與開火兩顆的字隨狀態換，由 input/touch.ts 寫 -->
       <div class="t-btn t-bomb" data-t="bomb" hidden>瞄準鏡</div>

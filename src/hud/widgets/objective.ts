@@ -100,6 +100,15 @@ export function formatCountdown(seconds: number): string {
 }
 
 /**
+ * 目標列上緣的 y，CSS px。橫幅滑進來的終點與目標列共用。
+ *
+ * 【觸控時排在航向帶下面】手機的畫面窄，長的目標列往左會伸到存活數上，兩邊都讀不到
+ */
+function objectiveTop(L: HudLayout, touch: boolean): number {
+  return touch ? L.height * 0.14 : 18 * L.scale
+}
+
+/**
  * 目標列。**畫面右上角**，一行、靠右對齊。
  *
  * 【為什麼不放上緣正中】那裡已經有三層：AI／上帝視角橫幅（`hints.ts`，
@@ -136,7 +145,7 @@ export function drawObjective(ctx: CanvasRenderingContext2D, L: HudLayout, f: Hu
   // 【與左欄同一個邊距，鏡射到右邊】`energy.ts`／`health.ts`／`minimap.ts`
   // 用的都是 30·scale
   const x = L.width - 30 * L.scale
-  const y = 18 * L.scale
+  const y = objectiveTop(L, f.touch)
   ctx.font = hudFont(size, true)
   ctx.textAlign = 'right'
   ctx.textBaseline = 'top'
@@ -205,7 +214,7 @@ function drawBanner(
   const left0 = L.cx - w0 / 2
   const top0 = L.height * BANNER_Y - size0 / 2
   const left1 = L.width - 30 * L.scale - w1
-  const top1 = 18 * L.scale
+  const top1 = objectiveTop(L, f.touch)
 
   const k = lay.k
   const size = size0 + (size1 - size0) * k

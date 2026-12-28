@@ -287,6 +287,7 @@ export const en: Record<MessageKey, string> = {
 
   'touch.score': 'Scores',
   'touch.view': 'Zoom',
+  'touch.cockpit': 'Cockpit',
   'touch.up': 'Faster',
   'touch.down': 'Slower',
   'rotate.hint': 'Please turn your phone sideways',

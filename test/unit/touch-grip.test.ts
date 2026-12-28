@@ -48,6 +48,18 @@ describe('觸控握點放開', () => {
     expect(touch).toContain("case 'view': if (!state.dead) state.zoom = true; break")
   })
 
+  /** 【座艙鈕是切換的】按一下進、再按一下出，與鍵盤的 C 一樣 */
+  it('座艙鈕按下切換，放開不改', () => {
+    const state = createInputState()
+    state.cockpit = true
+    const grip: Grip = { kind: 'cockpit', x: 0, y: 0, el: element() }
+    releaseTouchGrip(grip, state, NO_HOLD(), rings())
+    expect(state.cockpit).toBe(true)
+    expect(readFileSync('src/input/touch.ts', 'utf8'))
+      .toContain("case 'cockpit': state.cockpit = !state.cockpit; break")
+    expect(readFileSync('index.html', 'utf8')).toContain('data-t="cockpit"')
+  })
+
   it('清掉按鈕狀態，不影響無關的按住輸入', () => {
     const state = createInputState()
     state.firing = true

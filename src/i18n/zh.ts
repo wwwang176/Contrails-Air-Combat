@@ -289,6 +289,7 @@ export const zh = {
 
   'touch.score': '戰績',
   'touch.view': '望遠',
+  'touch.cockpit': '座艙',
   'touch.up': '加速',
   'touch.down': '減速',
   'rotate.hint': '請將手機橫放',
