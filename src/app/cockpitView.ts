@@ -41,8 +41,10 @@ export interface CockpitView {
   seat(camera: PerspectiveCamera, position: Vector3, orientation: Quaternion): void
   /** 這一幀不在座艙裡 */
   leave(input: InputState): void
-  /** 更新儀表與操縱裝置，並記下這一幀的姿態給 `overlay` 畫 */
-  update(me: Combatant, position: Vector3, orientation: Quaternion, propRotation: number, seconds: number): void
+  /** 更新儀表、操縱裝置與玻璃上的雨水，並記下這一幀的姿態給 `overlay` 畫 */
+  update(
+    me: Combatant, position: Vector3, orientation: Quaternion, propRotation: number, raining: boolean, seconds: number,
+  ): void
   /** 疊在世界上面的那一趟；固定的一顆函式，交給 `ctx.draw` */
   readonly overlay: SceneOverlay
 }
@@ -132,7 +134,7 @@ export function createCockpitView(ctx: Pick<SceneContext, 'renderer' | 'camera' 
       input.seated = false
       input.seatLookRight = input.seatLookUp = 0
     },
-    update(me, position, orientation, propRotation, seconds) {
+    update(me, position, orientation, propRotation, raining, seconds) {
       if (pit === null) return
       body.copy(orientation)
       at.copy(position)
@@ -157,15 +159,18 @@ export function createCockpitView(ctx: Pick<SceneContext, 'renderer' | 'camera' 
       readings.elevator = surfaces.elevator
       readings.rudder = surfaces.rudder
       pit.update(readings, seconds)
+      pit.rain(raining, diag.aero.tas, seconds)
       const gun = me.turretStates[gunTurret]
       if (gun !== undefined) pit.aimGun(gun.aim)
       pit.setPropSpin(propRotation, me.command.throttle > 0.15, me.command.throttle)
     },
-    overlay(under) {
+    overlay(under, world) {
       if (pit === null) return
       const { camera } = ctx
       // 鏡頭的震動已經套在相機上，座艙跟著晃
-      pit.render(ctx.renderer, under, body, camera.quaternion, eye.copy(camera.position).sub(at), camera.fov, camera.aspect)
+      pit.render(
+        ctx.renderer, under, world, body, camera.quaternion, eye.copy(camera.position).sub(at), camera.fov, camera.aspect,
+      )
     },
   }
 }

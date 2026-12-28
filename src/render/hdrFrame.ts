@@ -72,11 +72,12 @@ export interface HdrOptions {
 
 /**
  * 疊在世界上面的一趟，畫到目前的渲染目標。`under` 不是 null 時要跟著同一次 `render` 先畫：它是把
- * 世界鋪回去的全螢幕四邊形（`renderOrder` 最前、不管深度）。
+ * 世界鋪回去的全螢幕四邊形（`renderOrder` 最前、不管深度）。`world` 是世界那張畫面，給玻璃上的水折射用；
+ * null = 它就是正在畫的這一張，讀不得。
  *
  * 【不能分兩次畫】多重取樣的畫面每次 `render` 結束就解析、顏色緩衝作廢
  */
-export type SceneOverlay = (under: Mesh | null) => void
+export type SceneOverlay = (under: Mesh | null, world: Texture | null) => void
 
 export interface HdrFrame {
   /** 實際的設定（取樣數是裝置支援之後的） */
@@ -397,7 +398,8 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
     copyMaterial.uniforms['tDiffuse']!.value = world
     // 動態模糊已經讀過世界的深度，這一趟的沒有人用
     target.resolveDepthBuffer = false
-    overlay(world !== target.texture || target.samples > 0 ? copyQuad : null)
+    const readable = world !== target.texture || target.samples > 0
+    overlay(readable ? copyQuad : null, readable ? world : null)
     renderer.info.autoReset = autoReset
   }
 

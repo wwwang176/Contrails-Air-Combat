@@ -13,6 +13,7 @@ import { needleAngle, type CockpitConfig, type NeedleSource } from './config'
 import { DIALS, dialMask } from './dials'
 import { createDirtyGlass, OVERLAY, PIT_ORDER } from './glass'
 import type { GlassParts } from './glassGeometry'
+import { createGlassRain } from './glassRain'
 import { createPitGun } from './gun'
 import { pitVolume, splitPit } from './pitGeometry'
 import { createPitMaterial, glowMarks } from './pitSkin'
@@ -48,15 +49,20 @@ export interface PitReadings {
 export interface Pit {
   update(r: Readonly<PitReadings>, dt: number): void
   setPropSpin: AircraftModel['setPropSpin']
+  /** 玻璃上的雨水。`airspeed` 是真空速，m/s */
+  rain(raining: boolean, airspeed: number, seconds: number): void
   /** 活動機槍的指向，機體座標單位向量；沒有那挺槍的機種是空的 */
   aimGun(dir: Vector3): void
   /**
    * 疊到目前的渲染目標上。
    *
    * @param eye 相機的位置，相對飛機，世界方向
-   * @param under 見 `hdrFrame.ts` 的 `SceneOverlay`
+   * @param under 與 `world`：見 `hdrFrame.ts` 的 `SceneOverlay`
    */
-  render(renderer: WebGLRenderer, under: Mesh | null, body: Quaternion, view: Quaternion, eye: Vector3, fov: number, aspect: number): void
+  render(
+    renderer: WebGLRenderer, under: Mesh | null, world: Texture | null,
+    body: Quaternion, view: Quaternion, eye: Vector3, fov: number, aspect: number,
+  ): void
   /** 編好著色器。渲染目標要先綁成正式畫的那一張 */
   compile(renderer: WebGLRenderer): Promise<void>
   dispose(): void
@@ -277,7 +283,8 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
     }
     mesh.material = c
   })
-  root.add(glass.mesh)
+  const water = keep(createGlassRain(glass.mesh.geometry, cfg.eye))
+  root.add(glass.mesh, ...water.meshes)
 
   // ── 燈：與世界同方向，多一張影子，窗框的影子才會隨機身轉動掃過儀表板 ──
   const sun = new DirectionalLight()
@@ -344,6 +351,7 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
   return {
     setPropSpin: (r, blur, thr) => own.setPropSpin(r, blur, thr),
     aimGun: (dir) => gun?.aim(dir),
+    rain: water.update,
     update(r, dt) {
       const slow = 1 - Math.exp(-dt / 0.25), climb = 1 - Math.exp(-dt / 0.6), hand = 1 - Math.exp(-dt / 0.05)
       s.turn += (r.turnRate - s.turn) * slow
@@ -379,8 +387,9 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
       pedalL.rotation.x = kick
       throttle.rotation.x = (0.45 - r.throttle) * 0.75
     },
-    render(rd, under, body, view, eye, fov, aspect) {
+    render(rd, under, world, body, view, eye, fov, aspect) {
       prepare(rd, body)
+      water.setWorld(world)
       camera.position.copy(eye)
       camera.quaternion.copy(view)
       if (camera.fov !== fov || camera.aspect !== aspect) {

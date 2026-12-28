@@ -1431,10 +1431,10 @@ function battleLoadWithin(label: BattleLoadStep, f: number): void {
 /** 座艙在載入畫面後面畫一次，第一次按 C 才不會卡。沒有內裝的機種不做事 */
 function drawCockpitOnce(position: Vector3, orientation: Quaternion): void {
   if (!cockpit.ready(player.aircraft.spec)) return
-  cockpit.update(player, position, orientation, 0, 0)
+  cockpit.update(player, position, orientation, 0, sceneWeather.rain !== null, 0)
   cockpit.seat(ctx.camera, position, orientation)
   if (ctx.hdr !== null) ctx.draw(ctx.scene, ctx.camera, cockpit.overlay)
-  else cockpit.overlay(null)
+  else cockpit.overlay(null, null)
 }
 
 async function loadBattle(): Promise<void> {
@@ -1836,7 +1836,7 @@ function drawBattle(): void {
   // 【沒有畫面效果時煙是另外一趟】座艙要蓋在煙上面
   ctx.draw(ctx.scene, ctx.camera)
   cameraSmoke.render(ctx.renderer)
-  overlay?.(null)
+  overlay?.(null, null)
 }
 
 /**
@@ -1983,7 +1983,7 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
     const mine = visuals.get(player)!
     mine.model.group.visible = false
     if (mine.lod !== null) mine.lod.group.visible = false
-    cockpit.update(player, renderPos, renderQuat, propRotation, worldSeconds)
+    cockpit.update(player, renderPos, renderQuat, propRotation, sceneWeather.rain !== null, worldSeconds)
   }
   turretBarrels.conceal(cockpit.active ? player.index : -1, cockpit.gunTurret)
   hudFrame.cockpit = cockpit.active

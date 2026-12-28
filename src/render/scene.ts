@@ -213,7 +213,7 @@ export function createScene(
   }
 
   const draw = hdr === null
-    ? (s: Object3D, c: Camera, overlay: SceneOverlay | null = null): void => { renderer.render(s, c); overlay?.(null) }
+    ? (s: Object3D, c: Camera, overlay: SceneOverlay | null = null): void => { renderer.render(s, c); overlay?.(null, null) }
     : (s: Object3D, c: Camera, overlay: SceneOverlay | null = null): void => { hdr.draw(s, c, overlay) }
 
   return { renderer, scene, camera, sky, lights, setPalette, resize, setQuality, draw, hdr }

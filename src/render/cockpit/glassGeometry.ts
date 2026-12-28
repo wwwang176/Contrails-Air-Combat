@@ -8,6 +8,7 @@ import { BufferAttribute, BufferGeometry, Matrix4, Ray, Triangle, Vector3, type 
  * 頂點資料：
  * - `rim`：離最近的框邊多遠（m）、貼著下方角落的程度、貼著下緣的程度（後兩項 0…1）
  * - `uv`、`along`：貼圖位置（m）與貼圖橫軸在機體座標的方向
+ * - `curved`：把玻璃當成平滑曲面時，從眼睛看過去同一個方向上的那一點。水痕照它走，跨過折線才不會折
  *
  * 【離框邊多遠要算好幾秒】所以算好存在 `public/cockpit/<id>_glass.bin`，開頭四個位元組是模型、眼睛
  * 與下面常數的校驗碼。對不上就當場重算：畫面一樣，只是那一次載入久很多。模型或常數改了，跑
@@ -46,6 +47,8 @@ const NEARBY = 0.3
 const FAR = 0.1
 /** 刮痕照多彎的曲面畫：0 = 原本的平面 */
 const BULGE = 0.75
+/** 水痕照多彎的曲面走。0.5 時相鄰兩片正好接成同一個圓弧，再多交界會往回凹 */
+const ROUND = 0.5
 /** 折角小於這個就當成同一個曲面，與機身的平滑門檻相同 */
 const CREASE = Math.cos(50 * Math.PI / 180)
 
@@ -313,7 +316,7 @@ export function glassGeometry(parts: GlassParts, root: Object3D, eye: Vector3): 
 
   const flat = unfold(panes, (v) => rimAt(v).near)
   const soft = smooth(panes, flat)
-  const pos: number[] = [], nor: number[] = [], rim: number[] = [], uvs: number[] = [], tan: number[] = [], index: number[] = []
+  const pos: number[] = [], nor: number[] = [], rim: number[] = [], uvs: number[] = [], tan: number[] = [], curved: number[] = [], index: number[] = []
   const d = new Vector3()
   panes.forEach((pane, k) => {
     const [a, b, c] = pane
@@ -336,9 +339,13 @@ export function glassGeometry(parts: GlassParts, root: Object3D, eye: Vector3): 
       off.set(0, 0, 0)
       for (let i = 0; i < 3; i++) {
         const n = corner[i]!.n
-        off.addScaledVector(n, -d.subVectors(v, pane[i]!).dot(n) * BULGE * w[i]!)
+        off.addScaledVector(n, -d.subVectors(v, pane[i]!).dot(n) * w[i]!)
       }
       look.copy(v).sub(eye).normalize()
+      // 用平滑的法線算：相鄰兩片在共用的邊上才會得到同一點
+      const facing = mix('n', w).dot(look), lift = ROUND * off.dot(d) / (Math.sign(facing) * Math.max(0.3, Math.abs(facing)))
+      curved.push(v.x + look.x * lift, v.y + look.y * lift, v.z + look.z * lift)
+      off.multiplyScalar(BULGE)
       const slant = normal.dot(look)
       off.addScaledVector(look, -off.dot(normal) / (Math.sign(slant) * Math.max(0.3, Math.abs(slant))))
       const at = pos.length / 3
@@ -375,7 +382,7 @@ export function glassGeometry(parts: GlassParts, root: Object3D, eye: Vector3): 
   const put = (name: string, list: number[], size: number): void => {
     geometry.setAttribute(name, new BufferAttribute(new Float32Array(list), size))
   }
-  put('position', pos, 3); put('normal', nor, 3); put('rim', rim, 3); put('uv', uvs, 2); put('along', tan, 3)
+  put('position', pos, 3); put('normal', nor, 3); put('rim', rim, 3); put('uv', uvs, 2); put('along', tan, 3); put('curved', curved, 3)
   geometry.setIndex(index)
   return { geometry, baked: fromSaved ? saved : Uint8Array.from(out), fromSaved }
 }
