@@ -163,6 +163,7 @@ import { centreStick } from './input/mouseStick'
 import {
   readControlMode, readStickRecenter, saveControlMode, saveStickRecenter,
 } from './input/controlPreferences'
+import { readCockpitFov, readHeadTilt, saveCockpitFov, saveHeadTilt } from './input/cockpitPreferences'
 import { teamSlot } from './world/team'
 import type { Combatant } from './world/combatant'
 import type { World } from './world/World'
@@ -322,6 +323,8 @@ const input = createInputState()
 input.mouseSensitivity = readMouseSensitivity()
 input.controlMode = readControlMode()
 input.stickRecenter = readStickRecenter()
+input.cockpitFov = readCockpitFov()
+input.headTilt = readHeadTilt()
 const bindings = attachInput(canvas, input)
 const touch = attachTouch(document.getElementById('touch') as HTMLElement, input)
 
@@ -2375,6 +2378,13 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
     saveStickRecenter(recenter)
     menu.renderControl(mode, recenter)
   },
+  onCockpitView(fov, tilt) {
+    input.cockpitFov = fov
+    input.headTilt = tilt
+    saveCockpitFov(fov)
+    saveHeadTilt(tilt)
+    menu.renderCockpitView(fov, tilt)
+  },
   onLang(lang) {
     saveLang(lang)
     setLang(lang)
@@ -2402,6 +2412,7 @@ menu.renderVolume(readVolume())
 menu.renderAimAssist(aimAssist.enabled)
 menu.renderMouseSensitivity(input.mouseSensitivity)
 menu.renderControl(input.controlMode, input.stickRecenter)
+menu.renderCockpitView(input.cockpitFov, input.headTilt)
 menu.renderLang(getLang())
 menu.renderSetup(setup)
 menu.show(screen)

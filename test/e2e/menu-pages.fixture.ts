@@ -36,6 +36,7 @@ export function mount() {
     onAimAssist(value) { events.push(['assist', value]) },
     onMouseSensitivity(value) { events.push(['mouse', value]) },
     onControl(mode, recenter) { events.push(['control', mode, recenter]) },
+    onCockpitView(fov, tilt) { events.push(['cockpit', fov, tilt]) },
     onLang(value) { setLang(value) },
   })
   menu.renderSetup(setup)

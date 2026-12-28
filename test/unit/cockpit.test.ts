@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { BoxGeometry, Quaternion, Vector3 } from 'three'
 import { DEG } from '../../src/core/math'
 import { HEAD_DOWN, HEAD_UP, HEAD_YAW, PilotHead } from '../../src/camera/pilotHead'
@@ -8,7 +8,8 @@ import { COCKPITS } from '../../src/render/cockpit/planes'
 import { DIALS, dialMask } from '../../src/render/cockpit/dials'
 import { creases, luminous } from '../../src/render/cockpit/pitGeometry'
 import { ALL_SPECS } from '../../src/battle/skirmish'
-import { cycleHeadTilt, slewLook, stepCockpitFov } from '../../src/input/actions'
+import { slewLook } from '../../src/input/actions'
+import { readCockpitFov, readHeadTilt, saveCockpitFov, saveHeadTilt } from '../../src/input/cockpitPreferences'
 import { createInputState } from '../../src/input/InputState'
 
 const forward = (q: Quaternion): Vector3 => new Vector3(0, 0, -1).applyQuaternion(q)
@@ -55,17 +56,19 @@ describe('座艙裡的頭', () => {
     expect(forward(out).x).toBeCloseTo(-Math.sin(0.8))
   })
 
-  it('X 與滾輪只在座艙裡作用；視野夾在範圍內', () => {
-    const s = createInputState()
-    cycleHeadTilt(s); stepCockpitFov(s, 1)
-    expect([s.headTilt, s.cockpitFov]).toEqual([1, 75])
-    s.head = { pitch: 0, viewRoll: 0 }
-    const seen = [0, 1, 2].map(() => { cycleHeadTilt(s); return s.headTilt })
-    expect(seen).toEqual([0.5, 0, 1])
-    for (let i = 0; i < 40; i++) stepCockpitFov(s, 1)
-    expect(s.cockpitFov).toBe(95)
-    for (let i = 0; i < 40; i++) stepCockpitFov(s, -1)
-    expect(s.cockpitFov).toBe(40)
+  it('視野與傾斜的設定：存了讀得回來；壞值、空字串、超出範圍當成沒設定', () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) },
+    })
+    expect([readCockpitFov(), readHeadTilt()]).toEqual([75, 1])
+    saveCockpitFov(60); saveHeadTilt(0)
+    expect([readCockpitFov(), readHeadTilt()]).toEqual([60, 0])
+    for (const bad of ['', 'abc', '20', '200']) {
+      for (const k of store.keys()) store.set(k, bad)
+      expect([readCockpitFov(), readHeadTilt()], bad).toEqual([75, 1])
+    }
+    vi.unstubAllGlobals()
   })
 
   it('畫面轉了 90 度時，往右拖換成上下轉頭', () => {

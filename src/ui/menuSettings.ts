@@ -12,6 +12,7 @@ import { DEFAULT_MOUSE_SENSITIVITY, snapMouseSensitivity } from '../input/mouseS
 import {
   CONTROL_MODES, DEFAULT_CONTROL_MODE, DEFAULT_STICK_RECENTER, STICK_RECENTER_LEVELS,
 } from '../input/controlPreferences'
+import { DEFAULT_COCKPIT_FOV, DEFAULT_HEAD_TILT, HEAD_TILT_LEVELS } from '../input/cockpitPreferences'
 import type { ControlMode, StickRecenter } from '../input/InputState'
 import { optRow } from './menuOptions'
 
@@ -45,6 +46,8 @@ export interface MenuSettingsHooks {
   onMouseSensitivity(v: number): void
   /** 設定裡按了確定、操控方式或搖桿回中有變（兩格一起送）。呼叫端負責套用與記住 */
   onControl(mode: ControlMode, recenter: StickRecenter): void
+  /** 設定裡按了確定、座艙視野（度）或傾斜有變（兩格一起送）。呼叫端負責套用與記住 */
+  onCockpitView(fov: number, tilt: number): void
   /**
    * 設定裡按了確定、語言有變。呼叫端負責套用（`setLang`）與記住；選單自己訂閱
    * `onLangChange` 重畫
@@ -80,6 +83,10 @@ interface SettingElements {
   readonly mouseValue: Pick<HTMLElement, 'textContent'>
   readonly control: HTMLElement
   readonly recenter: HTMLElement
+  /** 座艙視野的拉桿與讀數，同滑鼠靈敏度 */
+  readonly cockpitFov: Pick<HTMLInputElement, 'value' | 'addEventListener'>
+  readonly cockpitFovValue: Pick<HTMLElement, 'textContent'>
+  readonly cockpitTilt: HTMLElement
 }
 
 /** 設定草稿、套用順序與重新載入確認；不持有其他選單頁面的狀態。 */
@@ -108,6 +115,8 @@ export function createMenuSettings(
   let appliedMouse = DEFAULT_MOUSE_SENSITIVITY
   let appliedMode: ControlMode = DEFAULT_CONTROL_MODE
   let appliedRecenter: StickRecenter = DEFAULT_STICK_RECENTER
+  let appliedFov = DEFAULT_COCKPIT_FOV
+  let appliedTilt = DEFAULT_HEAD_TILT
   let draftLang: Lang = appliedLang
   let draftQuality = appliedQuality
   let draftAa = appliedAa
@@ -117,6 +126,8 @@ export function createMenuSettings(
   let draftMouse = appliedMouse
   let draftMode = appliedMode
   let draftRecenter = appliedRecenter
+  let draftFov = appliedFov
+  let draftTilt = appliedTilt
   /** 正在看的那一頁。只決定顯示哪些列，不影響草稿 */
   let tab: SettingsTab = 'general'
 
@@ -124,6 +135,10 @@ export function createMenuSettings(
   el.mouse.addEventListener('input', () => {
     draftMouse = snapMouseSensitivity(Number(el.mouse.value))
     el.mouseValue.textContent = `${draftMouse.toFixed(1)}x`
+  })
+  el.cockpitFov.addEventListener('input', () => {
+    draftFov = Number(el.cockpitFov.value)
+    el.cockpitFovValue.textContent = `${draftFov}°`
   })
 
   /**
@@ -205,6 +220,11 @@ export function createMenuSettings(
       draftRecenter, (v) => { draftRecenter = v; drawSettingRows() })
     el.mouse.value = String(draftMouse)
     el.mouseValue.textContent = `${draftMouse.toFixed(1)}x`
+    el.cockpitFov.value = String(draftFov)
+    el.cockpitFovValue.textContent = `${draftFov}°`
+    optRow(el.cockpitTilt,
+      HEAD_TILT_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '' })),
+      draftTilt, (v) => { draftTilt = v; drawSettingRows() })
   }
 
   /** 【每次打開都從已生效的值、第一頁重來】上一次按取消留下的挑選不該跟著回來 */
@@ -219,6 +239,8 @@ export function createMenuSettings(
     draftMouse = appliedMouse
     draftMode = appliedMode
     draftRecenter = appliedRecenter
+    draftFov = appliedFov
+    draftTilt = appliedTilt
     drawSettingRows()
     closeOverlay(reloadAsk)
     openOverlay(settings)
@@ -237,12 +259,18 @@ export function createMenuSettings(
     draftMouse = DEFAULT_MOUSE_SENSITIVITY
     draftMode = DEFAULT_CONTROL_MODE
     draftRecenter = DEFAULT_STICK_RECENTER
+    draftFov = DEFAULT_COCKPIT_FOV
+    draftTilt = DEFAULT_HEAD_TILT
     drawSettingRows()
   }
 
   /** 操控方式或回中有沒有改。兩格一起送：回中是搖桿的一部分 */
   function controlChanged(): boolean {
     return draftMode !== appliedMode || draftRecenter !== appliedRecenter
+  }
+
+  function cockpitChanged(): boolean {
+    return draftFov !== appliedFov || draftTilt !== appliedTilt
   }
 
   function fxChanged(): boolean {
@@ -263,6 +291,7 @@ export function createMenuSettings(
     if (draftAssist !== appliedAssist) hooks.onAimAssist(draftAssist)
     if (draftMouse !== appliedMouse) hooks.onMouseSensitivity(draftMouse)
     if (controlChanged()) hooks.onControl(draftMode, draftRecenter)
+    if (cockpitChanged()) hooks.onCockpitView(draftFov, draftTilt)
     closeOverlay(settings)
     // 【最後才換語言】換語言會重畫整個選單，放在關設定之後，重畫的是關好的畫面
     if (draftLang !== appliedLang) hooks.onLang(draftLang)
@@ -283,6 +312,7 @@ export function createMenuSettings(
     if (draftAssist !== appliedAssist) hooks.onAimAssist(draftAssist)
     if (draftMouse !== appliedMouse) hooks.onMouseSensitivity(draftMouse)
     if (controlChanged()) hooks.onControl(draftMode, draftRecenter)
+    if (cockpitChanged()) hooks.onCockpitView(draftFov, draftTilt)
     if (draftLang !== appliedLang) hooks.onLang(draftLang)
     hooks.onReload(draftAa)
   }
@@ -343,6 +373,14 @@ export function createMenuSettings(
     drawSettingRows()
   }
 
+  function renderCockpitView(fov: number, tilt: number): void {
+    appliedFov = fov
+    appliedTilt = tilt
+    draftFov = fov
+    draftTilt = tilt
+    drawSettingRows()
+  }
+
   function cancelReload(): void {
     closeOverlay(reloadAsk)
     draftAa = appliedAa
@@ -352,6 +390,6 @@ export function createMenuSettings(
   return {
     openSettings, applySettings, resetSettings, commitReload, cancelReload, drawSettingRows,
     renderLang, renderQuality, renderAntialias, renderEffectsAvailable, renderPostFx, renderVolume, renderAimAssist,
-    renderMouseSensitivity, renderControl,
+    renderMouseSensitivity, renderControl, renderCockpitView,
   }
 }

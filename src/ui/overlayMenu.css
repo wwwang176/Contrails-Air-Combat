@@ -44,7 +44,10 @@
   padding: 26px 30px 22px;
 }
 #settings .settings-tabs { flex: none; margin-top: 14px; }
-.settings-fields { min-height: 0; overflow-y: auto; padding: 4px; margin: 6px -4px 0; }
+.settings-fields {
+  min-height: 0; overflow-y: auto; padding: 4px; margin: 6px -4px 0;
+  scrollbar-width: thin; scrollbar-color: #a68c60 #26221a;
+}
 /* 窄版的兩欄排法寫在 .settings-page 上，會蓋掉 hidden 的 display:none */
 .settings-page[hidden] { display: none !important; }
 .setting-field {

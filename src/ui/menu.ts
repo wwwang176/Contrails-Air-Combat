@@ -83,6 +83,8 @@ export interface Menu {
   renderMouseSensitivity(v: number): void
   /** 同上，操控方式與搖桿回中目前**已生效**的值 */
   renderControl(mode: ControlMode, recenter: StickRecenter): void
+  /** 同上，座艙視野（度）與傾斜目前**已生效**的值 */
+  renderCockpitView(fov: number, tilt: number): void
 }
 
 /**
@@ -203,6 +205,9 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
     mouseValue: q('set-mouse-value'),
     control: q('set-control'),
     recenter: q('set-recenter'),
+    cockpitFov: q('set-cockpit-fov') as HTMLInputElement,
+    cockpitFovValue: q('set-cockpit-fov-value'),
+    cockpitTilt: q('set-cockpit-tilt'),
     lang: q('set-lang'),
     rack: q('hangar-rack'),
     sheet: q('hangar-sheet'),
@@ -268,7 +273,7 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
   const {
     openSettings, applySettings, resetSettings, commitReload, cancelReload, drawSettingRows,
     renderLang, renderQuality, renderAntialias, renderEffectsAvailable, renderPostFx, renderVolume, renderAimAssist,
-    renderMouseSensitivity, renderControl,
+    renderMouseSensitivity, renderControl, renderCockpitView,
   } = createMenuSettings(el, settings, reloadAsk, hooks, openOverlay, closeOverlay)
 
   renderCampaign()
@@ -329,6 +334,7 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
     renderAimAssist,
     renderMouseSensitivity,
     renderControl,
+    renderCockpitView,
     renderVolume,
   }
 }

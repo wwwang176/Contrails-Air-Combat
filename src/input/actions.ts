@@ -44,26 +44,6 @@ export function endLook(state: Pick<InputState, 'lookActive' | 'lookYaw' | 'look
   state.lookPitch = 0
 }
 
-/** 座艙畫面傾斜的三檔，照這個順序輪流 */
-const HEAD_TILTS = [1, 0.5, 0] as const
-
-/** `X`：換畫面傾斜的程度。只在座艙裡作用 */
-export function cycleHeadTilt(state: Pick<InputState, 'head' | 'headTilt'>): void {
-  if (state.head === null) return
-  state.headTilt = HEAD_TILTS[(HEAD_TILTS.indexOf(state.headTilt as 1) + 1) % HEAD_TILTS.length]!
-}
-
-/** 座艙視野的範圍與滾輪一格，度 */
-const COCKPIT_FOV_MIN = 40
-const COCKPIT_FOV_MAX = 95
-const COCKPIT_FOV_STEP = 3
-
-/** 滾輪：座艙的視野。`direction` 正 = 變寬 */
-export function stepCockpitFov(state: Pick<InputState, 'head' | 'cockpitFov'>, direction: number): void {
-  if (state.head === null) return
-  state.cockpitFov = clamp(state.cockpitFov + Math.sign(direction) * COCKPIT_FOV_STEP, COCKPIT_FOV_MIN, COCKPIT_FOV_MAX)
-}
-
 /**
  * 投彈鍵（鍵盤 `B`、觸控的投彈鈕）。
  *

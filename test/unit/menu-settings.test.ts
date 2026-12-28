@@ -41,6 +41,7 @@ function fixture(devicePixelRatio = 1) {
     bloom: new Element(), reflection: new Element(), motionBlur: new Element(),
     mouse: new Range(), mouseValue: { textContent: '' },
     control: new Element(), recenter: new Element(),
+    cockpitFov: new Range(), cockpitFovValue: { textContent: '' }, cockpitTilt: new Element(),
   }
   const settings = new Element()
   settings.pages = ['general', 'graphics', 'controls'].map((p) => ({ dataset: { settingsPage: p }, hidden: false }))
@@ -55,6 +56,7 @@ function fixture(devicePixelRatio = 1) {
       onAimAssist: v => { events.push(['assist', v]); view.renderAimAssist(v) },
       onMouseSensitivity: v => { events.push(['mouse', v]); view.renderMouseSensitivity(v) },
       onControl: (m, r) => { events.push(['control', m, r]); view.renderControl(m, r) },
+      onCockpitView: (f, t) => { events.push(['cockpit', f, t]); view.renderCockpitView(f, t) },
       onLang: v => { events.push(['lang', v, settings.hidden]); view.renderLang(v) },
       onReload: aa => { events.push(['reload', aa]); view.renderAntialias(aa) },
       onAntialias: aa => { events.push(['aa', aa]); view.renderAntialias(aa) },
@@ -87,6 +89,21 @@ describe('設定頁的三頁', () => {
 })
 
 describe('設定頁的確定才套用', () => {
+  it('座艙視野與傾斜：按確定才送出，恢復預設回到 75 度、跟著機身', () => {
+    const f = fixture()
+    f.view.openSettings()
+    f.rows.cockpitFov.drag('60')
+    f.rows.cockpitTilt.children[2]!.click()
+    expect(f.rows.cockpitFovValue.textContent).toBe('60°')
+    expect(f.events).toEqual([])
+    f.view.applySettings()
+    expect(f.events).toEqual([['cockpit', 60, 0]])
+    f.view.openSettings()
+    f.view.resetSettings()
+    f.view.applySettings()
+    expect(f.events.at(-1)).toEqual(['cockpit', 75, 1])
+  })
+
   it('草稿不套用；取消後再打開，顯示的是已套用的值', () => {
     const f = fixture()
     f.view.renderQuality(0.75)
