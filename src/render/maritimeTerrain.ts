@@ -1,12 +1,12 @@
 import { Group } from 'three'
 import { CULL } from './cullRuns'
 import { createOcean } from './ocean'
-import { createIslands } from './island'
+import { createIslands, SAND as ISLAND_SAND } from './island'
 import { createVegetation } from './vegetation'
 import { createIslandFlora, islandCanopyCover } from './islandFlora'
 import { createLeyteFlora, leyteCanopyCoarse, leyteFarCover } from './leyteFlora'
 import { requestLeyteCanopy } from './canopyBake'
-import { createLeyteGround } from './leyteGround'
+import { createLeyteGround, SAND as LEYTE_SAND } from './leyteGround'
 import { buildLeyteBeach } from './leyteBeach'
 import { createLeyte, LEYTE_PEAK_MAX } from '../world/leyte'
 import { bakeShore, createArchipelago, PEAK_MAX } from '../world/archipelago'
@@ -27,12 +27,12 @@ import { createViewShade } from './viewShade'
  */
 export function createLeyteTerrain(): Terrain {
   const { field, hills } = createLeyte()
-  const ocean = createOcean(bakeShore(field), field)
+  const ocean = createOcean(bakeShore(field), field, { sand: LEYTE_SAND })
   // 【點隨視角變亮暗】植被的點的視角係數，換時段跟著燈重算
   const shade = createViewShade('summer')
   // 【樹冠圖先粗後細】精細的那一張要烘兩秒多，放在背景執行緒；烘好之前是粗的
   // 平均暗綠。場已經收掉的話不換
-  const ground = createLeyteGround(field, leyteCanopyCoarse(field), leyteFarCover)
+  const ground = createLeyteGround(field, leyteCanopyCoarse(field), leyteFarCover, ocean.shoreSea)
   let disposed = false
   void requestLeyteCanopy()?.then((map) => {
     if (map !== null && !disposed) ground.setCanopy(map)
@@ -139,12 +139,12 @@ export function createArchipelagoTerrain(): Terrain {
   // 【只烘一次】`createArchipelago` 不回傳膨脹圖：headless 的測試與 AI 那一
   // 側都用不到它，讓生成器一律烘等於每個呼叫端都付一次 1024² 的距離傳播。
   const { field, islands } = createArchipelago()
-  const ocean = createOcean(bakeShore(field), field)
+  const ocean = createOcean(bakeShore(field), field, { sand: ISLAND_SAND })
   // 【點隨視角變亮暗】植被的點的視角係數，換時段跟著燈重算
   const shade = createViewShade('summer')
   // 【地色先帶上林相】見 `island.ts` 的 `shade`：植被的圈外一棵樹都不畫，
   // 地色若不先按覆蓋率調暗，飛進圈時整座島會同時變暗變花
-  const meshes = createIslands(field, islands, islandCanopyCover(field, islands))
+  const meshes = createIslands(field, islands, islandCanopyCover(field, islands), ocean.shoreSea)
   // 【植被 append 在索引 3】前三個是明文契約，見 `main.ts` 的 `__gfx`
   // 【容量與單格上限都是群島專用的】島上只有針葉樹，但密度比農地高一個
   // 量級 —— 見 `ISLAND_CAPACITY` 與 `ISLAND_MAX_PER_TILE`

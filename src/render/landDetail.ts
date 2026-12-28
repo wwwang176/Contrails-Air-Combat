@@ -1,4 +1,9 @@
 import { Color, type MeshStandardMaterial } from 'three'
+import { FOAM_NOISE_GLSL } from './foamNoise'
+import { OCEAN_HEIGHT_GLSL } from './oceanShaders'
+import {
+  FOAM_FAR, ROCK_HEX, SHORE_FOAM_COLOR, SHORE_FOAM_GLSL, SHORE_FOAM_OPACITY, WET_TINT, type ShoreSea,
+} from './shoreFoam'
 import { DETAIL_LAYER, groundDetailGlsl, groundDetailUniforms } from './groundDetail'
 
 /**
@@ -25,19 +30,20 @@ export interface LandDetailOptions {
   readonly edge: number
   /** GLSL 運算式：這一點被路蓋住多少，0..1。省略 = 沒有路 */
   readonly road?: string
+  /** 浪沖上岸的泡沫。省略 = 不畫 */
+  readonly sea?: ShoreSea | undefined
 }
 
 function glsl(c: Color): string {
   return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`
 }
 
-/** 岸邊岩石的顏色 */
-const ROCK = new Color(0x73757a)
+const ROCK = new Color(ROCK_HEX)
+/** 高過這裡的地面浪打不到，不算泡沫，m：浪峰加上沖上岸的高度 */
+const FOAM_REACH = 6
 /** 被海水打濕的範圍：`WET_BASE` + 沙灘頂高度的幾成以上全乾，m。沙灘越長濕的一帶越寬 */
 const WET_BASE = 0.2
 const WET_SHARE = 0.32
-/** 濕沙的顏色倍率：變深、偏暖 */
-const WET_TINT = 'vec3(0.52, 0.49, 0.46)'
 /** 濕沙的粗糙度少多少：表面有一層水，迎光時會反光 */
 const WET_GLOSS = 0.5
 /** 濕的地方反光的強度倍率：1 會亮得像積水 */
@@ -54,6 +60,7 @@ export function landDetail(material: MeshStandardMaterial, o: LandDetailOptions)
   material.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer)
     Object.assign(shader.uniforms, groundDetailUniforms(renderer.capabilities.getMaxAnisotropy()))
+    if (o.sea !== undefined) Object.assign(shader.uniforms, o.sea.height, { uFoamNoise: o.sea.foamNoise })
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aShore;\nvarying vec2 vShore;\nvarying vec3 vLandWorld;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShore = aShore;\nvLandWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;')
@@ -64,6 +71,7 @@ varying vec3 vLandWorld;
 vec4 fieldRow = vec4(0.0);
 float fieldKind = 0.0;
 float fieldGrime = 0.0;
+${o.sea === undefined ? '' : OCEAN_HEIGHT_GLSL + FOAM_NOISE_GLSL + SHORE_FOAM_GLSL}
 ${groundDetailGlsl('summer', { open: o.open.getHex(), wood: o.wood.getHex() })}`)
       .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
 vec2 w = vLandWorld.xz;
@@ -97,6 +105,16 @@ if (uDetailOn > 0.5) {
 }
 diffuseColor.rgb *= mix(vec3(1.0), ${WET_TINT}, landWet);
 detailRough += ${WET_GLOSS.toFixed(2)} * landWet;`)
+      // 【與海面的白沫一樣疊在打完光的顏色上】先染再打光的話，岸線兩側的白不一樣亮
+      .replace('#include <opaque_fragment>', o.sea === undefined ? '#include <opaque_fragment>' : `#include <opaque_fragment>
+float swashDist = distance(vLandWorld, cameraPosition);
+if (vLandWorld.y < ${FOAM_REACH.toFixed(1)} && swashDist < ${FOAM_FAR[1].toFixed(1)}) {
+  float swashRise = vLandWorld.y - oceanWaveHeight(vLandWorld.xz, oceanVCell(vLandWorld.xz - uOrigin));
+  // 水面下的地被海蓋住，不必畫。留 0.8 m：海面網格是直線接起來的，比算出來的浪高低一點
+  float swash = swashRise < -0.8 ? 0.0 : shoreFoam(vLandWorld.xz, swashRise, max(la, lb), uTime);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, ${SHORE_FOAM_COLOR}, ${SHORE_FOAM_OPACITY.toFixed(2)} * swash
+    * (1.0 - smoothstep(${FOAM_FAR[0].toFixed(1)}, ${FOAM_FAR[1].toFixed(1)}, swashDist)));
+}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = clamp(roughnessFactor - detailRough, 0.3, 1.0);`)
       // 【排在 matteGround 的倍率之前】兩邊都是乘法，次序不影響結果
@@ -107,5 +125,5 @@ reflectedLight.indirectSpecular *= wetShine;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 normal = normalize(normal - (viewMatrix * vec4(detailSlope.x, 0.0, detailSlope.y, 0.0)).xyz);`)
   }
-  material.customProgramCacheKey = () => `${key()}:land-detail:${o.edge}:${o.road ?? ''}`
+  material.customProgramCacheKey = () => `${key()}:land-detail:${o.edge}:${o.road ?? ''}:${o.sea !== undefined}`
 }

@@ -10,6 +10,7 @@ import {
   FAR_SEA_SIZE, FAR_SEA_RENDER_ORDER, FAR_SEA_Y, clipmapLevelGeometry,
 } from './oceanGeometry'
 import { createOceanMaterials } from './oceanMaterials'
+import type { SeaBed, ShoreSea } from './shoreFoam'
 
 /**
  * 算逐面量的那個 renderer。**`createScene` 建好 renderer 就登記**，而
@@ -65,6 +66,8 @@ export interface Ocean {
    * 吸附原點）。貼著海面的東西在自己的著色器裡用它算浪高，與海面逐頂點一致。
    */
   readonly heightUniforms: Readonly<Record<string, { value: unknown }>>
+  /** 沙灘畫泡沫要的（`landDetail` 的 `sea`） */
+  readonly shoreSea: ShoreSea
   /**
    * `setPalette` 會寫的那六個著色器 uniform。
    *
@@ -95,7 +98,9 @@ export interface Ocean {
  * @param shore 離岸的膨脹圖，浪花吃它。**`null` = 這一場沒有陸地**
  *   （`'sea'`）—— 掛一張 1×1 的零貼圖，取樣恆為 0。
  */
-export function createOcean(shore: ShoreFieldData | null, ground: HeightFieldData | null = null): Ocean {
+export function createOcean(
+  shore: ShoreFieldData | null, ground: HeightFieldData | null = null, bed: SeaBed | null = null,
+): Ocean {
   // clipmap 的四層。L0 實心，其餘挖掉中央 —— 那一塊由內一層負責
   const levels = Array.from({ length: OCEAN_LEVELS }, (_, i) =>
     clipmapLevelGeometry(OCEAN_BASE_CELL * 2 ** i, OCEAN_RING_SEGMENTS, i > 0))
@@ -110,7 +115,7 @@ export function createOcean(shore: ShoreFieldData | null, ground: HeightFieldDat
   // 原本的算法，每個片段自己算，只是比較慢
   const useTable = oceanRenderer !== null
     && oceanRenderer.extensions.has('EXT_color_buffer_float')
-  const surface = createOceanMaterials(shore, useTable, ground)
+  const surface = createOceanMaterials(shore, useTable, ground, bed)
   const { material, farMaterial, uTime, uOrigin, sparkle, tableTarget, tableScene, tableCamera } = surface
 
   const mesh = new Group()
@@ -200,6 +205,7 @@ export function createOcean(shore: ShoreFieldData | null, ground: HeightFieldDat
     farMesh,
     origin: uOrigin.value,
     heightUniforms: surface.heightUniforms,
+    shoreSea: { height: surface.heightUniforms, foamNoise: surface.foamNoise },
     shipWakeSurface: oceanRenderer ? {
       renderer: oceanRenderer, center: sparkle.uCenter.value, uniforms: surface.shipWake,
     } : undefined,

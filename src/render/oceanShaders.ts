@@ -1,6 +1,11 @@
 import { FOAM_NOISE_GLSL } from './foamNoise'
+import { FOAM_FAR, ROCK_HEX, SHORE_FOAM_COLOR, SHORE_FOAM_GLSL, SHORE_FOAM_OPACITY, WET_TINT } from './shoreFoam'
+import { ROCK_FROM, ROCK_FULL } from './shoreProfile'
+import { Color } from 'three'
 import { WAVES } from '../core/oceanWaves'
 import { OCEAN_RING_SEGMENTS } from './oceanGeometry'
+
+const ROCK = new Color(ROCK_HEX)
 
 /** 最長那道波的波長，m。著色器的早退用 —— 見 `oceanWaveHeight`。 */
 const LONGEST_WAVE = WAVES.reduce((a, w) => (w.wavelength > a ? w.wavelength : a), 0)
@@ -170,6 +175,7 @@ ${OCEAN_HEIGHT_GLSL}
   uniform vec3 uTrailArea;
   uniform vec3 uDetailArea;
   uniform sampler2D uTerrainH;
+  uniform vec3 uSeaBed;
   uniform float uFoamMode;
   uniform float uFoamAngle;
   uniform float uFoamTwinkle;
@@ -238,6 +244,29 @@ ${OCEAN_HEIGHT_GLSL}
   }
 
 ${FOAM_NOISE_GLSL}
+${SHORE_FOAM_GLSL}
+  /**
+   * 海床在 uv 處的高度與兩個方向的高差（每格）。**與地面網格切成同樣的兩個三角形**
+   * （buildGroundRect，對角線是 tx + tz = 1）。貼圖自己的內插是曲面，岸線會差到十幾公尺，
+   * 而且一格只分 256 階，水邊是一格一格的鋸齒
+   */
+  vec3 seabedAt(vec2 uv) {
+    int last = textureSize(uTerrainH, 0).x - 1;
+    vec2 q = clamp(uv * float(last + 1) - 0.5, 0.0, float(last) - 0.001);
+    ivec2 c = ivec2(q);
+    vec2 t = q - vec2(c);
+    float right = texelFetch(uTerrainH, c + ivec2(1, 0), 0).r;
+    float below = texelFetch(uTerrainH, c + ivec2(0, 1), 0).r;
+    if (t.x + t.y <= 1.0) {
+      float corner = texelFetch(uTerrainH, c, 0).r;
+      vec2 d = vec2(right, below) - corner;
+      return vec3(corner + dot(d, t), d);
+    }
+    float corner = texelFetch(uTerrainH, c + 1, 0).r;
+    vec2 d = corner - vec2(below, right);
+    return vec3(corner - dot(d, 1.0 - t), d);
+  }
+
   // 泡沫的細顆粒，航跡、浪頭白沫、岸邊碎浪共用。p 是水面座標（m），pixel 是一個像素
   // 蓋住多大一塊水面，warp 把格子推歪。用柔邊的雜訊，不能用硬邊的小格：邊緣會鋸齒跳動，
   // 貼近看是馬賽克。太細的先平均成 0.5，才不會在像素之間閃
@@ -528,17 +557,27 @@ export const FACE_FRAGMENT = /* glsl */ `
         float ground = -100.0;
         float depth = 100.0;
         float shallow = smoothstep(0.25, 0.72, coast);
-        float visibility = fade * (1.0 - oceanAerial) * (1.0 - smoothstep(3500.0, 8500.0, oceanDist));
+        float visibility = fade * (1.0 - oceanAerial) * (1.0 - smoothstep(${FOAM_FAR[0].toFixed(1)}, ${FOAM_FAR[1].toFixed(1)}, oceanDist));
         // 保留現有海面明暗與時段色。淺灘多透出藍綠色，掠射角仍以天空反射為主。
         // 離岸圖低於 0.04 的外海份量是 0，整段跳過，海底高度也不必查
         if (coast > 0.04) {
-          ground = textureLod(uTerrainH, coastUV, 0.0).r;
+          vec3 seabed = seabedAt(coastUV);
+          ground = seabed.x;
           depth = vOceanWorld.y - ground;
           float shelf = smoothstep(0.04, 0.95, coast);
           float shoal = 1.0 - smoothstep(0.0, 8.0, max(-ground, depth * 0.6));
           float tintWeight = shelf * (0.46 + 0.54 * shoal)
             * smoothstep(0.0, 0.48, oceanV.y) * visibility;
           gl_FragColor.rgb += gl_FragColor.b * vec3(0.01, 1.35, 0.72) * tintWeight;
+          // 很淺的地方看得到底。海面不能真的半透明：透明度是光暈的記號（見 sparkleMark）。
+          // 底的亮度用這個像素受到的光算，時段與天氣才跟旁邊的沙灘一致
+          float clear = exp(-1.7 * max(depth, 0.0)) * visibility;
+          if (clear > 0.02) {
+            vec3 bed = mix(uSeaBed, vec3(${ROCK.r.toFixed(4)}, ${ROCK.g.toFixed(4)}, ${ROCK.b.toFixed(4)}),
+              smoothstep(${ROCK_FROM.toFixed(2)}, ${ROCK_FULL.toFixed(2)}, length(seabed.yz) / uShoreCell)) * ${WET_TINT};
+            vec3 light = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(diffuseColor.rgb, vec3(1e-3));
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, bed * light, 0.85 * clear);
+          }
         }
         float crestMask = smoothstep(1.05, 2.95, vOceanWorld.y);
         if (shallow + crestMask > 0.0) {
@@ -560,10 +599,13 @@ export const FACE_FRAGMENT = /* glsl */ `
           }
 
           float surf = 0.0;
-          if (shallow > 0.0 && depth > 0.0) {
+          // 【不在水深 0 停下】遠處的水深與畫面上的岸線差一點點，停在 0 會在岸邊露出一條沒有白沫的
+          // 海水。超過岸線的部分在地形底下，由沙灘遮住
+          if (shallow > 0.0) {
             // 相位沿海床等深線向淺處走，正相位是浪頭過後的拖尾。
             float bend = foamNoise(xz / 36.0);
-            float phase = -ground / reach * 0.36 + (1.0 - coast) * 2.9 + uTime * 0.21
+            // 浪頭的線用貼圖平滑內插的水深：跟著三角形走會折出稜角
+            float phase = -textureLod(uTerrainH, coastUV, 0.0).r / reach * 0.36 + (1.0 - coast) * 2.9 + uTime * 0.21
               + 0.62 * bend + 0.21 * flecks;
             float age = fract(phase + 0.25) - 0.25;
             // 遠看時把浪頭展寬、壓低對比，避免細線在像素間斷續跳動。
@@ -572,13 +614,14 @@ export const FACE_FRAGMENT = /* glsl */ `
               * (1.0 - smoothstep(0.0, 0.24 + 0.2 * farSurf, age));
             float breakup = foamNoise(xz / 26.0 + vec2(0.0, uTime * 0.08));
             front *= smoothstep(0.18, 0.56, breakup) * (1.0 - 0.52 * farSurf);
-            float wash = 1.0 - smoothstep(0.0, 0.4 + flecks, depth / reach);
             float broken = smoothstep(0.28, 0.68, flecks);
-            surf = shallow * max(wash * (0.45 + 0.55 * broken), front * mix(broken, 0.62, farSurf));
+            // 浪頭到岸邊交給碎泡沫接手：浪頭只有海面畫得出來，不淡掉的話會在岸線上一刀切斷
+            front *= smoothstep(0.0, 1.1, depth);
+            surf = shallow * max(shoreFoam(xz, -depth, seaPixel, uTime), front * mix(broken, 0.62, farSurf));
           }
           float foam = clamp(max(caps, surf) * uFoamFill, 0.0, 1.0);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.79, 0.89, 0.91),
-            0.83 * foam * visibility);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, ${SHORE_FOAM_COLOR},
+            ${SHORE_FOAM_OPACITY.toFixed(2)} * foam * visibility);
         }
       }
       // 正交遮罩的上方是 -Z。沿用航跡材質的紅色通道，還原原本的近白色。

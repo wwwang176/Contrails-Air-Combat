@@ -18,8 +18,8 @@ export interface BeachSpec {
 }
 
 /** 坡度（高度差／水平距離）從哪裡開始變岩石、到哪裡全是岩石 */
-const ROCK_FROM = 0.27
-const ROCK_FULL = 0.4
+export const ROCK_FROM = 0.27
+export const ROCK_FULL = 0.4
 /** 全是岩石的岸，岩石比沙灘頂再往上爬多少，m。陡坡上的水平長度很短，不爬高遠看只剩一條線 */
 const ROCK_CLIMB = 6
 /** 沙灘頂至少這麼高，m：再低就被海浪蓋住 */

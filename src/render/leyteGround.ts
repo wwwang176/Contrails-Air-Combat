@@ -8,6 +8,7 @@ import { FIELD_HALF, LEYTE_ROADS, ROAD_WIDTH, SAND_TOP, farHeight } from '../wor
 import { buildGroundRect, DRAW_FLOOR } from './groundGeometry'
 import { createTerrainBatch } from './terrainBatch'
 import { landDetail } from './landDetail'
+import type { ShoreSea } from './shoreFoam'
 import { beachTop, shoreAttribute, type BeachSpec } from './shoreProfile'
 import { matteGround } from './matteGround'
 
@@ -335,7 +336,7 @@ function canopyGlsl(map: CanopyMap): string {
 
 function createGroundMaterial(
   road: { ids: DataTexture; segments: DataTexture }, map: RoadSegmentMap,
-  canopyUniform: { value: DataTexture }, canopy: CanopyMap,
+  canopyUniform: { value: DataTexture }, canopy: CanopyMap, sea: ShoreSea | undefined,
 ): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ vertexColors: true, roughness: ROUGHNESS })
   m.onBeforeCompile = (shader) => {
@@ -361,7 +362,7 @@ function createGroundMaterial(
   // 【快取鍵】注入的程式要有自己的鍵，否則 three 會拿別的 MeshStandardMaterial
   // 編好的程式來用 —— 症狀是路不見了，或別的東西上面畫出一條路
   m.customProgramCacheKey = () => 'leyte-ground-road-canopy'
-  landDetail(m, { open: GRASS, wood: CANOPY_MAP, sand: SAND, edge: 0.5, road: 'roadPaint' })
+  landDetail(m, { open: GRASS, wood: CANOPY_MAP, sand: SAND, edge: 0.5, road: 'roadPaint', sea })
   matteGround(m)
   return m
 }
@@ -515,13 +516,14 @@ const NO_COVER = (): number => 0
 export function createLeyteGround(
   field: HeightFieldData, canopy: CanopyMap,
   farCoverAt: (x: number, z: number, h: number) => number = () => 0,
+  sea?: ShoreSea,
 ): { object: Object3D; setCanopy(map: CanopyMap): void; dispose(): void } {
   const group = new Group()
   const roadMap = bakeRoadSegments()
   const roadTex = roadSegmentTextures(roadMap)
   const canopyUniform = { value: canopyTexture(canopy) }
   const shore = shoreAttribute(field, BEACH)
-  const material = createGroundMaterial(roadTex, roadMap, canopyUniform, canopy)
+  const material = createGroundMaterial(roadTex, roadMap, canopyUniform, canopy, sea)
   const geometries: BufferGeometry[] = []
   const last = field.size - 1
   for (let r0 = 0; r0 < last; r0 += LEYTE_TILE_CELLS) {

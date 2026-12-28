@@ -7,6 +7,7 @@ import {
 } from 'three'
 import { foamNoiseTexture } from './foamNoise'
 import { OCEAN_RIPPLE_GLSL, rippleTexture } from './oceanRipple'
+import type { SeaBed } from './shoreFoam'
 import { shipWakeUniforms } from './shipWakeMask'
 import { GLOW_GAIN } from './glowGain'
 import { SKY_GRADIENT_POWER, SKY_HORIZON, SKY_ZENITH } from './sky'
@@ -38,6 +39,7 @@ import {
 /** 管近景／遠景這一對材質、共用的 uniform，以及可選的面查表資源 */
 export function createOceanMaterials(
   shore: ShoreFieldData | null, useTable: boolean, ground: HeightFieldData | null = null,
+  bed: SeaBed | null = null,
 ) {
   const material = new MeshPhysicalMaterial({
     color: SEA_COLOR,
@@ -177,6 +179,7 @@ export function createOceanMaterials(
     uAerialStrength: { value: SEA_AERIAL_STRENGTH },
     uHorizonColor: { value: new Color(SEA_HORIZON_COLOR) },
     uTerrainH: { value: groundTexture },
+    uSeaBed: { value: bed === null ? new Color(0) : bed.sand },
     // 原型旋鈕：0 = 整面、1 = 細反光與波峰白沫、2 = 再加岸邊碎浪
     uFoamMode: { value: 2 },
     // 小塊在畫面上的張角，rad。0.005 在 50° 視野、900 px 高約 5 px
@@ -368,6 +371,7 @@ ${SPARKLE_COMMON}${displace ? `${OCEAN_SLOPE_GLSL}\n  attribute float oceanCell;
       uVertFadeLo: sparkle.uVertFadeLo, uVertFadeHi: sparkle.uVertFadeHi,
     },
     paletteUniforms: sparkle,
+    foamNoise: sparkle.uFoamNoise,
     setPalette(p: DayPalette) {
       material.color.setHex(p.seaColor)
       farMaterial.color.setHex(p.seaColor)

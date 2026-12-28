@@ -7,6 +7,7 @@ import type { IslandDesc } from '../world/archipelago'
 import { buildGroundRect } from './groundGeometry'
 import { createTerrainBatch } from './terrainBatch'
 import { landDetail } from './landDetail'
+import type { ShoreSea } from './shoreFoam'
 import { shoreAttribute, type BeachSpec } from './shoreProfile'
 import { matteGround } from './matteGround'
 export { buildGroundRect, DRAW_FLOOR } from './groundGeometry'
@@ -30,7 +31,7 @@ export { buildGroundRect, DRAW_FLOOR } from './groundGeometry'
 const ROUGHNESS = 0.95
 
 /** 高度分層的顏色：沙與草 */
-const SAND = new Color(0xc2b280)
+export const SAND = new Color(0xc2b280)
 const GRASS = new Color(0x4a5f42)
 /**
  * 水線以上這個高度之內算沙灘，m。**草帶的下界就是它。**
@@ -109,10 +110,11 @@ export function createIslands(
    * `terrain.ts`。不傳就是不上林相色。
    */
   coverAt: (x: number, z: number) => number = () => 0,
+  sea?: ShoreSea,
 ): { object: Object3D; dispose(): void } {
   const group = new Group()
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: ROUGHNESS })
-  landDetail(material, { open: GRASS, wood: CANOPY, sand: SAND, edge: 0.33 })
+  landDetail(material, { open: GRASS, wood: CANOPY, sand: SAND, edge: 0.33, sea })
   matteGround(material)
   const geometries: BufferGeometry[] = []
 
