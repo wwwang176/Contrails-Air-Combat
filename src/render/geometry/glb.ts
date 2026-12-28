@@ -153,19 +153,26 @@ async function fetchBuffer(url: string): Promise<ArrayBuffer> {
  * 載入一份樣板。`variant` 給了就載那個塗裝變體（貼圖換成 `def.liveryVariants[variant]`，GLB 與版面不變）；
  * 變體沒登記就拋錯。
  */
-export async function loadGlbTemplate(id: string, def: GlbAircraft, variant?: string): Promise<GlbTemplate> {
+export async function loadGlbTemplate(
+  id: string, def: GlbAircraft, variant?: string, onPart: () => void = () => {},
+): Promise<GlbTemplate> {
   const url = variant === undefined ? def.livery?.url : def.liveryVariants?.[variant]
   if (variant !== undefined && url === undefined) throw new Error(`機種 ${id} 沒有塗裝變體「${variant}」`)
+  const part = <T>(v: T): T => { onPart(); return v }
   const [buf, livery, ao, glass] = await Promise.all([
-    fetchBuffer(def.url),
-    url === undefined ? null : loadLivery(url),
-    def.skin === undefined ? null : loadLivery(def.skin.ao, false),
-    def.skin === undefined ? null : loadLivery(def.skin.glass, false),
+    fetchBuffer(def.url).then(part),
+    url === undefined ? part(null) : loadLivery(url).then(part),
+    def.skin === undefined ? part(null) : loadLivery(def.skin.ao, false).then(part),
+    def.skin === undefined ? part(null) : loadLivery(def.skin.glass, false).then(part),
   ])
   const t = await parseGlbTemplate(buf, def, livery, ao, variant === undefined ? undefined : def.frameVariants?.[variant], glass)
   templates.set(templateKey(id, variant), t)
+  onPart()
   return t
 }
+
+/** `loadGlbTemplate` 的 `onPart` 一架呼叫幾次：模型、三張圖、組裝；沒有的那一張也算 */
+export const GLB_TEMPLATE_PARTS = 5
 
 /** 給 node 測試用：已經拿到 ArrayBuffer 的版本。 */
 export function registerGlbTemplate(id: string, t: GlbTemplate, variant?: string): void {

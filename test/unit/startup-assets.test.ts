@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LoadingScreen } from '../../src/ui/loading'
-import { preloadStartupAssets } from '../../src/app/startupAssets'
+import { STARTUP_SHARE, preloadStartupAssets } from '../../src/app/startupAssets'
 
 const loaders = vi.hoisted(() => ({
   aircraft: vi.fn(), ships: vi.fn(), ground: vi.fn(), balloon: vi.fn(), flora: vi.fn(),
@@ -8,7 +8,8 @@ const loaders = vi.hoisted(() => ({
 vi.mock('../../src/render/geometry/buildAircraft', () => ({
   AIRCRAFT_MODEL_COUNT: 2, preloadAircraftModels: loaders.aircraft,
 }))
-vi.mock('../../src/render/shipAssets', () => ({ preloadShipModels: loaders.ships }))
+vi.mock('../../src/render/geometry/glb', () => ({ GLB_TEMPLATE_PARTS: 5 }))
+vi.mock('../../src/render/shipAssets', () => ({ SHIP_LOAD_PARTS: 4, preloadShipModels: loaders.ships }))
 vi.mock('../../src/render/geometry/ground', () => ({
   groundModelUrls: () => ['ground.glb'], preloadGroundModels: loaders.ground,
 }))
@@ -30,11 +31,11 @@ function fixture() {
     set: vi.fn(),
     finish: vi.fn(async () => { calls.push('finish') }),
   }
-  loaders.aircraft.mockImplementation(async (done: () => void) => {
-    calls.push('aircraft'); done(); done()
+  loaders.aircraft.mockImplementation(async (_done: undefined, part: () => void) => {
+    calls.push('aircraft'); for (let i = 0; i < 2 * 5; i++) part()
   })
-  loaders.ships.mockImplementation(async (_ids: string[], done: () => void) => {
-    calls.push('ships'); for (let i = 0; i < 4; i++) done()
+  loaders.ships.mockImplementation(async (ids: string[], _done: undefined, part: () => void) => {
+    calls.push('ships'); for (let i = 0; i < ids.length * 4; i++) part()
   })
   loaders.ground.mockImplementation(async (_ids: undefined, done: () => void) => {
     calls.push('ground'); done()
@@ -54,17 +55,25 @@ describe('啟動模型預載', () => {
     await preloadStartupAssets(loading)
     expect(calls).toEqual([
       'hold', 'loading.aircraft', 'aircraft', 'loading.ships', 'ships',
-      'loading.ground', 'ground', 'balloon', 'flora', 'finish',
+      'loading.ground', 'ground', 'balloon', 'loading.flora', 'flora', 'finish',
     ])
-    expect(loaders.ships).toHaveBeenCalledWith(['essex', 'wichita', 'fletcher', 'lst'], expect.any(Function))
+    expect(loaders.ships).toHaveBeenCalledWith(['essex', 'wichita', 'fletcher', 'lst'], undefined, expect.any(Function))
     expect(loaders.ground).toHaveBeenCalledWith(undefined, expect.any(Function))
     expect(loaders.flora).toHaveBeenCalledWith(undefined, expect.any(Function))
-    expect(loading.step).toHaveBeenNthCalledWith(1, 'loading.aircraft', 0)
-    expect(loading.step).toHaveBeenNthCalledWith(2, 'loading.ships', 2 / 10)
-    expect(loading.step).toHaveBeenNthCalledWith(3, 'loading.ground', 6 / 10)
-    expect(loading.set).toHaveBeenCalledTimes(10)
-    expect(loading.set).toHaveBeenLastCalledWith('loading.ground', 1)
+    // 每一類從前面幾類的佔比加起來的地方開始
+    const { aircraft, ships, ground, flora } = STARTUP_SHARE
+    expect(aircraft + ships + ground + flora).toBeCloseTo(1, 9)
+    const starts = vi.mocked(loading.step).mock.calls.map((c) => c[1])
+    ;[0, aircraft, aircraft + ships, aircraft + ships + ground].forEach((v, i) => expect(starts[i]).toBeCloseTo(v, 9))
     expect(loading.finish).toHaveBeenCalledWith('loading.done')
+  })
+
+  it('進度只進不退、走到滿', async () => {
+    const { loading } = fixture()
+    await preloadStartupAssets(loading)
+    const sets = vi.mocked(loading.set).mock.calls
+    for (let i = 1; i < sets.length; i++) expect(sets[i]![1]).toBeGreaterThanOrEqual(sets[i - 1]![1])
+    expect(sets.at(-1)![1]).toBeCloseTo(1, 9)
   })
 
   it('飛機尚未載完時不開始船艦，也不提前收畫面', async () => {

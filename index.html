@@ -481,11 +481,11 @@
         height: 6px; padding: 2px; border: 1px solid #9c875c80;
         background: #12130f99;
       }
-      /* 【過渡要比停留短】頭尾各停 0.1 秒，比它長的話條還沒長滿畫面就收了 */
       #loading-fill {
-        display: block; height: 100%; width: 0;
+        display: block; height: 100%;
         background: linear-gradient(90deg, #a78a58, #dfc38b);
-        transition: width .08s ease;
+        transform: scaleX(0); transform-origin: left; will-change: transform;
+        transition: transform .25s ease-out;
       }
       .load-row {
         display: flex; justify-content: space-between; align-items: baseline; gap: 12px;

@@ -78,14 +78,15 @@ export function createLoadingScreen(doc: Document = document): LoadingScreen {
 
   const set = (label: MessageKey, fraction: number): void => {
     stepEl.textContent = t(label)
-    const p = loadingPercent(fraction)
-    fill.style.width = p
-    pct.textContent = p
+    // 【縮放而不是改寬度】縮放的過渡不經過主執行緒，同步建場卡住時條還會走完這一段
+    fill.style.transform = `scaleX(${Math.min(1, Math.max(0, fraction || 0))})`
+    pct.textContent = loadingPercent(fraction)
   }
 
   return {
     show() {
       // 【0% 停著的那 0.1 秒也要有字】狀態列空著的話看起來像還沒畫好
+      fill.style.transitionDuration = ''
       set('loading.preparing', 0)
       root.hidden = false
     },
@@ -99,6 +100,8 @@ export function createLoadingScreen(doc: Document = document): LoadingScreen {
     },
     set,
     async finish(label) {
+      // 【最後一段要比停留短】不然條還沒長滿畫面就收了
+      fill.style.transitionDuration = `${LOADING_HOLD_SECONDS * 0.8}s`
       set(label, 1)
       await nextPaint()
       await wait(LOADING_HOLD_SECONDS)

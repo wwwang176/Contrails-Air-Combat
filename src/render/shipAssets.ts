@@ -271,20 +271,30 @@ export function shipModelTop(id: ShipClassId): number {
  *
  * @param onLoaded 每一個艦級好了呼叫一次（已經載過的也算），次數是 `ids` 去重後的
  *   數量（載入進度用）
+ * @param onPart 每一個階段好了呼叫一次，每個艦級 `SHIP_LOAD_PARTS` 次
  */
 export async function preloadShipModels(
-  ids: readonly ShipClassId[], onLoaded: () => void = () => {},
+  ids: readonly ShipClassId[], onLoaded: () => void = () => {}, onPart: () => void = () => {},
 ): Promise<void> {
+  // 【讓瀏覽器有機會畫】一艘的處理是幾百毫秒的同步工作，中間不讓的話進度條整段不動
+  const part = async (): Promise<void> => {
+    onPart()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
   const loader = createGltfLoader()
   await Promise.all([...new Set(ids)].map(async (id) => {
-    if (!templates.has(id)) {
+    if (templates.has(id)) for (let i = 0; i < SHIP_LOAD_PARTS; i++) onPart()
+    else {
       const livery = SHIP_LIVERIES[id]
       const [gltf, far] = await Promise.all([
         loader.loadAsync(assetUrl(SHIP_CLASSES[id].url)),
         livery?.far === undefined ? null : loader.loadAsync(assetUrl(livery.far.url)),
       ])
+      await part()
       const skinned = livery === undefined ? null : applyShipSurface(gltf.scene, livery)
+      await part()
       if (far !== null) applyShipSurface(far.scene, livery!, skinned!)
+      await part()
       prepareShipGuns(gltf.scene, id)
       // 【量一次就好】包圍盒與船在哪無關，而 `setFromObject` 要走遍整棵樹
       gltf.scene.updateMatrixWorld(true)
@@ -292,9 +302,12 @@ export async function preloadShipModels(
       if (livery?.numbers !== undefined) {
         numberDecals.set(id, buildShipNumberDecals(gltf.scene, livery.numbers))
       }
-      if (skinned === null) templates.set(id, [gltf.scene])
-      else {
+      if (skinned === null) {
+        templates.set(id, [gltf.scene])
+        await part()
+      } else {
         finishShipSurface(gltf.scene, skinned)
+        await part()
         if (far !== null) finishShipSurface(far.scene, skinned)
         const variants = shipCamoVariants(far === null ? [gltf.scene] : [gltf.scene, far.scene], livery!, skinned)
         if (far !== null) farTemplates.set(id, variants.map((v) => v[1]!))
@@ -304,6 +317,9 @@ export async function preloadShipModels(
     onLoaded()
   }))
 }
+
+/** `preloadShipModels` 的 `onPart` 一個艦級呼叫幾次：下載、正式模型的表面、低模的表面、收尾 */
+export const SHIP_LOAD_PARTS = 4
 
 /** 只借用快取；場景實例不得釋放共用模板與貼花幾何。 */
 export function shipTemplates(id: ShipClassId): readonly Object3D[] | undefined {

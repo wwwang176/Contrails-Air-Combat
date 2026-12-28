@@ -54,7 +54,7 @@ export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
     const terrainKind = getTerrainKind()
     // 【定格時特效也停】只停短片的話，殘骸與煙照樣往下掉、往外散，截到的不是那一秒
     // 【慢動作時特效也慢】短片變速時，煙、火、曳光照畫面秒數散開的話，只有飛機在慢
-    const fx = menuReel.hold ? 0 : frameSeconds * menuReel.rate
+    const fx = menuReel.hold || menuReel.preparing ? 0 : frameSeconds * menuReel.rate
     stepEffects(fx, elapsed, terrain, elapsed)
     spray.step(fx)
     vortex.step(fx)
@@ -75,6 +75,6 @@ export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
     }
     // 短片換段在 `update` 裡：要在它之後才收，不然收到的是已經拆掉的演員
     menuReel.fillMovers(motionMovers)
-    ctx.draw(ctx.scene, ctx.camera)
+    if (!menuReel.preparing) ctx.draw(ctx.scene, ctx.camera)
   }
 }

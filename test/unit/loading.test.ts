@@ -108,29 +108,20 @@ describe('載入畫面的接線', () => {
     for (const fn of ['preloadAircraftModels', 'preloadShipModels', 'preloadGroundModels']) {
       expect(start, fn).toContain(fn)
     }
-    expect(start).toContain('loading.step(')
     expect(start.indexOf('loading.hold()')).toBeLessThan(start.indexOf('preloadAircraftModels'))
-    expect(start.indexOf('loading.finish(')).toBeGreaterThan(start.indexOf('preloadBalloonModel(fileLoaded)'))
+    expect(start.indexOf('loading.finish(')).toBeGreaterThan(start.indexOf('preloadFloraModels('))
   })
 
-  /**
-   * 【進度跟著檔數走】三類預載都要把逐檔回報接上，總數也要把三類都算進去 ——
-   * 漏接一類的話那一段進度條不動，漏算一類的話會衝過 100%（被夾住，停在滿格
-   * 等剩下的檔）。
-   */
-  it('開場三類預載都接上逐檔回報，總數三類都算', () => {
-    const start = srcOf('startupAssets.ts')
-    expect(start).toContain('preloadAircraftModels(fileLoaded)')
-    expect(start).toContain('preloadShipModels(shipIds, fileLoaded)')
-    expect(start).toContain('preloadGroundModels(undefined, fileLoaded)')
-    expect(start).toContain('preloadFloraModels(undefined, fileLoaded)')
-    const total = start.slice(start.indexOf('const fileTotal'), start.indexOf('\n', start.indexOf('const fileTotal')))
-    for (const part of [
-      'AIRCRAFT_MODEL_COUNT', 'shipIds.length', 'groundModelUrls().length', 'BALLOON_MODEL_COUNT',
-      'FLORA_MODEL_COUNT',
-    ]) {
-      expect(total, part).toContain(part)
-    }
+  /** 【進關卡的每一步都要有登記的位置】往回跳的話條會倒退 */
+  it('進關卡的步驟照登記的順序走，進度一路往前', () => {
+    const main = srcOf('main.ts')
+    const table = main.slice(main.indexOf('const BATTLE_LOAD = ['), main.indexOf('] as const', main.indexOf('const BATTLE_LOAD = [')))
+    const steps = [...table.matchAll(/\['(loading\.\w+)', ([\d.]+)\]/g)].map((m) => [m[1]!, Number(m[2])] as const)
+    expect(steps.length).toBeGreaterThan(5)
+    for (let i = 1; i < steps.length; i++) expect(steps[i]![1]).toBeGreaterThan(steps[i - 1]![1])
+    const from = main.indexOf('async function loadBattle(): Promise<void> {')
+    const body = main.slice(from, main.indexOf('\n}', from))
+    expect([...body.matchAll(/battleLoadStep\('([\w.]+)'\)/g)].map((m) => m[1])).toEqual(steps.map((s) => s[0]))
   })
 
   /**
@@ -188,7 +179,7 @@ describe('載入畫面的接線', () => {
     const body = main.slice(from, main.indexOf('\n}', from))
     const stages = [
       'startWorld(cfg)', 'terrain.settle?.()',
-      'await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation, cameraSmoke)',
+      'await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation, cameraSmoke,',
       "await loading.finish('brief.go')", 'loadingBattle = false', 'audio.fadeIn(BATTLE_FADE_IN)',
     ]
     let previous = -1

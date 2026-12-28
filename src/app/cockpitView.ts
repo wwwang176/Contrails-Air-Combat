@@ -35,6 +35,8 @@ export interface CockpitView {
     camera: PerspectiveCamera, input: InputState, position: Vector3, orientation: Quaternion,
     magnification: number, viewBase: Quaternion, seconds: number,
   ): void
+  /** 鏡頭放到飛行員眼睛的位置、朝機頭，不算坐進去。載入時先畫一次用 */
+  seat(camera: PerspectiveCamera, position: Vector3, orientation: Quaternion): void
   /** 這一幀不在座艙裡 */
   leave(input: InputState): void
   /** 更新儀表與操縱裝置，並記下這一幀的姿態給 `overlay` 畫 */
@@ -106,6 +108,12 @@ export function createCockpitView(ctx: Pick<SceneContext, 'renderer' | 'camera' 
       camera.updateProjectionMatrix()
       input.head = head
       active = true
+    },
+    seat(camera, position, orientation) {
+      const [x, y, z] = COCKPITS[loadedId]!.eye
+      camera.position.set(x, y, z).applyQuaternion(orientation).add(position)
+      camera.quaternion.copy(orientation)
+      camera.updateMatrixWorld(true)
     },
     leave(input) {
       active = false

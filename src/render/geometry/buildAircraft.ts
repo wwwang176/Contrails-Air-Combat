@@ -100,10 +100,13 @@ export const GLB_MODELS: Record<string, GlbAircraft> = {
  * node 環境的單元測試同步呼叫。把非同步關在這個函式裡，下游一行都不用改。
  *
  * @param onLoaded 每載完一支 GLB 呼叫一次，共 `AIRCRAFT_MODEL_COUNT` 次（載入進度用）
+ * @param onPart 每載完一個檔、每組裝好一支呼叫一次，每支 `GLB_TEMPLATE_PARTS` 次
  */
-export async function preloadAircraftModels(onLoaded: () => void = () => {}): Promise<void> {
+export async function preloadAircraftModels(
+  onLoaded: () => void = () => {}, onPart?: () => void,
+): Promise<void> {
   await Promise.all(
-    Object.entries(GLB_MODELS).map(([id, def]) => loadGlbTemplate(id, def).then(onLoaded)),
+    Object.entries(GLB_MODELS).map(([id, def]) => loadGlbTemplate(id, def, undefined, onPart).then(onLoaded)),
   )
 }
 

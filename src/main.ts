@@ -229,6 +229,7 @@ import {
   type BattleHudMarkersDependencies,
 } from './app/battleHudMarkers'
 import { warmBattleGraphics } from './app/battleWarmup'
+import { drawEachOnceNow } from './render/drawEachOnce'
 import { assetUrl } from './core/asset'
 import { createBattleAudioController } from './app/battleAudioController'
 
@@ -1402,13 +1403,36 @@ function playerTutorials(): Tutorial[] {
 /** 進戰鬥、重新開始時世界的聲音從靜音淡入的長度，s */
 const BATTLE_FADE_IN = 1
 
+/**
+ * 進關卡的每一步與開始時的進度。位置照各步實際花的時間排，條才走得均勻。
+ * 音效那一段是下載，自己從這一步推到下一步。
+ */
+const BATTLE_LOAD = [
+  ['loading.clear', 0.02], ['loading.scenery', 0.05], ['loading.terrain', 0.08], ['loading.forces', 0.26],
+  ['loading.cockpit', 0.31], ['loading.fields', 0.46], ['loading.vegetation', 0.53], ['loading.audio', 0.62],
+  ['loading.shaders', 0.7], ['loading.view', 0.8],
+] as const
+
+function battleLoadStep(label: typeof BATTLE_LOAD[number][0]): Promise<void> {
+  return loading.step(label, BATTLE_LOAD.find((s) => s[0] === label)![1])
+}
+
+/** 座艙在載入畫面後面畫一次，第一次按 C 才不會卡。沒有內裝的機種不做事 */
+function drawCockpitOnce(position: Vector3, orientation: Quaternion): void {
+  if (!cockpit.ready(player.aircraft.spec)) return
+  cockpit.update(player, position, orientation, 0, 0)
+  cockpit.seat(ctx.camera, position, orientation)
+  if (ctx.hdr !== null) ctx.draw(ctx.scene, ctx.camera, cockpit.overlay)
+  else cockpit.overlay(null)
+}
+
 async function loadBattle(): Promise<void> {
   loadingBattle = true
   tutorialPending = []
   loading.show()
   try {
     await loading.hold()
-    await loading.step('loading.clear', 0.05)
+    await battleLoadStep('loading.clear')
     // 與 `enterBattle` 同樣的第 1、2 段
     resetMissionBanner()
     hudFrame.reportTypedBefore = -1
@@ -1416,23 +1440,25 @@ async function loadBattle(): Promise<void> {
     resetPools()
     // 【佈景 GLB 進場才載】見 `preloadTerrainScenery`。只有洛伊納與波爾塔瓦
     // 要等，其餘地形是 no-op
-    await loading.step('loading.scenery', 0.1)
+    await battleLoadStep('loading.scenery')
     await preloadTerrainScenery(battleTerrainKind())
-    await loading.step('loading.terrain', 0.2)
+    await battleLoadStep('loading.terrain')
     buildBattleTerrain()
-    await loading.step('loading.forces', 0.5)
+    await battleLoadStep('loading.forces')
     // 【任務卡指定的塗裝變體先載好】`buildAircraft(spec, variant)` 是同步的，樣板要在 `startWorld`
     // 建模型之前就在快取裡；沒指定的任務與遭遇戰是 no-op
     const cfg = battleConfig()
     await preloadLiveryVariants(cfg.liveries)
     startWorld(cfg)
+    await battleLoadStep('loading.cockpit')
     await prepareCockpit()
     // 【地面與植被在載入畫面裡備好】田色的三張貼圖第一次烘、烘圖的著色器第一次編，
     // 植被每幀只補十幾格 —— 留到開場的話第一幀卡半秒，接著兩秒樹一片片長出來。
     // 以玩家的出生點（開場第一幀地形跟著的那一點）先更新一次、把植被排乾
-    await loading.step('loading.vegetation', 0.6)
+    await battleLoadStep('loading.fields')
     const spawn = player.aircraft.state.position
     terrain.update(elapsed, spawn.x, spawn.z)
+    await battleLoadStep('loading.vegetation')
     terrain.settle?.()
     // 【機種與掛載在 startWorld 之後才知道】這架飛機還沒看過的卡；暫停時的
     // 「教學」按鈕看不看得到也在這時決定
@@ -1440,12 +1466,17 @@ async function loadBattle(): Promise<void> {
     menu.setTutorialHelp(playerTutorials().length > 0)
     // 【音效在開場就開始背景下載】大多數時候這裡已經載完，等一下就過。
     // 沒載完時這是唯一還要連網的一步，所以進度條給它一整段，每載完一支推一格
-    await loading.step('loading.audio', 0.7)
+    await battleLoadStep('loading.audio')
     await audio.load((done, total) => {
-      loading.set('loading.audio', 0.7 + 0.15 * fileFraction(done, total))
+      loading.set('loading.audio', 0.62 + 0.08 * fileFraction(done, total))
     })
-    await loading.step('loading.shaders', 0.85)
-    await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation, cameraSmoke)
+    await battleLoadStep('loading.shaders')
+    // 船與地面單位擺到定位，會動的砲塔這時才有數量；數量是 0 的東西畫了等於沒畫
+    battleScenery.shipModels?.update(world.ships, () => {}, 0, undefined, spawn)
+    battleScenery.groundModels?.update(world.groundTargets, spawn, 0, null, battleScenery.searchlights)
+    await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation, cameraSmoke,
+      () => battleLoadStep('loading.view'), (f) => loading.set('loading.view', 0.82 + 0.16 * f),
+      () => drawCockpitOnce(spawn, player.aircraft.state.orientation))
     await loading.finish('brief.go')
   } finally {
     loadingBattle = false
@@ -2108,6 +2139,14 @@ const menuReel: MenuReel = createMenuReel({
     return reelSubjectRight
   },
   light: window.matchMedia('(pointer: coarse)').matches,
+  compile() {
+    // 對著場景平常畫進去的畫面編，見 `warmBattleGraphics`
+    ctx.renderer.setRenderTarget(ctx.hdr?.target ?? null)
+    ctx.renderer.compile(ctx.scene, ctx.camera)
+    ctx.renderer.setRenderTarget(null)
+  },
+  compiled: () => ctx.renderer.info.programs!.every((p) => (p as unknown as { isReady(): boolean }).isReady()),
+  drawEach: () => drawEachOnceNow(ctx.renderer, ctx.scene, ctx.hdr?.target ?? null),
   fx: {
     kill(model, spec, vx, vy, vz, seed, blast) {
       // 【殘骸池的回收回呼從場景移除】模型要直接掛在場景上，回收時才拆得掉

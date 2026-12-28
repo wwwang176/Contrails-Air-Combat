@@ -8,7 +8,10 @@ import { warmBattleGraphics } from '../../src/app/battleWarmup'
 const texturesFor = vi.hoisted(() => vi.fn())
 vi.mock('../../src/render/geometry/buildAircraft', () => ({ liveryTexturesFor: texturesFor }))
 
-beforeEach(() => texturesFor.mockReset())
+const drawEach = vi.hoisted(() => vi.fn())
+vi.mock('../../src/render/drawEachOnce', () => ({ drawEachOnce: drawEach }))
+
+beforeEach(() => { texturesFor.mockReset(); drawEach.mockReset() })
 
 function fixture(withHdr = false) {
   const scene = new Scene()
@@ -46,6 +49,7 @@ function fixture(withHdr = false) {
   const ctx = {
     scene, camera, renderer: renderer as unknown as SceneContext['renderer'], draw, hdr,
   }
+  drawEach.mockImplementation(async (_r: unknown, _s: unknown, t: unknown) => { calls.push(t === null ? 'each' : 'each@hdr') })
   const smoke = { compile: vi.fn(async () => { calls.push('smoke') }) }
   return { ctx, renderer, culled, unculled, calls, readPixels, smoke, current: () => current }
 }
@@ -67,7 +71,7 @@ describe('戰鬥進場 GPU 暖機', () => {
     await warmBattleGraphics(f.ctx, cfg, new Vector3(1, 2, 3), orientation, f.smoke)
     expect(texturesFor).toHaveBeenCalledWith(['p51d', 'bf109k4', 'p51d'], cfg.liveries)
     expect(f.renderer.initTexture).toHaveBeenCalledWith(texture)
-    expect(f.calls).toEqual(['compile', 'smoke', 'texture', 'draw', 'read'])
+    expect(f.calls).toEqual(['compile', 'smoke', 'texture', 'draw', 'each', 'read'])
     expect(f.ctx.camera.quaternion.equals(orientation)).toBe(true)
     expect(f.culled.frustumCulled).toBe(true)
     expect(f.unculled.frustumCulled).toBe(false)
@@ -82,7 +86,7 @@ describe('戰鬥進場 GPU 暖機', () => {
     const f = fixture(true)
     texturesFor.mockResolvedValue([])
     await warmBattleGraphics(f.ctx, {}, new Vector3(1, 2, 3), new Quaternion(), f.smoke)
-    expect(f.calls).toEqual(['compile@hdr', 'smoke', 'compile-output', 'draw', 'read'])
+    expect(f.calls).toEqual(['compile@hdr', 'smoke', 'compile-output', 'draw', 'each@hdr', 'read'])
     expect(f.current()).toBe(null)
   })
 
@@ -97,6 +101,6 @@ describe('戰鬥進場 GPU 暖機', () => {
     finish()
     await pending
     expect(texturesFor).toHaveBeenCalledWith([], undefined)
-    expect(f.calls).toEqual(['smoke', 'draw', 'read'])
+    expect(f.calls).toEqual(['smoke', 'draw', 'each', 'read'])
   })
 })

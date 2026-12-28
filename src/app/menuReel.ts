@@ -118,6 +118,12 @@ export interface ReelStage {
   subjectX(): number
   /** 觸控裝置：配角不出場、黑雲與防空減半 */
   readonly light: boolean
+  /** 開始替場景上的東西編著色器，不等它編完 */
+  compile(): void
+  /** 編完了沒 */
+  compiled(): boolean
+  /** 場景上每一種東西各畫一次 */
+  drawEach(): void
 }
 
 export interface MenuReel {
@@ -129,6 +135,8 @@ export interface MenuReel {
   stop(): void
   /** 版面變了（換頁、視窗縮放）：重量主角該落在哪 */
   relayout(): void
+  /** 換段的暗場裡正在備這一段的東西：時間不走，**也不要畫場景**（畫了會停下來等編譯） */
+  readonly preparing: boolean
   /** 定格：時間不走，畫面照畫。截圖驗收用 —— 跳到某一秒之後截到的就是那一秒 */
   hold: boolean
   /**
@@ -246,6 +254,7 @@ export function createMenuReel(stage: ReelStage): MenuReel {
   let t = 0
   let cursor = 0
   let fadingOut = false
+  let preparing = false
   /** 主角落在畫面寬度的第幾成（`stage.subjectX`）。換段與 `relayout` 時重量 */
   let subjectX = 0.5
 
@@ -433,14 +442,28 @@ export function createMenuReel(stage: ReelStage): MenuReel {
     if (next.decor !== undefined && next.decor.length > 0) reelDecor.build(next.decor, terrain, toWorld, yaw)
 
     subjectX = stage.subjectX()
-    // 【從停下的狀態回來】暗場是藏著的；先以全黑出現、逼瀏覽器算一次版面，
-    // 再寫 0 —— 同一幀裡又顯示又歸零的話過渡不會發生，畫面是直接跳亮
+    // 【從停下的狀態回來】暗場是藏著的；先以全黑出現、逼瀏覽器算一次版面，`reveal` 再寫 0 ——
+    // 同一幀裡又顯示又歸零的話過渡不會發生，畫面是直接跳亮
+    stage.fade.style.opacity = '1'
     if (stage.fade.hidden) {
-      stage.fade.style.opacity = '1'
       stage.fade.hidden = false
       void stage.fade.offsetWidth
     }
+  }
+
+  /** 亮起來，開始播 */
+  function reveal(): void {
+    preparing = false
     stage.fade.style.opacity = '0'
+  }
+
+  /** 換到這一段，先在暗場裡備好：第一次出現的東西邊播邊備的話，鏡頭一帶到就卡一下 */
+  function prepare(next: Shot, time: number): void {
+    begin(next)
+    // 演員擺到開頭的位置，船砲這種每幀才算數量的東西也才有東西可畫
+    advance(0, time)
+    preparing = true
+    stage.compile()
   }
 
   function fire(e: ReelEvent): void {
@@ -704,6 +727,8 @@ export function createMenuReel(stage: ReelStage): MenuReel {
 
     get rate() { return rate },
 
+    get preparing() { return preparing },
+
     fillMovers(out) {
       for (let i = 0; i < actors.length; i++) {
         const a = actors[i]!
@@ -714,7 +739,14 @@ export function createMenuReel(stage: ReelStage): MenuReel {
 
     update(dt, time) {
       if (shot === null) {
-        begin(shots[index]!)
+        prepare(shots[index]!, time)
+        return
+      }
+      if (preparing) {
+        if (!stage.compiled()) return
+        stage.drawEach()
+        reveal()
+        return
       }
       rate = speedAt(shot!.speed, t)
       advance(this.hold ? 0 : dt * rate, time)
@@ -725,8 +757,7 @@ export function createMenuReel(stage: ReelStage): MenuReel {
       }
       if (t >= s.duration) {
         index = pickNextShot(shotIds, seenShots, Math.random())
-        begin(shots[index]!)
-        advance(0, time)
+        prepare(shots[index]!, time)
       }
     },
 
@@ -734,6 +765,7 @@ export function createMenuReel(stage: ReelStage): MenuReel {
       if (shot === null) return
       teardown()
       shot = null
+      preparing = false
       scene.remove(group)
       camera.fov = restFov
       camera.near = restNear
@@ -755,6 +787,7 @@ export function createMenuReel(stage: ReelStage): MenuReel {
       if (k < 0) return
       index = k
       begin(shots[k]!)
+      reveal()
       // 【事件從頭重放】擊落、拖煙、連射都是事件推出來的狀態，直接跳過去會漏掉
       const step = 1 / 30
       while (t + step < at) {

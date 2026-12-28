@@ -4,6 +4,23 @@ import { createMenuBackgroundFrame, type MenuBackgroundFrameDeps } from '../../s
 import type { Terrain, TerrainKind } from '../../src/render/terrain'
 
 describe('選單背景換場', () => {
+  it('短片還在暗場裡備東西時不畫場景、特效不走，地形照樣更新', () => {
+    const terrain = { heightAt: () => 0, oceanHeight: {}, update: vi.fn() }
+    const stepEffects = vi.fn(), render = vi.fn()
+    createMenuBackgroundFrame({
+      ctx: { camera: { position: new Vector3() }, draw: render },
+      menuReel: { hold: false, preparing: true, rate: 1, props: [], update() {}, fillMovers() {} },
+      getTerrain: () => terrain as unknown as Terrain, getTerrainKind: () => 'archipelago',
+      sceneWeather: { storm: null, rain: null }, stepEffects,
+      spray: { step() {} }, vortex: { step() {} }, steamEmission: { emitPlantSteam() {} }, fireCrowd: { ground: [] },
+      groundFires: {}, shipFires: {}, wakes: { bindOcean() {}, step() {} }, noShips: [], emitFirePuff() {},
+      rainGroundAt: () => 0, updateFireCrowd() {}, stepGroundFires() {}, playThunder() {}, motionMovers: [],
+    } as unknown as MenuBackgroundFrameDeps)(0.1, 4)
+    expect(render).not.toHaveBeenCalled()
+    expect(stepEffects).toHaveBeenCalledWith(0, 4, terrain, 4)
+    expect(terrain.update).toHaveBeenCalledOnce()
+  })
+
   it('短片同幀換地形後，特效、蒸汽、尾流與地形更新都使用新場景', () => {
     const makeTerrain = () => ({
       heightAt: vi.fn(() => 0), oceanHeight: {}, update: vi.fn(),
