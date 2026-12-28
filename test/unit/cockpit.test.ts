@@ -6,6 +6,7 @@ import { HEAD_DOWN, HEAD_UP, HEAD_YAW, PilotHead } from '../../src/camera/pilotH
 import { needleAngle } from '../../src/render/cockpit/config'
 import { COCKPITS } from '../../src/render/cockpit/planes'
 import { DIALS, dialMask } from '../../src/render/cockpit/dials'
+import { turretMuzzle, turretPivot } from '../../src/weapons/turret'
 import { creases, luminous } from '../../src/render/cockpit/pitGeometry'
 import { ALL_SPECS } from '../../src/battle/skirmish'
 import { SEATED_LOOK, slewLook } from '../../src/input/actions'
@@ -87,6 +88,29 @@ describe('座艙裡的頭', () => {
     slewLook(s, 100, 0)
     expect(Math.abs(s.lookYaw)).toBeLessThan(1e-9)
     expect(Math.abs(s.lookPitch)).toBeGreaterThan(0.01)
+  })
+})
+
+describe('座艙裡的活動機槍', () => {
+  it('旋轉點就是模型的槍座，槍口就在模型的管口', () => {
+    const glb = readFileSync('models-src/mg15.glb')
+    const json = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12))) as {
+      nodes: { name: string; mesh: number; translation: number[] }[]
+      meshes: { primitives: { attributes: { POSITION: number } }[] }[]
+      accessors: { min: number[] }[]
+    }
+    const gun = json.nodes.find((n) => n.name === 'MG15')!
+    const front = Math.min(...json.meshes[gun.mesh]!.primitives.map((p) => json.accessors[p.attributes.POSITION]!.min[2]!))
+    const armed = ALL_SPECS.filter((s) => COCKPITS[s.id]?.gun !== undefined)
+    expect(armed.map((s) => s.id).sort()).toEqual(['he111', 'ju87'])
+    for (const spec of armed) {
+      const t = spec.turrets.find((x) => x.id === COCKPITS[spec.id]!.gun)!
+      const mount = new Vector3(...json.nodes.find((n) => n.name === `Mount_${spec.id}`)!.translation)
+      const pivot = turretPivot(t, new Vector3())
+      expect(pivot.distanceTo(mount), spec.id).toBeLessThan(1e-4)
+      const aim = new Vector3(0.3, 0.2, t.axis.z).normalize()
+      expect(turretMuzzle(t, aim, new Vector3()).distanceTo(pivot), spec.id).toBeCloseTo(-front, 4)
+    }
   })
 })
 

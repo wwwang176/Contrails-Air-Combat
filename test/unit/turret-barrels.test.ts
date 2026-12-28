@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { createTurretBarrels } from '../../src/render/turretBarrels'
+import { Matrix4, Quaternion, Vector3 } from 'three'
+import { createTurretBarrels, type TurretBarrelSource } from '../../src/render/turretBarrels'
+import { HE111 } from '../../src/specs/he111'
+import { MAX_TURRETS } from '../../src/weapons/turret'
+import { createTurretStates } from '../../src/world/turrets'
 
 /**
  * 砲塔槍管的上傳閘。
@@ -18,6 +22,26 @@ describe('砲塔槍管的實例上傳', () => {
     const before = b.object.instanceMatrix.version
     for (let k = 0; k < 30; k++) b.update([], [], [])
     expect(b.object.instanceMatrix.version).toBe(before)
+    b.dispose()
+  })
+
+  it('座艙裡有細模型的那一座不畫，別座與別架照畫', () => {
+    const b = createTurretBarrels(2)
+    const source = (index: number): TurretBarrelSource => ({
+      index, alive: true, aircraft: { spec: HE111 }, turretStates: createTurretStates(HE111, index),
+    }) as unknown as TurretBarrelSource
+    const pos = [new Vector3(), new Vector3()], quat = [new Quaternion(), new Quaternion()]
+    const m = new Matrix4()
+    const drawn = (combatant: number, turret: number): boolean => {
+      b.object.getMatrixAt((combatant * MAX_TURRETS + turret) * 2, m)
+      return m.determinant() > 0.5
+    }
+    b.conceal(1, 0)
+    b.update([source(0), source(1)], pos, quat)
+    expect([drawn(0, 0), drawn(1, 0), drawn(1, 1)]).toEqual([true, false, true])
+    b.conceal(-1, 0)
+    b.update([source(0), source(1)], pos, quat)
+    expect(drawn(1, 0)).toBe(true)
     b.dispose()
   })
 

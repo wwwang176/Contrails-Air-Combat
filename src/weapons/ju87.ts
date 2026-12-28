@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import type { Battery, Mount, WeaponSpec } from './types'
 import type { Turret } from './turret'
-import { muzzleAt } from './turret'
+import { MG15_REACH } from './turret'
 import { MG15 } from './sharedGuns'
 import { DEG } from '../core/math'
 
@@ -50,16 +50,16 @@ export const JU87_BATTERY: Battery = {
  * 後座的 MG 15，由無線電兼射手操作的手持活動槍，**一座、單管**。id 用
  * `dorsal`：裝在座艙罩後段、朝機尾，與 He 111 的機背槍座同一種位置。
  *
- * 【位置】收起的槍管底座在 (0.01, 0.66, 2.11)，
- * 也就是後座玻璃罩後段的環座上。槍口推到罩頂的高度 0.85、往後指。
+ * 【位置】旋轉點是後座玻璃罩後段環座的球心 (0, 0.775, 2.235)，槍口在它後上方 `MG15_REACH`。
  *
  * 【射界】後座的環座只能向後、向上、向兩側打，機身與垂尾擋掉正後下方：
  * 半角 50°，軸線朝後上方 15°。**半角與旋轉速率是設計值**，與 `he111.ts`
  * 的各座同一個處境 —— 由試飛裁定。
  */
+const AFT = new Vector3(0, 0.26, 0.97).normalize()
+
 export const JU87_TURRETS: readonly Turret[] = [
-  { id: 'dorsal', weapon: MG15, position: muzzleAt(new Vector3(0, 0.85, 2.15),
-      new Vector3(0, 0.26, 0.97).normalize()),
-    axis: new Vector3(0, 0.26, 0.97).normalize(),
+  { id: 'dorsal', weapon: MG15, position: new Vector3(0, 0.775, 2.235).addScaledVector(AFT, MG15_REACH),
+    reach: MG15_REACH, axis: AFT.clone(),
     halfAngle: 50 * DEG, rotationRate: 90 * DEG, guns: 1 },
 ]

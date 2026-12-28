@@ -56,6 +56,8 @@ export interface CockpitConfig {
   readonly needles: Readonly<Record<string, Needle>>
   /** 側滑儀的球左右最多移動多少，m */
   readonly ball: number
+  /** 座艙裡看得到的活動機槍：砲塔的 id。槍座在 `mg15.glb` 的 `Mount_<代號>` */
+  readonly gun?: string
   /** 有陀螺航向的帶子 */
   readonly compass?: boolean
   /** 反射瞄準具。省略 = 沒有（轟炸機的駕駛） */

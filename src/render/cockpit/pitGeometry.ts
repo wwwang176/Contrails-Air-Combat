@@ -25,6 +25,8 @@ const KIND_OF: Readonly<Record<string, number>> = {
   CP_Metal: PIT.metal, CP_Gun: PIT.metal, CP_Silver: PIT.metal, CP_Alu: PIT.metal, CP_Zinc: PIT.metal,
   CP_Leather: PIT.leather, CP_Pad: PIT.leather, CP_Strap: PIT.fabric, CP_Rubber: PIT.rubber,
   CP_Bakelite: PIT.plastic, CP_Gloss: PIT.plastic, CP_Knob: PIT.plastic, CP_Lume: PIT.lume, CP_Faces: PIT.face,
+  GUN_Black: PIT.metal, GUN_Steel: PIT.metal, GUN_Worn: PIT.metal, GUN_Drum: PIT.metal, GUN_Faces: PIT.metal, GUN_FacesMatte: PIT.face,
+  GUN_Grip: PIT.plastic, GUN_Leather: PIT.leather, GUN_Bag: PIT.fabric,
 }
 
 /** GLB 材質名 → 表面種類。表裡沒有的是漆 */
@@ -121,7 +123,7 @@ export function luminous(p: ArrayLike<number>): boolean[] {
   })
 }
 
-interface Piece {
+export interface Piece {
   geo: BufferGeometry
   /** 靜止姿勢：幾何 → 機體座標 */
   rest: Matrix4

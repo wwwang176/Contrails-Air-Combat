@@ -142,6 +142,7 @@ export const COCKPITS: Readonly<Record<string, CockpitConfig>> = {
   },
   ju87: {
     eye: [0, 0.985, 0.64],
+    gun: 'dorsal',
     clipX: 0.45,
     ownFrames: false,
     skinPosts: true,
@@ -259,6 +260,7 @@ export const COCKPITS: Readonly<Record<string, CockpitConfig>> = {
   },
   he111: {
     eye: [-0.33, 0.9, -0.95],
+    gun: 'nose',
     clipX: 0.9,
     ownFrames: false,
     skinPosts: true,

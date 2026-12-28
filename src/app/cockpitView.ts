@@ -22,6 +22,8 @@ export interface CockpitView {
   readonly active: boolean
   /** 這一幀坐進去的飛機有沒有瞄準具：有的話 HUD 不畫綠色十字 */
   readonly hasSight: boolean
+  /** 座艙裡畫了細模型的那一座砲塔是第幾座；沒有是 −1。世界那一趟的三角柱要藏起來 */
+  readonly gunTurret: number
   /** 備好這一型的內裝；已經是它就什麼都不做。沒有內裝的機種把手上的放掉 */
   prepare(spec: AircraftSpec, variant?: string): Promise<void>
   /** 坐得進這一架嗎 */
@@ -51,6 +53,7 @@ export function createCockpitView(ctx: Pick<SceneContext, 'renderer' | 'camera' 
   /** 手上這一份是哪一型、哪個塗裝；`wanted` 是最近一次要的 */
   let loaded = '', wanted = ''
   let loadedId = ''
+  let gunTurret = -1
   let active = false
   const body = new Quaternion(), at = new Vector3(), eye = new Vector3()
   const attitude = { pitch: 0, roll: 0 }
@@ -63,6 +66,7 @@ export function createCockpitView(ctx: Pick<SceneContext, 'renderer' | 'camera' 
     pit?.dispose()
     pit = null
     loaded = loadedId = ''
+    gunTurret = -1
   }
 
   async function prepare(spec: AircraftSpec, variant?: string): Promise<void> {
@@ -90,11 +94,13 @@ export function createCockpitView(ctx: Pick<SceneContext, 'renderer' | 'camera' 
     pit = next
     loaded = key
     loadedId = spec.id
+    gunTurret = spec.turrets.findIndex((t) => t.id === cfg.gun)
   }
 
   return {
     get active() { return active },
     get hasSight() { return COCKPITS[loadedId]?.sight !== undefined },
+    get gunTurret() { return gunTurret },
     prepare,
     ready: (spec) => pit !== null && loaded === wanted && loadedId === spec.id,
     place(camera, input, position, orientation, magnification, viewBase, seconds) {
@@ -144,6 +150,8 @@ export function createCockpitView(ctx: Pick<SceneContext, 'renderer' | 'camera' 
       readings.elevator = surfaces.elevator
       readings.rudder = surfaces.rudder
       pit.update(readings, seconds)
+      const gun = me.turretStates[gunTurret]
+      if (gun !== undefined) pit.aimGun(gun.aim)
       pit.setPropSpin(propRotation, me.command.throttle > 0.15, me.command.throttle)
     },
     overlay(under) {

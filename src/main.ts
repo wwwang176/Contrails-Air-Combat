@@ -1951,6 +1951,7 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
     if (mine.lod !== null) mine.lod.group.visible = false
     cockpit.update(player, renderPos, renderQuat, propRotation, worldSeconds)
   }
+  turretBarrels.conceal(cockpit.active ? player.index : -1, cockpit.gunTurret)
   hudFrame.cockpit = cockpit.active
   hudFrame.cockpitSight = cockpit.active && cockpit.hasSight
 

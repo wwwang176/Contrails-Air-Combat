@@ -41,6 +41,8 @@ export const MAX_BARRELS_PER_TURRET = 2
 
 export interface TurretBarrels {
   object: InstancedMesh
+  /** 這一架的這一座不畫：座艙裡已經有細的模型。−1 = 全部都畫 */
+  conceal(combatant: number, turret: number): void
   update(
     combatants: readonly TurretBarrelSource[],
     positions: readonly Vector3[],
@@ -154,8 +156,15 @@ export function createTurretBarrels(aircraftCapacity: number): TurretBarrels {
     if (slot + 1 > hi) hi = slot + 1
   }
 
+  let concealedCombatant = -1, concealedTurret = -1
+
   return {
     object,
+
+    conceal(combatant, turret): void {
+      concealedCombatant = combatant
+      concealedTurret = turret
+    },
 
     update(
       combatants: readonly TurretBarrelSource[],
@@ -175,7 +184,8 @@ export function createTurretBarrels(aircraftCapacity: number): TurretBarrels {
           for (let b = 0; b < MAX_BARRELS_PER_TURRET; b++) {
             if (slot >= capacity) break
             if (t === undefined || st === undefined || !c.alive
-              || p === undefined || q === undefined || b >= t.guns) {
+              || p === undefined || q === undefined || b >= t.guns
+              || (c.index === concealedCombatant && i === concealedTurret)) {
               hide(slot); slot++
               continue
             }

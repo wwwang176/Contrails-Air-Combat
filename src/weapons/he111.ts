@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import type { Battery } from './types'
 import type { Turret } from './turret'
-import { muzzleAt } from './turret'
+import { MG15_REACH, muzzleAt } from './turret'
 import { MG131, MG15 } from './sharedGuns'
 import { DEG } from '../core/math'
 
@@ -44,8 +44,8 @@ export const HE111_BATTERY: Battery = {
  * ── 位置的來源，逐項標明 ───────────────────────────────────
  *
  * ```
- *   nose     量測  機首框架中央的機槍座，**偏右 x 0.148**、y 0.345，
- *                   機體 z −2.93（機首尖端 −3.23 之後 0.30）
+ *   nose     量測  機首玻璃中央的球座，**偏右 x 0.148**：球心
+ *                   (0.148, 0.345, −3.20)，槍口在球心前 `MG15_REACH`
  *   dorsal   量測  機背罩後段的圓弧玻璃殼中間有一道槍槽；蒙皮點取
  *                   (0, 1.54, 2.65)，槍管從槽裡伸出去
  *   ventral  量測  吊艙後端的槍座環；蒙皮點取環的中心 (0, −0.88, 4.90)，
@@ -60,9 +60,8 @@ export const HE111_BATTERY: Battery = {
  * 可以被試飛推翻的形式。五挺全是手持槍，所以旋轉速率一律 90 °/s。
  */
 export const HE111_TURRETS: readonly Turret[] = [
-  { id: 'nose', weapon: MG15, position: muzzleAt(new Vector3(0.148, 0.345, -2.93),
-      new Vector3(0, 0, -1)),
-    axis: new Vector3(0, 0, -1),
+  { id: 'nose', weapon: MG15, position: new Vector3(0.148, 0.345, -3.2 - MG15_REACH),
+    reach: MG15_REACH, axis: new Vector3(0, 0, -1),
     halfAngle: 40 * DEG, rotationRate: 90 * DEG, guns: 1 },
   // 【機背是 MG 131】H-16 起的實際配置，13 mm 取代原本的 7.92 mm。
   // 與 Bf109 的機首兩挺是**同一份** `MG131` —— 同一款槍就該是同一個物件

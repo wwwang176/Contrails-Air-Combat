@@ -13,6 +13,7 @@ import { needleAngle, type CockpitConfig, type NeedleSource } from './config'
 import { DIALS, dialMask } from './dials'
 import { createDirtyGlass, OVERLAY, PIT_ORDER } from './glass'
 import type { GlassParts } from './glassGeometry'
+import { createPitGun } from './gun'
 import { pitVolume, splitPit } from './pitGeometry'
 import { createPitMaterial, glowMarks } from './pitSkin'
 import { createSightMaterial } from './sight'
@@ -47,6 +48,8 @@ export interface PitReadings {
 export interface Pit {
   update(r: Readonly<PitReadings>, dt: number): void
   setPropSpin: AircraftModel['setPropSpin']
+  /** 活動機槍的指向，機體座標單位向量；沒有那挺槍的機種是空的 */
+  aimGun(dir: Vector3): void
   /**
    * 疊到目前的渲染目標上。
    *
@@ -139,10 +142,12 @@ async function loadImage(name: string): Promise<Texture> {
  * @param lights 世界的燈：方向、顏色與強度每次畫之前照抄
  */
 export async function createPit(id: string, cfg: CockpitConfig, own: AircraftModel, lights: Lights): Promise<Pit> {
-  const [faces, horizon, compass, gltf, savedGlass] = await Promise.all([
+  const [faces, horizon, compass, gltf, savedGlass, gunFaces, gunModel] = await Promise.all([
     loadImage(id), loadImage(`${id}_horizon`), cfg.compass === true ? loadImage('compass') : null,
     createGltfLoader().loadAsync(assetUrl(`/models/${id}_cockpit.glb`)),
     loadGlass(id),
+    cfg.gun === undefined ? null : loadImage('mg15'),
+    cfg.gun === undefined ? null : createGltfLoader().loadAsync(assetUrl('/models/mg15.glb')),
   ])
   horizon.center.set(0.5, 0.5)
   if (compass !== null) compass.wrapS = RepeatWrapping
@@ -182,6 +187,15 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
     add(pivot, geo.faces, faced)
     root.add(pivot)
     node.set(name, pivot)
+  }
+  // 【不算進 `volume` 與玻璃的窗框】玻璃的存檔是照內裝與外觀算的，多一塊就對不上
+  let gun: ReturnType<typeof createPitGun> | null = null
+  if (gunFaces !== null && gunModel !== null) {
+    const painted = keep(createPitMaterial(volume, floorY, railY, keep(gunFaces)))
+    // 這張貼圖的顏色已經與單色的零件一致，不必提亮
+    painted.color.setScalar(1)
+    gun = createPitGun(gunModel.scene, id, plain, painted, keep)
+    root.add(...gun.parts)
   }
   const sight = cfg.sight === undefined ? null : keep(createSightMaterial(cfg.sight))
   for (const mesh of parts.special) {
@@ -329,6 +343,7 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
 
   return {
     setPropSpin: (r, blur, thr) => own.setPropSpin(r, blur, thr),
+    aimGun: (dir) => gun?.aim(dir),
     update(r, dt) {
       const slow = 1 - Math.exp(-dt / 0.25), climb = 1 - Math.exp(-dt / 0.6), hand = 1 - Math.exp(-dt / 0.05)
       s.turn += (r.turnRate - s.turn) * slow

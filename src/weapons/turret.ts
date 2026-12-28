@@ -27,6 +27,8 @@ export interface Turret {
    * （`world/turrets.ts` 匯出），彈丸在兩根之間輪替。
    */
   position: Vector3
+  /** 旋轉點到槍口多長，m。省略 = `BARREL_LENGTH`。座艙裡有細模型的那幾座照模型的長度 */
+  reach?: number
   /**
    * 射界錐的中心方向，機體座標單位向量。
    *
@@ -101,11 +103,15 @@ export function muzzleAt(skin: Vector3, axis: Vector3): Vector3 {
   return skin.clone().addScaledVector(axis, BARREL_PROTRUDE)
 }
 
+/** `mg15.glb` 的球座球心到槍口，m。填在 `Turret.reach`，彈丸才會從畫出來的管口出去 */
+export const MG15_REACH = 0.528
+
 /**
  * 砲塔的**旋轉點**，機體座標，寫進 `out` 並回傳。
  *
  * 【資料裡沒有這個量，這是推導出來的】`Turret` 只存槍口。旋轉點取
  * **畫出來那根槍管的後端** —— 也就是槍口沿 −axis 回走一整根 `BARREL_LENGTH`。
+ * 填了 `Turret.reach` 的回走那個長度，旋轉點就是槍座的球心，下面的換算不適用。
  *
  * 換算回蒙皮：槍口 = 蒙皮 + `BARREL_PROTRUDE`（0.45），所以旋轉點 =
  * 蒙皮 − 0.45，**在蒙皮內 0.45 m**。對一顆直徑約 0.9 m 的砲塔球來說那就是
@@ -116,7 +122,7 @@ export function muzzleAt(skin: Vector3, axis: Vector3): Vector3 {
  * 從旋轉點射的話，彈丸會從機身內部生出來。
  */
 export function turretPivot(t: Turret, out: Vector3): Vector3 {
-  return out.copy(t.position).addScaledVector(t.axis, -BARREL_LENGTH)
+  return out.copy(t.position).addScaledVector(t.axis, -(t.reach ?? BARREL_LENGTH))
 }
 
 /** 砲塔的中立位（`Turret.rest`，省略時是 `axis`）。回傳 spec 裡的同一個物件，呼叫端不能改它 */
@@ -128,7 +134,7 @@ export function turretRest(t: Turret): Vector3 {
  * 砲塔指向 `aim` 時的**槍口**，機體座標，寫進 `out` 並回傳。
  *
  * ```
- *   槍口 = 樞軸 + BARREL_LENGTH × aim
+ *   槍口 = 樞軸 + (reach ?? BARREL_LENGTH) × aim
  * ```
  *
  * 【這是「繞樞軸轉」與「繞管口轉」的分水嶺】`aim === axis` 時它恰好等於
@@ -138,9 +144,10 @@ export function turretRest(t: Turret): Vector3 {
  * **彈丸、槍管、槍焰三處都要用它**，各自寫一份遲早會有一份沒改到。
  */
 export function turretMuzzle(t: Turret, aim: Vector3, out: Vector3): Vector3 {
+  const reach = t.reach ?? BARREL_LENGTH
   return out.copy(t.position)
-    .addScaledVector(t.axis, -BARREL_LENGTH)
-    .addScaledVector(aim, BARREL_LENGTH)
+    .addScaledVector(t.axis, -reach)
+    .addScaledVector(aim, reach)
 }
 
 /**
