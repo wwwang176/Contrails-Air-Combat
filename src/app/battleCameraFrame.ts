@@ -73,7 +73,7 @@ export function updateBattleCameraFrame(
   world: Pick<World, 'bombDrag' | 'groundAt'>,
   terrain: Terrain,
   loopStepSeconds: number,
-  player: Pick<Combatant, 'aircraft'>,
+  player: Pick<Combatant, 'aircraft' | 'muzzleFlash'>,
   playerLoadout: Loadout | null,
   renderPos: Vector3,
   renderQuat: Quaternion,
@@ -184,6 +184,7 @@ export function updateBattleCameraFrame(
   )
   cameraShake.seated = seated
   stepCameraShake(cameraShake, worldSeconds)
+  for (let i = 0; i < player.muzzleFlash.length; i++) if (player.muzzleFlash[i]! > 0) cameraShake.gunfire = 1
 
   output.bombState = bombState
   output.bombTarget = bombTarget

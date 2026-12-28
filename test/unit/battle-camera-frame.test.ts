@@ -24,7 +24,7 @@ function fixture() {
   const output = createBattleCameraFrameOutput()
   const input = createInputState()
   const aircraft = new Aircraft(P51D)
-  const player = { aircraft }
+  const player = { aircraft, muzzleFlash: new Float32Array(2) }
   const world = { bombDrag: 0, groundAt: () => 0 }
   const terrain = { collisionHeightAt: () => 20 }
   const position = new Vector3(10, 1000, 20)
@@ -35,7 +35,7 @@ function fixture() {
       player, null, position, quaternion, bombPoint, output,
     )
   }
-  return { deps, output, input, aircraft, rig, world, position, quaternion, step }
+  return { deps, output, input, aircraft, player, rig, world, position, quaternion, step }
 }
 
 describe('戰鬥幀的鏡頭', () => {
@@ -85,6 +85,18 @@ describe('戰鬥幀的鏡頭', () => {
     f.input.godView = true
     f.step()
     expect(f.input.lookScale).toBe(1)
+  })
+
+  it('任何一挺槍口在亮就算開火，熄了之後自己收掉', () => {
+    const f = fixture()
+    f.step()
+    expect(f.deps.cameraShake.gunfire).toBe(0)
+    f.player.muzzleFlash[1] = 0.03
+    f.step()
+    expect(f.deps.cameraShake.gunfire).toBe(1)
+    f.player.muzzleFlash[1] = 0
+    for (let i = 0; i < 30; i++) f.step()
+    expect(f.deps.cameraShake.gunfire).toBe(0)
   })
 
   it('模擬暫停時，自由鏡頭照幀時間移動', () => {

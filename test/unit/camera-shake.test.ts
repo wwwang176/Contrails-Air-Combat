@@ -3,7 +3,7 @@ import { PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import {
   FLAK_SHAKE as CAMERA_FLAK_SHAKE, GROUND_KILL_SHAKE, GUN_LOST_SHAKE, KILL_SHAKE,
   HUD_SHAKE_FREQUENCY, HUD_SHAKE_MAX_ANGLE, HUD_SHAKE_MAX_SHIFT,
-  SEATED_SHAKE_LIMIT, SEATED_SHAKE_SHIFT, SHAKE_FREQUENCY, SHAKE_MAX_ANGLE, SHAKE_RANGE, SHAKE_SECONDS,
+  GUN_SHAKE_SECONDS, GUN_SHAKE_SHIFT, SEATED_SHAKE_LIMIT, SEATED_SHAKE_SHIFT, SHAKE_FREQUENCY, SHAKE_MAX_ANGLE, SHAKE_RANGE, SHAKE_SECONDS,
   addShake, applyCameraShake, createCameraShake, hudShakeAngle, hudShakeShiftX,
   hudShakeShiftY, ordnanceShakeScale, shakeNoise, stepCameraShake,
 } from '../../src/camera/cameraShake'
@@ -259,6 +259,30 @@ describe('applyCameraShake：疊在相機姿態上', () => {
       far = Math.max(far, cam.position.length())
     }
     expect(far).toBeGreaterThan(SEATED_SHAKE_SHIFT / 2)
+  })
+
+  it('座艙裡開火：只上下抖、不轉鏡頭，停火後收掉；機外不動', () => {
+    let far = 0
+    for (let i = 0; i < 400; i++) {
+      const s = createCameraShake()
+      s.gunfire = 1; s.seated = true; s.phase = i * 0.013
+      const cam = new PerspectiveCamera(65, 16 / 9, 1, 60000)
+      applyCameraShake(s, cam)
+      expect(cam.position.x).toBe(0)
+      expect(cam.position.z).toBe(0)
+      expect(cam.quaternion.w).toBe(1)
+      far = Math.max(far, Math.abs(cam.position.y))
+      s.seated = false
+      cam.position.set(0, 0, 0)
+      applyCameraShake(s, cam)
+      expect(cam.position.length()).toBe(0)
+    }
+    expect(far).toBeGreaterThan(GUN_SHAKE_SHIFT / 2)
+    expect(far).toBeLessThanOrEqual(GUN_SHAKE_SHIFT)
+    const s = createCameraShake()
+    s.gunfire = 1
+    stepCameraShake(s, GUN_SHAKE_SECONDS)
+    expect(s.gunfire).toBe(0)
   })
 
   it('機外的相機位置完全不動', () => {

@@ -56,6 +56,19 @@ export const SEATED_SHAKE_LIMIT = 0.35
  */
 export const SEATED_SHAKE_SHIFT = 0.02
 
+/**
+ * 自己開火時座艙的抖動：頭上下移動的上限，m。
+ *
+ * 【只移不轉】外面的景色與瞄準光環（在無限遠）不動，抖的是儀表板與窗框，不影響瞄準
+ */
+export const GUN_SHAKE_SHIFT = 0.004
+
+/** 開火抖動的頻率，Hz。比爆炸的震動快：要的是細碎，不是搖晃 */
+export const GUN_SHAKE_FREQUENCY = 25
+
+/** 停火後抖動多久收掉，s。比最慢的機砲兩發之間（約 0.1 s）長，連射時才不會一頓一頓 */
+export const GUN_SHAKE_SECONDS = 0.15
+
 /** 滾轉的幅度相對於偏航／俯仰的比例。滾轉搶戲，所以小一點 */
 export const SHAKE_ROLL_RATIO = 0.6
 
@@ -148,6 +161,8 @@ export interface CameraShake {
    * 搖晃會一閃一閃，而減速之後還會多晃 `SHAKE_SECONDS` 才停。
    */
   sustained: number
+  /** 自己的前射武器在開火，0…1。開火時寫成 1，`stepCameraShake` 收掉 */
+  gunfire: number
   /** 鏡頭在座艙裡：幅度改小（`SEATED_SHAKE_LIMIT`）。呼叫端每幀直接寫入 */
   seated: boolean
   /**
@@ -167,6 +182,7 @@ export function createCameraShake(): CameraShake {
       impact: { amplitude: 0, remaining: 0, seconds: 0 },
     },
     sustained: 0,
+    gunfire: 0,
     seated: false,
     phase: 0,
     reset() {
@@ -175,6 +191,7 @@ export function createCameraShake(): CameraShake {
         pulse.amplitude = 0; pulse.remaining = 0; pulse.seconds = 0
       }
       this.sustained = 0
+      this.gunfire = 0
       this.seated = false
       this.phase = 0
     },
@@ -259,6 +276,7 @@ export function stepCameraShake(shake: CameraShake, dt: number): void {
   shake.phase += dt
   const t = shake.trauma - dt / SHAKE_SECONDS
   shake.trauma = t > 0 ? t : 0
+  shake.gunfire = Math.max(0, shake.gunfire - dt / GUN_SHAKE_SECONDS)
   shake.cannon.muzzle.remaining = Math.max(0, shake.cannon.muzzle.remaining - dt)
   shake.cannon.impact.remaining = Math.max(0, shake.cannon.impact.remaining - dt)
 }
@@ -325,6 +343,10 @@ const SHAKE_V = new Vector3()
  * 很明顯，整場都在晃。
  */
 export function applyCameraShake(shake: CameraShake, camera: Camera): void {
+  if (shake.seated && shake.gunfire > 0) {
+    const y = GUN_SHAKE_SHIFT * shake.gunfire * shakeNoise(9, shake.phase * GUN_SHAKE_FREQUENCY)
+    camera.position.add(SHAKE_V.set(0, y, 0).applyQuaternion(camera.quaternion))
+  }
   const amplitude = shakeAmplitude(shake)
   const a = SHAKE_MAX_ANGLE * amplitude
   if (a <= 0) return
