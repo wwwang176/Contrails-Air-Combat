@@ -3,7 +3,7 @@ import { PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import {
   FLAK_SHAKE as CAMERA_FLAK_SHAKE, GROUND_KILL_SHAKE, GUN_LOST_SHAKE, KILL_SHAKE,
   HUD_SHAKE_FREQUENCY, HUD_SHAKE_MAX_ANGLE, HUD_SHAKE_MAX_SHIFT,
-  SHAKE_FREQUENCY, SHAKE_MAX_ANGLE, SHAKE_RANGE, SHAKE_SECONDS,
+  SEATED_SHAKE_LIMIT, SEATED_SHAKE_SHIFT, SHAKE_FREQUENCY, SHAKE_MAX_ANGLE, SHAKE_RANGE, SHAKE_SECONDS,
   addShake, applyCameraShake, createCameraShake, hudShakeAngle, hudShakeShiftX,
   hudShakeShiftY, ordnanceShakeScale, shakeNoise, stepCameraShake,
 } from '../../src/camera/cameraShake'
@@ -213,6 +213,24 @@ describe('shakeNoise：平滑、有界、平均為零', () => {
 })
 
 describe('applyCameraShake：疊在相機姿態上', () => {
+  it('座艙裡：小震動幾乎原樣，大爆炸不超過上限，鏡頭與 HUD 同比例', () => {
+    const at = (trauma: number, seated: boolean): [number, number] => {
+      const s = createCameraShake()
+      s.trauma = trauma; s.seated = seated; s.phase = 0.37
+      const cam = new PerspectiveCamera(65, 16 / 9, 1, 60000)
+      applyCameraShake(s, cam)
+      return [cam.quaternion.angleTo(new Quaternion()), Math.abs(hudShakeShiftX(s))]
+    }
+    for (const [trauma, low, high] of [[FLAK_SHAKE, 0.9, 1], [1, 0.2, SEATED_SHAKE_LIMIT]] as const) {
+      const out = at(trauma, false), inside = at(trauma, true)
+      for (const k of [0, 1] as const) {
+        expect(inside[k] / out[k]).toBeGreaterThan(low)
+        expect(inside[k] / out[k]).toBeLessThan(high + 0.01)
+      }
+    }
+    expect(srcOf('battleCameraFrame.ts')).toContain('cameraShake.seated = seated')
+  })
+
   it('沒有震動時姿態逐位元不動', () => {
     const s = createCameraShake()
     const cam = new PerspectiveCamera(65, 16 / 9, 1, 60000)
@@ -226,10 +244,24 @@ describe('applyCameraShake：疊在相機姿態上', () => {
   })
 
   /**
-   * 【只轉不移】座艙視角下平移相機會穿出座艙罩，而機外視角下會把機身推出
-   * 畫面。震動只給角度。
+   * 【機外只轉不移】平移會把機身推出畫面。
    */
-  it('相機位置完全不動', () => {
+  it('座艙裡頭會左右上下偏一點，不超過上限，也不前後動', () => {
+    let far = 0
+    for (let i = 0; i < 400; i++) {
+      const s = createCameraShake()
+      s.trauma = 1; s.seated = true; s.phase = i * 0.013
+      const cam = new PerspectiveCamera(65, 16 / 9, 1, 60000)
+      applyCameraShake(s, cam)
+      expect(Math.abs(cam.position.x)).toBeLessThanOrEqual(SEATED_SHAKE_SHIFT)
+      expect(Math.abs(cam.position.y)).toBeLessThanOrEqual(SEATED_SHAKE_SHIFT)
+      expect(cam.position.z).toBe(0)
+      far = Math.max(far, cam.position.length())
+    }
+    expect(far).toBeGreaterThan(SEATED_SHAKE_SHIFT / 2)
+  })
+
+  it('機外的相機位置完全不動', () => {
     const s = createCameraShake()
     addShake(s, 0, 0, 0, 1, ORIGIN)
     const cam = new PerspectiveCamera(65, 16 / 9, 1, 60000)

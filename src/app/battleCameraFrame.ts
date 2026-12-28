@@ -182,6 +182,7 @@ export function updateBattleCameraFrame(
     indicatedAirspeed(aircraft.diag.aero.tas, aircraft.diag.air.sigma)
       / aircraft.spec.limits.vne,
   )
+  cameraShake.seated = seated
   stepCameraShake(cameraShake, worldSeconds)
 
   output.bombState = bombState

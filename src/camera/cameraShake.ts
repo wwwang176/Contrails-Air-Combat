@@ -1,4 +1,4 @@
-import { Euler, Quaternion, type Camera, type Vector3 } from 'three'
+import { Euler, Quaternion, Vector3, type Camera } from 'three'
 import { DEG } from '../core/math'
 import { hash01 } from '../core/hash'
 
@@ -39,6 +39,22 @@ export const SHAKE_SECONDS = 1.2
  * 準星離開目標的話，玩家會覺得是操縱在飄而不是爆炸在震。
  */
 export const SHAKE_MAX_ANGLE = 3.75 * DEG
+
+/**
+ * 坐在座艙裡的震動上限，佔 `SHAKE_MAX_ANGLE` 的比例（約 1.3°）。
+ *
+ * 【小的照原樣、大的壓下來】超速與高砲的震動本來就只有 0.2° 左右，等比例縮小的話看不見；近處的
+ * 大爆炸照機外的幅度則會連儀表與瞄準具一起甩，讀不到也瞄不準。
+ */
+export const SEATED_SHAKE_LIMIT = 0.35
+
+/**
+ * 坐在座艙裡，頭被震得偏離座位多遠，m：最大的震動、單軸的上限。
+ *
+ * 只轉不移的話座艙與外面的景色一起動，看起來像整張畫面在抖；頭移動一點，近的儀表板與框架才會
+ * 跟遠方錯開。【不能大】眼睛離瞄準具與座艙罩只有幾十公分
+ */
+export const SEATED_SHAKE_SHIFT = 0.02
 
 /** 滾轉的幅度相對於偏航／俯仰的比例。滾轉搶戲，所以小一點 */
 export const SHAKE_ROLL_RATIO = 0.6
@@ -132,6 +148,8 @@ export interface CameraShake {
    * 搖晃會一閃一閃，而減速之後還會多晃 `SHAKE_SECONDS` 才停。
    */
   sustained: number
+  /** 鏡頭在座艙裡：幅度改小（`SEATED_SHAKE_LIMIT`）。呼叫端每幀直接寫入 */
+  seated: boolean
   /**
    * 噪聲的相位，秒。**與 `trauma` 分開，而且震動停了也照走** —— 歸零的話
    * 每一次爆炸都從噪聲的同一點開始，連續兩次會晃出一模一樣的軌跡。
@@ -149,6 +167,7 @@ export function createCameraShake(): CameraShake {
       impact: { amplitude: 0, remaining: 0, seconds: 0 },
     },
     sustained: 0,
+    seated: false,
     phase: 0,
     reset() {
       this.trauma = 0
@@ -156,6 +175,7 @@ export function createCameraShake(): CameraShake {
         pulse.amplitude = 0; pulse.remaining = 0; pulse.seconds = 0
       }
       this.sustained = 0
+      this.seated = false
       this.phase = 0
     },
   }
@@ -205,7 +225,8 @@ export function addCannonShake(
 /** 相機與 HUD 共用同一振幅；不同震源取最大值，保留原本炸彈與超速的平方曲線。 */
 function shakeAmplitude(shake: CameraShake): number {
   const s = Math.max(shake.trauma, shake.sustained)
-  return Math.max(s * s, pulseAmplitude(shake.cannon.muzzle), pulseAmplitude(shake.cannon.impact))
+  const a = Math.max(s * s, pulseAmplitude(shake.cannon.muzzle), pulseAmplitude(shake.cannon.impact))
+  return shake.seated ? SEATED_SHAKE_LIMIT * (1 - Math.exp(-a / SEATED_SHAKE_LIMIT)) : a
 }
 
 /**
@@ -290,10 +311,11 @@ export function hudShakeShiftY(shake: CameraShake): number {
 /** 熱路徑：每幀一次，不配置 */
 const SHAKE_Q = new Quaternion()
 const SHAKE_E = new Euler(0, 0, 0, 'YXZ')
+const SHAKE_V = new Vector3()
 
 /**
- * 把震動疊到相機姿態上。**只轉不移** —— 座艙視角下平移會穿出座艙罩，機外
- * 視角下會把機身推出畫面。
+ * 把震動疊到相機姿態上。**機外只轉不移** —— 平移會把機身推出畫面；座艙裡另外移動最多
+ * `SEATED_SHAKE_SHIFT`。
  *
  * 【一定要排在 `rig.update` 與 `applyBlend` 之後】那兩支每一幀從頭寫相機
  * 姿態，排在它們之前的震動會被整個蓋掉，而畫面上只是「沒有震動」。也因為
@@ -303,9 +325,16 @@ const SHAKE_E = new Euler(0, 0, 0, 'YXZ')
  * 很明顯，整場都在晃。
  */
 export function applyCameraShake(shake: CameraShake, camera: Camera): void {
-  const a = SHAKE_MAX_ANGLE * shakeAmplitude(shake)
+  const amplitude = shakeAmplitude(shake)
+  const a = SHAKE_MAX_ANGLE * amplitude
   if (a <= 0) return
   const t = shake.phase * SHAKE_FREQUENCY
+  if (shake.seated) {
+    // 通道 1–3 是轉動、4–6 是 HUD
+    const d = SEATED_SHAKE_SHIFT * amplitude / SEATED_SHAKE_LIMIT
+    camera.position.add(
+      SHAKE_V.set(d * shakeNoise(7, t), d * shakeNoise(8, t), 0).applyQuaternion(camera.quaternion))
+  }
   SHAKE_E.set(
     a * shakeNoise(2, t),
     a * shakeNoise(1, t),
