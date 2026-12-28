@@ -201,6 +201,13 @@ export interface HudFrame {
   cockpit: boolean
   /** 在座艙裡而且有瞄準具：不畫機首的十字，滑鼠圓圈縮成一點 */
   cockpitSight: boolean
+  /**
+   * 座艙裡從瞄準點往機首的虛線：另一端的位置（單位同 `aimX`，可以在畫面外）與濃淡，0 = 不畫。
+   * 由 `fillSeatedLink` 寫
+   */
+  linkX: number
+  linkY: number
+  linkAlpha: number
   /** 搖桿位置，−1…1，右、上為正（`InputState.stickX/stickY`） */
   stickX: number
   stickY: number
@@ -518,7 +525,7 @@ export function createHudFrame(): HudFrame {
     ps: 0, es: 0, throttle: 0, powerW: 0,
     aimX: 0, aimY: 0, aimVisible: true,
     stickMode: false, stickX: 0, stickY: 0,
-    cockpit: false, cockpitSight: false,
+    cockpit: false, cockpitSight: false, linkX: 0, linkY: 0, linkAlpha: 0,
     noseX: 0, noseY: 0, noseVisible: true,
     bombX: 0, bombY: 0, bombVisible: false, bombState: 'off',
     bombing: false, bombCapable: false, ordnance: null, releaseOk: false,

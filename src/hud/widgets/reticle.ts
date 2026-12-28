@@ -42,6 +42,9 @@ const LINK_WIDTH = 1
 const CROSS_GAP = 7
 const CROSS_REACH = 16
 
+/** 滑鼠圓圈的半徑，px（未乘 `L.scale`） */
+const AIM_RADIUS = 11
+
 /**
  * 搖桿指示的方框半寬（＝滿桿）與點的半徑，px（未乘 `L.scale`）。
  *
@@ -70,6 +73,35 @@ function drawStickGauge(ctx: CanvasRenderingContext2D, L: HudLayout, f: HudFrame
   ctx.beginPath()
   ctx.arc(L.cx + f.stickX * r, L.cy - f.stickY * r, STICK_DOT_RADIUS * L.scale, 0, Math.PI * 2)
   ctx.fill()
+}
+
+/** 瞄準點與機首之間的虛線，從 (x, y) 外 `gap` 處畫到 (tx, ty) */
+function drawLink(
+  ctx: CanvasRenderingContext2D, L: HudLayout, x: number, y: number, tx: number, ty: number, gap: number,
+): void {
+  const dx = tx - x, dy = ty - y, len = Math.hypot(dx, dy)
+  if (len <= gap) return
+  ctx.strokeStyle = HUD_COLORS.dim
+  // 【虛線的格也要乘 scale】線寬乘了而格沒乘的話，高解析度下虛線會
+  // 變成一條幾乎連續的線
+  ctx.lineWidth = LINK_WIDTH * L.scale
+  ctx.setLineDash([4 * L.scale, 4 * L.scale])
+  ctx.beginPath()
+  ctx.moveTo(x + (dx / len) * gap, y + (dy / len) * gap); ctx.lineTo(tx, ty)
+  ctx.stroke()
+  ctx.setLineDash([])
+}
+
+/** 座艙裡的那一條，見 `HudFrame.linkAlpha` */
+function drawSeatedLink(ctx: CanvasRenderingContext2D, L: HudLayout, f: HudFrame, gap: number): void {
+  if (f.linkAlpha <= 0) return
+  const before = ctx.globalAlpha
+  ctx.globalAlpha = before * f.linkAlpha
+  drawLink(
+    ctx, L, L.cx + f.aimX * L.unit, L.cy - f.aimY * L.unit,
+    L.cx + f.linkX * L.unit, L.cy - f.linkY * L.unit, gap * L.scale,
+  )
+  ctx.globalAlpha = before
 }
 
 /** 命中的 `X`，畫在 (nx, ny) */
@@ -105,6 +137,7 @@ const HEAT_RING_RADIUS = 9
 function drawSightedAim(ctx: CanvasRenderingContext2D, L: HudLayout, f: HudFrame): void {
   const x = f.aimVisible ? L.cx + f.aimX * L.unit : L.cx
   const y = f.aimVisible ? L.cy - f.aimY * L.unit : L.cy
+  drawSeatedLink(ctx, L, f, HEAT_RING_RADIUS)
   if (f.aimVisible) {
     ctx.fillStyle = stallColor(f)
     ctx.beginPath()
@@ -146,8 +179,9 @@ export function drawReticle(
     ctx.strokeStyle = stallColor(f)
     ctx.lineWidth = CIRCLE_WIDTH * L.scale
     ctx.beginPath()
-    ctx.arc(mx, my, 11 * L.scale, 0, Math.PI * 2)
+    ctx.arc(mx, my, AIM_RADIUS * L.scale, 0, Math.PI * 2)
     ctx.stroke()
+    drawSeatedLink(ctx, L, f, AIM_RADIUS)
   }
 
   // 飛機準星（十字），位於機首方向的投影處
@@ -176,19 +210,6 @@ export function drawReticle(
 
     // 兩準星之間的連線，強化「跟不上」的感受。從十字的缺口邊緣畫起；兩者
     // 近到還沒出缺口時不畫 —— 那時本來就對準了
-    const dx = mx - nx
-    const dy = my - ny
-    const len = Math.hypot(dx, dy)
-    if (f.aimVisible && len > gap) {
-      ctx.strokeStyle = HUD_COLORS.dim
-      // 【虛線的格也要乘 scale】線寬乘了而格沒乘的話，高解析度下虛線會
-      // 變成一條幾乎連續的線
-      ctx.lineWidth = LINK_WIDTH * L.scale
-      ctx.setLineDash([4 * L.scale, 4 * L.scale])
-      ctx.beginPath()
-      ctx.moveTo(nx + (dx / len) * gap, ny + (dy / len) * gap); ctx.lineTo(mx, my)
-      ctx.stroke()
-      ctx.setLineDash([])
-    }
+    if (f.aimVisible && !f.cockpit) drawLink(ctx, L, nx, ny, mx, my, gap)
   }
 }

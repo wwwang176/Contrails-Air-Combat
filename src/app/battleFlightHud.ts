@@ -1,4 +1,5 @@
-import { Quaternion, Vector3 } from 'three'
+import { Quaternion, Vector3, type PerspectiveCamera } from 'three'
+import { DEG, smoothstep } from '../core/math'
 import type { SceneContext } from '../render/scene'
 import type { HudFrame } from '../hud/types'
 import type { InputState } from '../input/InputState'
@@ -61,6 +62,42 @@ export function fillStickHud(
   if (input.stickActive) hudFrame.aimVisible = false
 }
 
+/** 座艙裡機首離瞄準點多少度開始出現虛線、到多少度完全出現。以內時畫面上看得到瞄準具 */
+const LINK_FROM = 45 * DEG, LINK_FULL = 50 * DEG
+/** 機首在畫面外時虛線畫多長，螢幕半高。超寬螢幕也到得了畫面邊緣 */
+const LINK_REACH = 4
+const TO_CAMERA = new Quaternion(), AIM = new Vector3(), NOSE = new Vector3()
+
+/**
+ * 座艙裡的虛線：瞄準點連向機首，看得出飛機會從哪一邊轉過來。
+ *
+ * 【機首在鏡頭後面也要對】轉過 90° 後機首的投影會翻到畫面另一側，不能直接連過去；改用兩個方向
+ * 之間的大圓在瞄準點上的走向，過了 90° 仍然連續
+ */
+export function fillSeatedLink(
+  hudFrame: Pick<HudFrame, 'cockpit' | 'aimVisible' | 'linkX' | 'linkY' | 'linkAlpha'>,
+  camera: Pick<PerspectiveCamera, 'quaternion' | 'fov'>, aimWorld: Vector3, orientation: Quaternion,
+): void {
+  hudFrame.linkAlpha = 0
+  if (!hudFrame.cockpit || !hudFrame.aimVisible) return
+  NOSE.set(0, 0, -1).applyQuaternion(orientation)
+  const alpha = smoothstep(LINK_FROM, LINK_FULL, NOSE.angleTo(aimWorld))
+  TO_CAMERA.copy(camera.quaternion).invert()
+  AIM.copy(aimWorld).applyQuaternion(TO_CAMERA)
+  NOSE.applyQuaternion(TO_CAMERA)
+  const dx = AIM.x * NOSE.z - NOSE.x * AIM.z, dy = AIM.y * NOSE.z - NOSE.y * AIM.z
+  const len = Math.hypot(dx, dy)
+  // 正對機尾時每個方向都一樣近，沒有線可畫
+  if (alpha <= 0 || AIM.z >= 0 || len < 1e-4) return
+  const half = Math.tan(camera.fov * DEG / 2)
+  const x = AIM.x / (-AIM.z * half), y = AIM.y / (-AIM.z * half)
+  let reach = LINK_REACH + Math.hypot(x, y)
+  if (NOSE.z < 0) reach = Math.min(reach, Math.hypot(NOSE.x / (-NOSE.z * half) - x, NOSE.y / (-NOSE.z * half) - y))
+  hudFrame.linkX = x + dx / len * reach
+  hudFrame.linkY = y + dy / len * reach
+  hudFrame.linkAlpha = alpha
+}
+
 /** 把飛行數據與操控狀態寫進已經配置好的 HUD 幀 */
 export function updateBattleFlightHud(
   deps: BattleFlightHudDependencies,
@@ -85,6 +122,7 @@ export function updateBattleFlightHud(
   hudFrame.aimY = probe.y
   hudFrame.aimVisible = probe.z < 1
   fillStickHud(hudFrame, input)
+  fillSeatedLink(hudFrame, ctx.camera, input.aimWorld, renderQuat)
 
   hudFrame.tas = aircraft.diag.aero.tas
   hudFrame.ias = indicatedAirspeed(aircraft.diag.aero.tas, aircraft.diag.air.sigma)
