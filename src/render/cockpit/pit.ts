@@ -1,7 +1,7 @@
 import {
-  DirectionalLight, DoubleSide, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, Plane, RepeatWrapping, Scene,
+  DirectionalLight, DoubleSide, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, Plane, Quaternion, RepeatWrapping, Scene,
   SRGBColorSpace, TextureLoader, Vector3,
-  type AmbientLight, type HemisphereLight, type Object3D, type Quaternion, type Texture, type WebGLRenderer,
+  type AmbientLight, type BufferGeometry, type HemisphereLight, type Object3D, type Texture, type WebGLRenderer,
 } from 'three'
 import { assetUrl } from '../../core/asset'
 import { DEG, clamp } from '../../core/math'
@@ -11,6 +11,8 @@ import { mirrorReflective } from '../environment'
 import type { Lights } from '../lighting'
 import { needleAngle, type CockpitConfig, type NeedleSource } from './config'
 import { DIALS, dialMask } from './dials'
+import { createDirtyGlass, OVERLAY, PIT_ORDER } from './glass'
+import type { GlassParts } from './glassGeometry'
 import { pitVolume, splitPit } from './pitGeometry'
 import { createPitMaterial, glowMarks } from './pitSkin'
 import { createSightMaterial } from './sight'
@@ -82,6 +84,48 @@ function stripInward(mesh: Mesh, [lo, hi]: NonNullable<CockpitConfig['pitBox']>)
   return out
 }
 
+/**
+ * 把自己的外觀模型分類給玻璃用（`glassGeometry.ts`）。座艙裡不畫的（黑色座艙槽、內裝自己有的窗框）
+ * 順便藏起來，座艙坑壁朝內的面拿掉。
+ *
+ * @param interior 內裝模型的根，矩陣要是新的
+ * @param keep 收下新做的幾何，由呼叫端釋放
+ */
+export function outerParts(
+  own: Object3D, interior: Object3D, cfg: CockpitConfig, keep: (g: BufferGeometry) => BufferGeometry,
+): Omit<GlassParts, 'saved'> {
+  const glass: Mesh[] = [], hidden: Mesh[] = [], skin: Mesh[] = [], frames: Mesh[] = []
+  own.traverse((o) => {
+    const mesh = o as Mesh
+    if (!mesh.isMesh) return
+    const mat = mesh.material as MeshStandardMaterial
+    if (mesh.userData['inwardShell'] === true) { mesh.visible = false; return }
+    if (mat.userData['propBlades'] !== undefined) return
+    if (mat.transparent) { glass.push(mesh); return }
+    // 窗框是唯一不透明又雙面的外觀材質
+    if (mat.side === DoubleSide) {
+      if (cfg.ownFrames === false) { mesh.visible = false; hidden.push(mesh); return }
+      frames.push(mesh)
+    }
+    if (cfg.pitBox !== undefined) {
+      const stripped = stripInward(mesh, cfg.pitBox)
+      if (stripped !== null) mesh.geometry = keep(stripped)
+    }
+    if (cfg.skinPosts === true && mesh.userData['part'] === undefined) skin.push(mesh)
+  })
+  // 從座艙裡看，玻璃的邊就是內裝的窗框與側壁上緣
+  for (const name of ['Frames', 'Tub']) {
+    interior.getObjectByName(name)?.traverse((o) => { if ((o as Mesh).isMesh) frames.push(o as Mesh) })
+  }
+  return { glass, hidden, skin, frames }
+}
+
+/** 玻璃的存檔；沒有就回 null（`glassGeometry.ts` 會當場算） */
+async function loadGlass(id: string): Promise<Uint8Array | null> {
+  const r = await fetch(assetUrl(`/cockpit/${id}_glass.bin`))
+  return r.ok ? new Uint8Array(await r.arrayBuffer()) : null
+}
+
 async function loadImage(name: string): Promise<Texture> {
   const t = await new TextureLoader().loadAsync(assetUrl(`/textures/cockpit/${name}.png`))
   t.flipY = false
@@ -95,9 +139,10 @@ async function loadImage(name: string): Promise<Texture> {
  * @param lights 世界的燈：方向、顏色與強度每次畫之前照抄
  */
 export async function createPit(id: string, cfg: CockpitConfig, own: AircraftModel, lights: Lights): Promise<Pit> {
-  const [faces, horizon, compass, gltf] = await Promise.all([
+  const [faces, horizon, compass, gltf, savedGlass] = await Promise.all([
     loadImage(id), loadImage(`${id}_horizon`), cfg.compass === true ? loadImage('compass') : null,
     createGltfLoader().loadAsync(assetUrl(`/models/${id}_cockpit.glb`)),
+    loadGlass(id),
   ])
   horizon.center.set(0.5, 0.5)
   if (compass !== null) compass.wrapS = RepeatWrapping
@@ -122,6 +167,7 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
     if (geo === null) return
     const m = new Mesh(keep(geo), material)
     m.castShadow = m.receiveShadow = true
+    m.renderOrder = PIT_ORDER.interior
     parent.add(m)
   }
   add(root, parts.fixed, plain)
@@ -145,7 +191,7 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
     if (name === 'CP_Reflector') {
       if (sight === null) continue
       mesh.material = sight
-      mesh.renderOrder = 5
+      mesh.renderOrder = PIT_ORDER.sight
     } else {
       const m = keep(new MeshStandardMaterial({
         map: name === 'CP_Horizon' ? horizon : compass, roughness: 0.6, side: DoubleSide,
@@ -154,6 +200,7 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
       glowMarks(m)
       mesh.material = m
       mesh.receiveShadow = true
+      mesh.renderOrder = PIT_ORDER.interior
     }
     root.add(mesh)
   }
@@ -164,6 +211,7 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
   }
 
   // ── 自己的機身：原本那圈黑色座艙槽拿掉，玻璃從裡面看幾乎透明 ──
+  // 【畫的順序】機身 → 螺旋槳殘影 → 玻璃 → 內裝，見 `glass.ts` 的 `OVERLAY`
   // 【材質都用自己的一份】與世界裡的同型機共用的話，同一份材質輪流在兩個燈數不同的場景裡畫，
   // three 每一幀要重算兩次該用哪支程式
   const wingClip = [new Plane(), new Plane()]
@@ -179,21 +227,22 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
     }
     return c
   }
+  root.add(own.group)
+  root.updateMatrixWorld(true)
+  const outer = outerParts(own.group, gltf.scene, cfg, keep)
+  const glass = keep(createDirtyGlass({ ...outer, saved: savedGlass }, root, cfg.eye))
+  if (!glass.fromSaved) console.warn(`座艙 ${id}：玻璃的存檔對不上模型，當場重算`)
   own.group.traverse((o) => {
     const mesh = o as Mesh
-    if (!mesh.isMesh) return
+    if (!mesh.isMesh || mesh.userData['inwardShell'] === true || outer.hidden.includes(mesh)) return
     const mat = mesh.material as MeshStandardMaterial
-    if (mesh.userData['inwardShell'] === true) { mesh.visible = false; return }
-    // 螺旋槳的殘影有自己的著色器與共用的參數，不能換
-    if (mat.userData['propBlades'] !== undefined) return
-    // 窗框是唯一不透明又雙面的外觀材質
-    if (cfg.ownFrames === false && !mat.transparent && mat.side === DoubleSide) { mesh.visible = false; return }
+    if (mat.userData['propBlades'] !== undefined) {
+      mesh.material = Object.assign(cloneOf(mat), OVERLAY)
+      mesh.renderOrder = PIT_ORDER.prop
+      return
+    }
     // 機身蒙皮也擋光，不然太陽會從側壁與地板的接縫漏進來
     mesh.castShadow = !mat.transparent
-    if (cfg.pitBox !== undefined && !mat.transparent) {
-      const stripped = stripInward(mesh, cfg.pitBox)
-      if (stripped !== null) mesh.geometry = keep(stripped)
-    }
     if (mesh.userData['part'] === 'wing0') {
       const w = keep(mat.clone())
       w.onBeforeCompile = mat.onBeforeCompile
@@ -209,11 +258,12 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
     if (mat.transparent) {
       c.opacity = 0.05
       c.roughness = 0.05
-      mesh.renderOrder = 6
+      Object.assign(c, OVERLAY)
+      mesh.renderOrder = PIT_ORDER.glass
     }
     mesh.material = c
   })
-  root.add(own.group)
+  root.add(glass.mesh)
 
   // ── 燈：與世界同方向，多一張影子，窗框的影子才會隨機身轉動掃過儀表板 ──
   const sun = new DirectionalLight()
@@ -254,8 +304,10 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
     alt_ft: 0, alt_m: 0, ias_kt: 0, ias_kmh: 0, climb_ms: 0, climb_kfpm: 0, map: 0, rpm: 0, turn_dps: 0, heading: 0,
   }
 
+  const toBody = new Quaternion()
   function prepare(rd: WebGLRenderer, body: Quaternion): void {
     root.quaternion.copy(body)
+    glass.sync(lights, toBody.copy(body).invert())
     // 裁切面吃世界座標，跟著機身轉
     wingClip[0]!.normal.set(1, 0, 0).applyQuaternion(body)
     wingClip[1]!.normal.set(-1, 0, 0).applyQuaternion(body)

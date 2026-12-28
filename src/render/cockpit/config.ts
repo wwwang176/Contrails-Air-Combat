@@ -43,6 +43,8 @@ export interface CockpitConfig {
   readonly clipX: number
   /** `false`：內裝自己有整套窗框，外觀模型的窗框不畫 */
   readonly ownFrames?: boolean
+  /** 外觀的窗柱或窗下緣有一部分是機身蒙皮、又跟內裝的窗框錯開幾公分：中間那條縫要補玻璃 */
+  readonly skinPosts?: boolean
   /** 外觀模型的座艙坑壁沒有獨立材質時給：這個範圍（兩個對角，機體座標，m）裡朝內的面不畫 */
   readonly pitBox?: readonly [readonly [number, number, number], readonly [number, number, number]]
   /** 進氣壓力與轉速在油門 0 與 1 時的讀數 */
