@@ -7,7 +7,7 @@ import { dbToGain } from '../../src/audio/curves'
 const { channels, FakeAudio } = vi.hoisted(() => {
   class FakeAudio {
     isPlaying = false
-    gain = { gain: { setValueAtTime: vi.fn(), setTargetAtTime: vi.fn() } }
+    gain = { connect: vi.fn(), disconnect: vi.fn(), gain: { setValueAtTime: vi.fn(), setTargetAtTime: vi.fn() } }
     setLoop = vi.fn()
     setFilter = vi.fn()
     setBuffer = vi.fn()
@@ -30,7 +30,8 @@ function fixture() {
   const playback = { muted: false, timeScale: 1 }
   const filter = { frequency: { setTargetAtTime: vi.fn() } }
   const lowpass = vi.fn(() => filter as unknown as BiquadFilterNode)
-  const audio = createSelfAudio(listener, buffers, makeup, playback, lowpass)
+  const buses = { outside: 'outside', engine: 'engine', wind: 'wind', guns: 'guns', direct: 'direct' } as unknown as Parameters<typeof createSelfAudio>[5]
+  const audio = createSelfAudio(listener, buffers, makeup, playback, lowpass, buses)
   return { audio, ctx, buffers, makeup, playback, filter, lowpass }
 }
 
@@ -53,6 +54,15 @@ describe('玩家的循環音', () => {
     expect(channels[1]!.play).toHaveBeenCalledOnce()
     expect(channels[1]!.setBuffer).toHaveBeenCalledOnce()
     expect(f.lowpass).toHaveBeenCalledOnce()
+  })
+
+  it('引擎、警笛、風聲各接到座艙隔音的那一組，警告不隔', () => {
+    fixture()
+    for (const [i, bus] of [[0, 'engine'], [1, 'wind'], [2, 'direct'], [3, 'engine']] as const) {
+      const g = channels[i]!.gain
+      expect(g.disconnect).toHaveBeenCalledOnce()
+      expect(g.connect.mock.calls).toEqual([[bus]])
+    }
   })
 
   it('各用自己的類別，套當下的補償增益、時間倍率與風聲截止頻率，不重新起播', () => {

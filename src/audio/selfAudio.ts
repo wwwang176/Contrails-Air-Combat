@@ -1,6 +1,7 @@
 import { Audio, type AudioListener } from 'three'
 import { CATEGORY, type Category } from './catalog'
 import { dbToGain } from './curves'
+import { CABIN_ROUTE, type CabinRoute } from './cabin'
 
 export type SelfSlot = 'engine' | 'wind' | 'warn' | 'siren'
 
@@ -27,12 +28,17 @@ export function createSelfAudio(
   makeup: ReadonlyMap<string, number>,
   playback: { readonly muted: boolean; readonly timeScale: number },
   lowpass: () => BiquadFilterNode,
+  /** 各組聲音的入口（`cabin.ts`） */
+  buses: Readonly<Record<CabinRoute, AudioNode>>,
 ) {
   const ctx = listener.context
   const selves = {} as Record<SelfSlot, SelfVoice>
   for (const slot of ['engine', 'wind', 'warn', 'siren'] as const) {
     const audio = new Audio(listener)
     audio.setLoop(true)
+    // three 建好時接在主輸出，改接到座艙隔音的那一組
+    audio.gain.disconnect()
+    audio.gain.connect(buses[CABIN_ROUTE[SELF_CATEGORY[slot]]])
     const filter = slot === 'wind' ? lowpass() : null
     if (filter !== null) audio.setFilter(filter)
     selves[slot] = { audio, filter, file: null, next: undefined, switchAt: 0, gain: 0 }

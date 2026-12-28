@@ -11,6 +11,7 @@ import { createUiAudio } from './uiAudio'
 import { createSelfAudio, type SelfSlot } from './selfAudio'
 import { dbToGain, soundArrived, voiceLoudnessDb } from './curves'
 import { createAirAbsorption, type AirRoute } from './airAbsorption'
+import { CABIN_ROUTE, createCabin, type CabinRoute } from './cabin'
 import {
   HDR_ABS_FLOOR_DB, HDR_EXEMPT, envelopeAt, hdrDuckDb, hdrFloorDb, stepLoudest,
 } from './dynamics'
@@ -95,10 +96,13 @@ export interface AudioEngine {
    * `gainDb` 是這一架自己的增益，疊在類別音量之上（預設 0）—— 音量隨狀態變的循環用（警笛隨空速）。
    * 它同時進 HDR 的響度估計；只改實際增益的話，一架很小聲的循環會被當成全音量，把別的聲音壓下去。
    * `cutoffHz` 是這個檔自己的音色上限（兩級低通），與距離的大氣吸收分開；省略 = 不過低通。
+   * `cabin` 是座艙隔音的組別，省略時照類別；自己機上的砲塔要走自己的槍那一組。
    */
   assign(pool: LoopPool, key: number, file: string, x: number, y: number, z: number, rate: number,
-    gainDb?: number, cutoffHz?: number): void
+    gainDb?: number, cutoffHz?: number, cabin?: CabinRoute): void
   endFrame(): void
+  /** 玩家是不是坐在座艙裡：外面的聲音變悶（`cabin.ts`）。每一幀都呼叫 */
+  setInsideCabin(inside: boolean): void
   /** 離開戰鬥：停掉所有聲音 */
   stopAll(): void
   /**
@@ -247,7 +251,8 @@ export function createAudioEngine(camera: Camera, ear: Vector3 = camera.position
   // 避免相機更新時觸發 AudioListener 的九條位置漸變，聲道並沒有 PannerNode 需要它們。
   const listener = new AudioListener()
   const ctx = listener.context
-  const airAbsorption = createAirAbsorption(ctx, listener.getInput())
+  const cabin = createCabin(ctx, listener.getInput())
+  const airAbsorption = createAirAbsorption(ctx, cabin.input.direct)
   const output = createAudioOutput(ctx, listener.gain)
   const { fadeIn, resetLimiter } = output
 
@@ -404,7 +409,7 @@ export function createAudioEngine(camera: Camera, ear: Vector3 = camera.position
     }
   }
 
-  const selfAudio = createSelfAudio(listener, buffers, makeup, playback, lowpass)
+  const selfAudio = createSelfAudio(listener, buffers, makeup, playback, lowpass, cabin.input)
 
   /** context 的播停：排隊依序、喚醒在手勢當下、已停不再停（`runControl.ts`） */
   const runControl = createRunControl(ctx, () => unlocked && !playback.muted && !paused)
@@ -494,6 +499,7 @@ export function createAudioEngine(camera: Camera, ear: Vector3 = camera.position
     // 【不定位的永遠在正中間】它跟著聽者走，不看座標
     if (loc) a.position.set(x, y, z)
     setCutoff(pick, cutoffHz, ctx.currentTime, 0)
+    pick.air.setOutput(cabin.input[CABIN_ROUTE[cat]])
     pick.air.setDistance(loc ? d * pick.airScale : 0, ctx.currentTime, true)
     a.setBuffer(buffer)
     // 【直接設，不漸變】setVolume 會從上一個聲音的音量爬 10 ms，爆炸、命中的起音會被削掉
@@ -614,7 +620,7 @@ export function createAudioEngine(camera: Camera, ear: Vector3 = camera.position
   }
 
   function assign(pool: LoopPool, key: number, file: string, x: number, y: number, z: number, rate: number,
-    gainDb = 0, cutoffHz = FULL_BAND): void {
+    gainDb = 0, cutoffHz = FULL_BAND, group: CabinRoute = CABIN_ROUTE[LOOP_CATEGORY[pool]]): void {
     const buffer = buffers.get(file)
     if (buffer === undefined || playback.muted) return
     const cat = LOOP_CATEGORY[pool]
@@ -637,6 +643,7 @@ export function createAudioEngine(camera: Camera, ear: Vector3 = camera.position
     v.extraDb = gainDb
     v.audio.position.set(x, y, z)
     const fresh = v.file !== file
+    v.air.setOutput(cabin.input[group])
     v.air.setDistance(d, now, fresh)
     // 【每次指派都要排】同一個聲道換播別的檔時，上一個檔的低通要拿掉
     setCutoff(v, cutoffHz, now, fresh ? 0 : 0.1)
@@ -762,6 +769,7 @@ export function createAudioEngine(camera: Camera, ear: Vector3 = camera.position
     beginFrame,
     assign,
     endFrame,
+    setInsideCabin: cabin.setInside,
     stopAll,
     meter,
   }

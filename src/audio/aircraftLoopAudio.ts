@@ -164,7 +164,8 @@ export function createAircraftLoopAudio(audio: Pick<AudioEngine, 'assign'>, cam:
       const p = positions[c.index]!
       const file = turretFile(t.weapon.id, t.guns)
       audio.assign('turret', c.index, file, p.x, p.y, p.z,
-        dopplerRate(p, c.aircraft.state.velocity, cam, camVel), turretGainDb(file), turretCutoffHz(file))
+        dopplerRate(p, c.aircraft.state.velocity, cam, camVel), turretGainDb(file), turretCutoffHz(file),
+        c === me ? 'guns' : 'outside')
     }
   }
 

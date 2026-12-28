@@ -24,17 +24,19 @@ export interface SpatialOutput {
 }
 
 export interface AirRoute extends SpatialOutput {
+  /** 濾完之後接到哪裡，省略時是建立時給的輸出。【換了就從頭接】只在起播前換，播到一半換會有接縫 */
+  setOutput(output: AudioNode): void
   setDistance(distance: number, now: number, immediate?: boolean): void
 }
 
 /**
- * 先定位、再依距離共用濾波。卷積是線性的：同一距離先混音再濾波與各自濾波後混音等價。
+ * 先定位、再依距離共用濾波（輸出不同的各用一份）。卷積是線性的：同一距離先混音再濾波與各自濾波後混音等價。
  * 單聲道濾波核會分別作用在左右聲道，不改變原本的立體聲定位。
  * 節點只在有聲道使用時接到輸出；空桶釋放卷積狀態，避免下一次播到上一聲的尾音。
  */
 export function createAirAbsorption(ctx: BaseAudioContext, output: AudioNode) {
   const buffers = new Map<number, AudioBuffer>()
-  const bins = new Map<number, { node: ConvolverNode; users: number }>()
+  const banks = new Map<AudioNode, Map<number, { node: ConvolverNode; users: number }>>()
   const routes: { sweep(now: number): void }[] = []
   let preparing: Promise<void> | undefined
 
@@ -48,31 +50,33 @@ export function createAirAbsorption(ctx: BaseAudioContext, output: AudioNode) {
     return result
   }
 
-  function acquire(index: number): ConvolverNode {
+  function acquire(to: AudioNode, index: number): ConvolverNode {
+    let bins = banks.get(to)
+    if (!bins) { bins = new Map(); banks.set(to, bins) }
     let bin = bins.get(index)
     if (!bin) {
       const node = ctx.createConvolver()
       node.normalize = false
       node.buffer = buffer(index)
-      node.connect(output)
+      node.connect(to)
       bin = { node, users: 0 }; bins.set(index, bin)
     }
     bin.users++
     return bin.node
   }
 
-  function release(index: number): void {
-    const bin = bins.get(index)!
+  function release(to: AudioNode, index: number): void {
+    const bins = banks.get(to)!, bin = bins.get(index)!
     if (--bin.users === 0) { bin.node.disconnect(); bins.delete(index) }
   }
 
   function createRoute(): AirRoute {
     const input = ctx.createGain()
     const branches = new Map<number, { node: GainNode; target: number; retireAt: number }>()
-    let awake = false, distance = 0
+    let awake = false, distance = 0, to = output
     function remove(index: number): void {
       const branch = branches.get(index)!
-      input.disconnect(branch.node); branch.node.disconnect(); branches.delete(index); release(index)
+      input.disconnect(branch.node); branch.node.disconnect(); branches.delete(index); release(to, index)
     }
     function sweep(now: number): void {
       for (const [index, branch] of branches) if (now >= branch.retireAt) remove(index)
@@ -84,7 +88,7 @@ export function createAirAbsorption(ctx: BaseAudioContext, output: AudioNode) {
       for (const [index, target] of targets) {
         if (target < 1e-6 || branches.has(index)) continue
         const node = ctx.createGain(); node.gain.value = 0
-        input.connect(node); node.connect(acquire(index))
+        input.connect(node); node.connect(acquire(to, index))
         branches.set(index, { node, target: -1, retireAt: Infinity })
       }
       for (const [index, branch] of branches) {
@@ -104,6 +108,12 @@ export function createAirAbsorption(ctx: BaseAudioContext, output: AudioNode) {
     routes.push({ sweep })
     return {
       input,
+      setOutput(value) {
+        if (value === to) return
+        for (const index of branches.keys()) remove(index)
+        to = value
+        if (awake) apply(ctx.currentTime, true)
+      },
       setDistance(value, now, immediate = false) {
         distance = value
         if (awake) apply(now, immediate)
@@ -128,6 +138,10 @@ export function createAirAbsorption(ctx: BaseAudioContext, output: AudioNode) {
       })()
     },
     update(now: number): void { for (const route of routes) route.sweep(now) },
-    get activeFilters(): number { return bins.size },
+    get activeFilters(): number {
+      let n = 0
+      for (const bins of banks.values()) n += bins.size
+      return n
+    },
   }
 }

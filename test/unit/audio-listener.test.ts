@@ -9,12 +9,13 @@ afterEach(() => {
 
 describe('音訊輸出與相機的分工', () => {
   it('相機更新不觸發 listener 的位置排程，聲道仍共用主輸出', () => {
-    const param = () => ({ value: 0, setTargetAtTime: vi.fn() })
-    const node = () => ({ connect: vi.fn(), disconnect: vi.fn() })
+    const param = () => ({ value: 0, setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() })
+    const node = () => ({ connect: vi.fn((to: unknown) => to), disconnect: vi.fn() })
     const ctx = {
       currentTime: 0, destination: {}, suspend: vi.fn(() => Promise.resolve()),
       createGain: vi.fn(() => ({ ...node(), gain: param() })),
-      createBiquadFilter: vi.fn(() => ({ ...node(), Q: param(), frequency: param() })),
+      createBiquadFilter: vi.fn(() => ({ ...node(), Q: param(), frequency: param(), gain: param() })),
+      createIIRFilter: vi.fn(node), sampleRate: 48000,
       createChannelSplitter: vi.fn(node), createChannelMerger: vi.fn(node),
     }
     vi.spyOn(ThreeAudioContext, 'getContext').mockReturnValue(ctx as unknown as AudioContext)

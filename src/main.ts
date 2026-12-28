@@ -1898,6 +1898,7 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
     releaseEnv,
   } = battleCameraFrameOutput
   updateAudio(worldSeconds)
+  audio.setInsideCabin(cockpit.active)
   if (cockpit.active !== wasSeated) {
     wasSeated = cockpit.active
     // 鏡頭瞬間換了位置，上一幀的畫面不能拿來算速度

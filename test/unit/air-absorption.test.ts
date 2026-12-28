@@ -80,6 +80,17 @@ describe('共用大氣濾波的生命週期', () => {
     expect(bank.activeFilters).toBe(1)
     a.sleep(); expect(bank.activeFilters).toBe(0)
   })
+  it('輸出不同的各用一份濾波，換輸出時舊的那一份釋放', () => {
+    const ctx = context(), bank = createAirAbsorption(ctx, ctx.createGain())
+    const a = bank.createRoute(), b = bank.createRoute(), other = ctx.createGain()
+    a.setDistance(500, 0); b.setDistance(500, 0); a.wake(); b.wake()
+    b.setOutput(other)
+    expect(bank.activeFilters).toBe(4)
+    a.setOutput(other)
+    expect(bank.activeFilters).toBe(2)
+    a.sleep(); b.sleep()
+    expect(bank.activeFilters).toBe(0)
+  })
   it('離開距離桶時回收極小權重的舊路徑，避免移動後累積負載', () => {
     const ctx = context(), bank = createAirAbsorption(ctx, ctx.createGain()), route = bank.createRoute()
     const lower = AIR_DISTANCES[30]!, upper = AIR_DISTANCES[31]!
