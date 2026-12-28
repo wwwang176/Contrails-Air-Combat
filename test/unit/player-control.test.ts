@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { PerspectiveCamera, Quaternion, Vector3 } from 'three'
+import { Euler, PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import { createPlayerControl } from '../../src/app/playerControl'
 import { createInputState } from '../../src/input/InputState'
 import { createCameraBlend } from '../../src/camera/cameraBlend'
@@ -9,6 +9,8 @@ import { World } from '../../src/world/World'
 import { Aircraft } from '../../src/aircraft/Aircraft'
 import { P51D } from '../../src/specs/p51d'
 import { STICK_GAIN } from '../../src/input/mouseStick'
+import { SEATED_PITCH_LIMIT, SEATED_YAW_LIMIT, seatAngles } from '../../src/input/aim'
+import { DEG } from '../../src/core/math'
 
 /**
  * 觸控層：預設有一根手指按著。`recentre` 照真的那一份，把手指現在的位置當成新的中心，位置歸零
@@ -44,6 +46,59 @@ function setup() {
   const step = () => control.stepPlayerControl(battle, player, world, 1 / 60)
   return { world, player, input, deps, control, battle, step }
 }
+
+describe('座艙裡的瞄準點極限', () => {
+  function seated() {
+    const { player, input, deps, step } = setup()
+    input.seated = true
+    const at = { yaw: 0, pitch: 0 }
+    const read = () => seatAngles(input.aimWorld, player.aircraft.state.orientation, at)
+    const push = (dx: number, dy: number) => {
+      // 畫面跟著瞄準點，與座艙裡一樣
+      read()
+      deps.rig.viewBase.setFromEuler(new Euler(at.pitch, at.yaw, 0, 'YXZ'))
+      input.aimDeltaX = dx
+      input.aimDeltaY = dy
+      step()
+      return read()
+    }
+    return { player, input, step, push }
+  }
+
+  it('一直往右推停在右邊的極限；到底後低頭再推也繞不到左邊；往回推馬上動', () => {
+    const { push } = seated()
+    for (let i = 0; i < 300; i++) push(0.1, 0)
+    expect(push(0.1, 0).yaw).toBeCloseTo(-SEATED_YAW_LIMIT, 4)
+    for (let i = 0; i < 200; i++) {
+      const at = push(0.1, -0.05)
+      expect(at.yaw).toBeLessThan(0)
+      expect(Math.abs(at.yaw)).toBeLessThan(SEATED_YAW_LIMIT + 1e-6)
+      expect(Math.abs(at.pitch)).toBeLessThan(SEATED_PITCH_LIMIT + 1e-6)
+    }
+    const before = push(0.1, 0).yaw
+    expect(push(-0.1, 0).yaw).toBeGreaterThan(before + 1 * DEG)
+  })
+
+  it('飛機自己轉動不推瞄準點', () => {
+    const { player, input, step } = seated()
+    input.aimWorld.set(0.5, 0, 0.8).normalize()
+    const before = input.aimWorld.clone()
+    player.aircraft.state.orientation.setFromAxisAngle(new Vector3(0, 0, 1), -80 * DEG)
+    step()
+    expect(input.aimWorld.distanceTo(before)).toBeLessThan(1e-9)
+  })
+
+  it('機外、座艙傾斜 0 與一半都沒有極限', () => {
+    for (const tilt of [null, 0, 0.5]) {
+      const { input, step } = setup()
+      input.seated = tilt !== null
+      input.headTilt = tilt ?? 1
+      input.aimWorld.set(0.5, 0, 0.8).normalize()
+      for (let i = 0; i < 40; i++) { input.aimDeltaX = 0.1; step() }
+      expect(input.aimWorld.x).toBeLessThan(0)
+    }
+  })
+})
 
 describe('玩家操控的切換', () => {
   it('進上帝視角立刻交給 AI，離開時還給手動操控', () => {

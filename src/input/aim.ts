@@ -1,4 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
+import { DEG, clamp } from '../core/math'
 import { makeScratch } from '../core/pool'
 
 const S = makeScratch(4, 1)
@@ -9,6 +10,65 @@ const BASIS = new Matrix4()
  * 滑鼠位移只轉四分之一 —— 瞄準中不會一推就把落點甩走。
  */
 export const BOMB_AIM_SCALE = 0.25
+
+/** 座艙裡脖子轉得到的範圍，rad：左右、低頭 */
+export const SEATED_YAW_LIMIT = 150 * DEG
+export const SEATED_PITCH_LIMIT = 80 * DEG
+/** 從頭頂往後仰最多到哪裡，rad：90° 是正上方，過了之後看到的是上下顛倒的機尾 */
+export const SEATED_LEAN_LIMIT = 150 * DEG
+
+/** 一個方向在機體裡的左右、上下角，rad */
+export interface SeatAngles {
+  yaw: number
+  pitch: number
+}
+
+/** 世界方向 → 機體裡的左右、上下角 */
+export function seatAngles(dirWorld: Vector3, orientation: Quaternion, out: SeatAngles): SeatAngles {
+  const a = S.v[0]!.copy(dirWorld).applyQuaternion(S.q[0]!.copy(orientation).invert())
+  out.yaw = Math.atan2(-a.x, -a.z)
+  out.pitch = Math.atan2(a.y, Math.hypot(a.x, a.z))
+  return out
+}
+
+/** 機體裡的左右、上下角 → 世界方向 */
+export function seatDirection(yaw: number, pitch: number, orientation: Quaternion, out: Vector3): Vector3 {
+  const c = Math.cos(pitch)
+  return out.set(-Math.sin(yaw) * c, Math.sin(pitch), -Math.cos(yaw) * c).applyQuaternion(orientation)
+}
+
+/** 畫面在座艙裡是倒的：從頭頂仰過去了 */
+export function leansOver(view: Quaternion, orientation: Quaternion): boolean {
+  return S.v[0]!.set(0, 1, 0).applyQuaternion(view).dot(S.v[1]!.set(0, 1, 0).applyQuaternion(orientation)) < 0
+}
+
+const NOW: SeatAngles = { yaw: 0, pitch: 0 }
+
+/**
+ * 視線從 `from` 移到 `dirWorld`，擋在脖子轉得到的範圍內。`from` 已經在範圍外時不拉回來，只是不能
+ * 再往外。
+ *
+ * @param leaned 這一刻的畫面在座艙裡是倒的（`leansOver`）：從頭頂仰過去看後面，左右的極限不擋
+ *
+ * 【左右的極限不隨上下角變】隨著變的話，低頭就能從底下繞到另一側
+ * 【左右角接著 `from` 算】只看新方向的話，繞過機尾的那一下會變成另一側的極限。熱路徑：不配置。
+ */
+export function holdInReach(
+  dirWorld: Vector3, orientation: Quaternion, from: Readonly<SeatAngles>, leaned: boolean,
+): void {
+  seatAngles(dirWorld, orientation, NOW)
+  const turn = Math.atan2(Math.sin(NOW.yaw - from.yaw), Math.cos(NOW.yaw - from.yaw))
+  // 左右角一步轉過半邊，就是這一步跨過了正上方
+  if (leaned || (Math.abs(turn) > Math.PI / 2 && from.pitch > 0)) {
+    const lowest = Math.min(Math.PI - SEATED_LEAN_LIMIT, from.pitch)
+    if (NOW.pitch < lowest) seatDirection(NOW.yaw, lowest, orientation, dirWorld)
+    return
+  }
+  const yawLimit = Math.max(SEATED_YAW_LIMIT, Math.abs(from.yaw))
+  const lowest = Math.min(-SEATED_PITCH_LIMIT, from.pitch)
+  const yaw = clamp(from.yaw + turn, -yawLimit, yawLimit), pitch = Math.max(NOW.pitch, lowest)
+  if (yaw !== from.yaw + turn || pitch !== NOW.pitch) seatDirection(yaw, pitch, orientation, dirWorld)
+}
 
 /**
  * 以瞄準方向本身建的水平座標系：−Z 是瞄準方向，右軸是水平的，上軸靠世界上方。
@@ -47,7 +107,7 @@ export function levelAimBasis(aim: Vector3, out: Quaternion): Quaternion {
  * 【為什麼沒有任何夾制】玩家可以自由轉。機首圓錐、畫面矩形、單幀位移上限
  * 那三道都是「準星不能離開畫面」這個前提的產物，而相機跟著瞄準點走
  * （見 camera/CameraRig 的 viewDir），準星恆在畫面正中央 —— 那個前提
- * 不存在。
+ * 不存在。座艙裡另外擋在脖子轉得到的範圍內（`holdInReach`）。
  *
  * 移掉圓錐的代價是瞄準點可以指到機身後方，指揮儀因此可能收到接近 180° 的
  * 誤差角。那個奇點（滾轉方向數學上不定）由指揮儀自己的遲滯處理，本來就

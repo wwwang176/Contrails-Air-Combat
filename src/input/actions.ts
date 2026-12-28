@@ -20,20 +20,19 @@ const LOOK_PITCH_LIMIT = 80 * (Math.PI / 180)
  * 自由視角轉一段，單位螢幕半高。滑鼠右鍵與觸控右半邊共用。
  *
  * 【死亡鏡頭下不轉】視線由 `deathCamAim` 接管，轉頭會把它從擊殺者身上拉走
- * 【座艙裡照畫面拖】畫面相對頭轉了一個角度時（`headTilt` 不是 1），拖曳方向先轉回去
+ * 【座艙裡只累積位移】視線由座艙鏡頭照畫面的上下左右轉（`camera/pilotHead.ts`），與推瞄準點同一套
  * 【望遠時慢下來】乘上 `lookScale`（1 / 望遠倍率）
  */
 export function slewLook(
-  state: Pick<InputState, 'dead' | 'lookYaw' | 'lookPitch' | 'lookScale' | 'head'>, dx: number, dy: number,
+  state: Pick<InputState, 'dead' | 'lookYaw' | 'lookPitch' | 'lookScale' | 'seated' | 'seatLookRight' | 'seatLookUp'>,
+  dx: number, dy: number,
 ): void {
   if (state.dead) return
-  const k = LOOK_SENSITIVITY * state.lookScale * (state.head === null ? 1 : SEATED_LOOK)
-  if (state.head !== null) {
-    const { viewRoll, pitch } = state.head
-    const c = Math.cos(viewRoll), s = Math.sin(viewRoll)
-    // 抬頭或低頭時，左右轉同樣角度在畫面上走得比較短
-    const near = Math.max(0.3, Math.cos(pitch + state.lookPitch));
-    [dx, dy] = [(dx * c + dy * s) / near, dy * c - dx * s]
+  const k = LOOK_SENSITIVITY * state.lookScale
+  if (state.seated) {
+    state.seatLookRight += dx * k * SEATED_LOOK
+    state.seatLookUp -= dy * k * SEATED_LOOK
+    return
   }
   state.lookYaw = clamp(state.lookYaw - dx * k, -LOOK_YAW_LIMIT, LOOK_YAW_LIMIT)
   state.lookPitch = clamp(state.lookPitch - dy * k, -LOOK_PITCH_LIMIT, LOOK_PITCH_LIMIT)

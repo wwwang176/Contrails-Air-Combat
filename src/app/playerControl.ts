@@ -8,7 +8,9 @@ import type { CameraRig } from '../camera/CameraRig'
 import { enterGodCamera, type GodCameraState, type GodCameraInput } from '../camera/godCamera'
 import { startBlend, type CameraBlend } from '../camera/cameraBlend'
 import { deathCamAim, enterDeathCam } from '../camera/deathCam'
-import { BOMB_AIM_SCALE, levelAimBasis, slewAimWorld } from '../input/aim'
+import {
+  BOMB_AIM_SCALE, holdInReach, leansOver, levelAimBasis, seatAngles, slewAimWorld, type SeatAngles,
+} from '../input/aim'
 import { centreStick, stepStick } from '../input/mouseStick'
 import type { TouchControls } from '../input/touch'
 import { headingFromOrientation } from '../core/attitude'
@@ -44,6 +46,8 @@ export function createPlayerControl({
   let wasDying = false
   let wasTouch = false
   let wasHeld = false
+  /** 這一幀滑鼠推之前，瞄準點在座艙裡的哪個方向 */
+  const aimedFrom: SeatAngles = { yaw: 0, pitch: 0 }
   const BOMB_AIM_BASIS = new Quaternion()
 
   /** 搖桿放回中心。觸控也要重設中心，否則下一幀照抄觸控又把按著的手指的位移灌回來 */
@@ -183,6 +187,9 @@ export function createPlayerControl({
         levelAimBasis(input.aimWorld, BOMB_AIM_BASIS), camera.fov * DEG,
       )
     } else {
+      // 脖子的極限只有畫面跟著機身時才有；其餘兩檔與機外一樣可以轉一整圈
+      const neck = input.seated && input.headTilt >= 1
+      if (neck) seatAngles(input.aimWorld, player.aircraft.state.orientation, aimedFrom)
       slewAimWorld(
         input.aimWorld, input.aimDeltaX, input.aimDeltaY,
         rig.viewBase, camera.fov * DEG,
@@ -191,6 +198,12 @@ export function createPlayerControl({
       // 同一個換算（位移 × 半個 FOV）
       const playerTurn = Math.hypot(input.aimDeltaX, input.aimDeltaY) * camera.fov * DEG / 2
       aimAssist.step(input.aimWorld, playerTurn, worldSeconds, player, world.combatants, rig.magnification)
+      // 【座艙裡只擋滑鼠與輔助推的這一段，飛機自己轉動不推瞄準點】推的話，飛機追著被自己推走的目標
+      // 多滾好幾圈，很久才追得上
+      if (neck) {
+        const seat = player.aircraft.state.orientation
+        holdInReach(input.aimWorld, seat, aimedFrom, leansOver(rig.viewBase, seat))
+      }
     }
     // 【只在一般飛行時吸】其餘分支的瞄準點不歸玩家管，離開時要放掉目標。滑鼠搖桿沒有
     // 瞄準點可推

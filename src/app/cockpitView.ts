@@ -10,7 +10,7 @@ import { COCKPITS } from '../render/cockpit/planes'
 import { indicatedAirspeed } from '../core/airspeed'
 import { attitudeFromOrientation, headingFromOrientation } from '../core/attitude'
 import { DEG } from '../core/math'
-import { PilotHead } from '../camera/pilotHead'
+import { PilotHead, type SeatLook } from '../camera/pilotHead'
 
 /**
  * # 座艙視角：載入、坐進去、每幀的鏡頭與第二趟
@@ -49,6 +49,7 @@ export interface CockpitView {
 
 export function createCockpitView(ctx: Pick<SceneContext, 'renderer' | 'camera' | 'lights' | 'hdr'>): CockpitView {
   const head = new PilotHead()
+  const look: SeatLook = { right: 0, up: 0, carried: false }
   let pit: Pit | null = null
   /** 手上這一份是哪一型、哪個塗裝；`wanted` 是最近一次要的 */
   let loaded = '', wanted = ''
@@ -105,14 +106,19 @@ export function createCockpitView(ctx: Pick<SceneContext, 'renderer' | 'camera' 
     ready: (spec) => pit !== null && loaded === wanted && loadedId === spec.id,
     place(camera, input, position, orientation, magnification, viewBase, seconds) {
       const [x, y, z] = COCKPITS[loadedId]!.eye
+      look.right = input.seatLookRight
+      look.up = input.seatLookUp
+      input.seatLookRight = input.seatLookUp = 0
+      // 搖桿與代飛的瞄準點就是機首，轉頭跟著座艙走；滑鼠瞄準的視線固定在世界裡
+      look.carried = input.stickActive || input.playerAi
       head.update(
-        orientation, input.aimWorld, input.lookYaw, input.lookPitch, input.headTilt,
+        orientation, input.aimWorld, input.lookActive ? look : null, input.headTilt,
         active ? seconds : 0, camera.quaternion, viewBase,
       )
       camera.position.set(x, y, z).applyQuaternion(orientation).add(position)
       camera.fov = 2 * Math.atan(Math.tan(input.cockpitFov * DEG / 2) / magnification) / DEG
       camera.updateProjectionMatrix()
-      input.head = head
+      input.seated = true
       active = true
     },
     seat(camera, position, orientation) {
@@ -123,7 +129,8 @@ export function createCockpitView(ctx: Pick<SceneContext, 'renderer' | 'camera' 
     },
     leave(input) {
       active = false
-      input.head = null
+      input.seated = false
+      input.seatLookRight = input.seatLookUp = 0
     },
     update(me, position, orientation, propRotation, seconds) {
       if (pit === null) return
