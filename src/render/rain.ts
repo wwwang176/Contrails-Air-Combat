@@ -111,7 +111,7 @@ export interface Rain {
    *
    * @param worldDt 這一幀世界前進的時間，s。**暫停時 0** —— 雨停在半空
    * @param frameDt 這一幀的真實時間，s
-   * @param stillView 雨絲照「鏡頭停著」畫，不跟鏡頭的移動轉 —— 上帝視角用
+   * @param stillView 雨絲照「鏡頭停著」畫，不跟鏡頭的移動轉 —— 上帝視角與開場導覽用
    * @param heightAt 地面（含海面）的高度。地上的水花靠它；省略 = 沒有水花
    */
   update(

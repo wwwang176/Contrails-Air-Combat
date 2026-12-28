@@ -54,6 +54,8 @@ export interface BattleSceneFrameDependencies {
   readonly emitFirePuff: (x: number, y: number, z: number) => void
   readonly burnBalloon: (x: number, y: number, z: number) => void
   readonly rainGroundAt: (x: number, z: number) => number
+  /** 鏡頭的移動不算風（上帝視角、開場導覽）：雨絲照停著的方向畫 */
+  readonly isStillCamera: () => boolean
   readonly renderPositions: readonly Vector3[]
   readonly renderQuaternions: readonly Quaternion[]
 }
@@ -75,7 +77,7 @@ export function updateBattleSceneFrame(
     muzzles, turretBarrels, turretMuzzles, flareLights, stepEffects,
     battleScenery, blastPresentation, wakes, vortex, spray,
     orderMarkers, sceneWeather, emitFirePuff,
-    burnBalloon, rainGroundAt,
+    burnBalloon, rainGroundAt, isStillCamera,
   } = deps
 
   // 【火災走畫面時間，不是物理子步】它是純裝飾 —— 與 `sparks.step` 同一條
@@ -154,8 +156,8 @@ export function updateBattleSceneFrame(
     objectiveRing.update(battle.mission.target, battle.mission.targetRadius, ctx.camera)
   }
   // 【雨跟著這一幀的鏡頭】雨絲的方向由雨自己算：雨滴這一幀在鏡頭眼裡移動了多少。
-  // 上帝視角不轉，照停著的方向畫
+  // 上帝視角與開場導覽不轉，照停著的方向畫
   if (sceneWeather.rain !== null) {
-    sceneWeather.rain.update(ctx.camera.position, worldSeconds, frameSeconds, input.godView, rainGroundAt)
+    sceneWeather.rain.update(ctx.camera.position, worldSeconds, frameSeconds, isStillCamera(), rainGroundAt)
   }
 }

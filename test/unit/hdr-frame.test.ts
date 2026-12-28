@@ -49,7 +49,7 @@ describe('輸出趟的片段著色器', () => {
       const src = hdrOutputFragment(fxaa)
       const decode = src.indexOf('sRGBTransferEOTF( vec4( encoded.rgb')
       const branch = src.indexOf('#if HDR_BLOOM')
-      const add = src.indexOf('texture2D( tBloom, vUv )')
+      const add = src.indexOf('texture2D( tBloom, at )')
       const exposure = src.indexOf('c *= uExposure')
       const curve = src.indexOf('#if HDR_CURVE')
       expect(decode).toBeGreaterThan(0)

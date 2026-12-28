@@ -49,7 +49,8 @@ import { createListenerMotion } from './audio/listenerMotion'
 import { createBattleAudioCues } from './audio/battleAudioCues'
 import { STRIKE_HEIGHT, applyFlash, createStorm, stepStorm } from './render/storm'
 import { rollThunder } from './audio/thunderVoice'
-import { createRain } from './render/rain'
+import { createRain, RAIN_VELOCITY } from './render/rain'
+import { createLensRain } from './render/lensRain'
 import { DAY_PALETTES, paletteOf, applyTimeOfDay, type TimeOfDay } from './render/timeOfDay'
 import { flatSeaCrashPolicy } from './world/seaCrash'
 import { arenaKills, createArenaState, SKIRMISH_ARENA, stepArena, type ArenaBounds } from './world/arena'
@@ -683,6 +684,8 @@ function prepareCockpit(): Promise<void> {
  */
 const smokeTexture = new TextureLoader().load(assetUrl('/textures/smoke.png'))
 const cameraSmoke = createCameraSmoke(smokeTexture)
+/** 鏡頭上的雨水。扭曲畫面要有畫面效果 */
+const lensRain = ctx.hdr === null ? null : createLensRain()
 // 【畫面效果開著時與場景同一趟畫】見 `cameraSmoke.attach`
 if (ctx.hdr !== null) cameraSmoke.attach(ctx.scene)
 
@@ -1089,6 +1092,7 @@ const battleSceneFrameDeps: BattleSceneFrameDependencies = {
   emitFirePuff,
   burnBalloon,
   rainGroundAt,
+  isStillCamera,
   renderPositions,
   renderQuaternions,
 }
@@ -1287,6 +1291,8 @@ function leaveBattle(): void {
  * 這裡只是不讓它們留在選單的短片裡 —— 上一場的艦隊會開進短片的畫面。
  */
 function clearBattleScenery(): void {
+  lensRain?.clear()
+  ctx.hdr?.setLensRain(null)
   battleScenery.clearModels()
   sceneWeather.clear()
 }
@@ -1792,6 +1798,34 @@ function updateAudio(worldSeconds: number): void {
     input.godView || missionIntro.busy, hudFrame.arenaShow && arena.outside,
     0.5 + 0.5 * missionIntro.returnWeight)
 }
+/**
+ * 上帝視角與開場導覽的鏡頭當作架著不動的攝影機：它的移動不是風，雨絲與鏡頭上的水照沒有風的
+ * 樣子落下。導覽結束滑回玩家的那一段也算，那時鏡頭一秒飛好幾公里
+ */
+function isStillCamera(): boolean {
+  return input.godView || missionIntro.busy
+}
+/** 鏡頭上的水屬於哪個鏡頭：導覽的第幾個、-1 = 跟著玩家、-2 = 上帝視角。換了就把舊的水拿掉 */
+let lensShot = -1
+const lensWind = new Vector3()
+/** 下雨時鏡頭會淋濕。坐在座艙裡時鏡頭在玻璃後面，是乾的 */
+function updateLensRain(worldSeconds: number): void {
+  if (lensRain === null) return
+  if (sceneWeather.rain === null || cockpit.active) {
+    lensRain.clear()
+    ctx.hdr!.setLensRain(null)
+    return
+  }
+  const shot = input.godView ? -2 : missionIntro.shotIndex
+  if (shot !== lensShot) lensRain.clear()
+  lensShot = shot
+  // 雨相對鏡頭的速度扣掉雨自己落下的，剩下的就是風
+  if (isStillCamera()) lensWind.set(0, 0, 0)
+  else lensWind.copy(sceneWeather.rain.uniforms.uRel.value).sub(RAIN_VELOCITY)
+  lensRain.update(lensWind, ctx.camera, worldSeconds)
+  lensRain.render(ctx.renderer, canvas.width, canvas.height)
+  ctx.hdr!.setLensRain(lensRain.texture)
+}
 /** 把戰場畫到畫布，坐在座艙裡時再疊上座艙。暫停時只重畫也走這裡 */
 function drawBattle(): void {
   const overlay = cockpit.active ? cockpit.overlay : null
@@ -1974,6 +2008,7 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
   )
 
   cameraSmoke.update(ctx.scene, ctx.camera, frameSeconds, worldSeconds)
+  updateLensRain(worldSeconds)
   fillBattleMotion(!input.godView && !missionIntro.active)
   drawBattle()
 

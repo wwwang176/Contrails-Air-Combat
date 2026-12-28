@@ -96,6 +96,8 @@ export interface HdrFrame {
    * 會動的東西、其中鏡頭跟著的那幾個。陣列由呼叫端持有、每幀重填；不配置記憶體
    */
   setMotion(frameSeconds: number, movers: readonly Object3D[], own: readonly Object3D[]): void
+  /** 鏡頭上的水的折射圖（`lensRain.ts`）；null = 鏡頭是乾的 */
+  setLensRain(map: Texture | null): void
   /** 下一幀當作沒有上一幀（換畫面、定格）：不糊 */
   resetMotion(): void
   /** 輸出趟的場景與相機：暖機時編譯用 */
@@ -165,16 +167,28 @@ uniform float uKnee;
 uniform sampler2D tBloom;
 uniform float uBloomStrength;
 uniform sampler2D tAdapt;
+uniform sampler2D tLensRain;
+uniform float uLensRain;
 varying vec2 vUv;
 ${ShaderChunk.tonemapping_pars_fragment}
 ${KNEE_GLSL}
 ${fxaa ? fxaaFunctions(FXAAShader.fragmentShader) : ''}
 void main() {
-  vec4 encoded = ${fxaa ? 'ApplyFXAA( tDiffuse, resolution, vUv )' : 'texture2D( tDiffuse, vUv )'};
+  vec2 at = vUv;
+  float water = 1.0;
+  if ( uLensRain > 0.0 ) {
+    // 鏡頭上的水（lensRain.ts）：RG 是折射方向、B 是明暗，都乘過 A
+    vec4 w = texture2D( tLensRain, vUv );
+    vec2 bend = ( 2.0 * w.rg - w.a ) * uLensRain;
+    at = clamp( vUv + bend * vec2( resolution.x / resolution.y, 1.0 ), 0.001, 0.999 );
+    water = 1.0 + 1.7 * ( w.b - 0.5 * w.a );
+  }
+  vec4 encoded = ${fxaa ? 'ApplyFXAA( tDiffuse, resolution, at )' : 'texture2D( tDiffuse, at )'};
   vec3 c = sRGBTransferEOTF( vec4( encoded.rgb, 1.0 ) ).rgb;
   #if HDR_BLOOM
-    c += uBloomStrength * texture2D( tBloom, vUv ).rgb;
+    c += uBloomStrength * texture2D( tBloom, at ).rgb;
   #endif
+  c *= water;
   c *= uExposure;
   #if HDR_AUTO_EXPOSURE
     // 自動曝光的倍率（autoExposure.ts 的 g）
@@ -223,6 +237,9 @@ export function hdrSupported(): boolean {
   }
 }
 
+/** 鏡頭上的水最多把畫面扭到多遠以外，畫面高的幾分之幾 */
+const LENS_BEND = 0.14
+
 /** 裝置支援的半浮點取樣數 */
 function supportedSamples(renderer: WebGLRenderer): number[] {
   const gl = renderer.getContext() as WebGL2RenderingContext
@@ -258,6 +275,8 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
       tBloom: { value: bloom.texture },
       uBloomStrength: { value: options.bloomStrength },
       tAdapt: { value: exposure.texture },
+      tLensRain: { value: null as Texture | null },
+      uLensRain: { value: 0 },
       // `tonemapping_pars_fragment` 的曲線函式自己乘它；曝光已經由 uExposure 乘過
       toneMappingExposure: { value: 1 },
     },
@@ -458,6 +477,10 @@ export function createHdrFrame(renderer: WebGLRenderer, initial: Partial<HdrOpti
     },
     setMotion(frameSeconds, movers, own) {
       motion.setSources(frameSeconds, movers, own)
+    },
+    setLensRain(map) {
+      material.uniforms['tLensRain']!.value = map
+      material.uniforms['uLensRain']!.value = map === null ? 0 : LENS_BEND
     },
     resetMotion: () => motion.reset(),
     bloomMaterials: bloom.materials,
