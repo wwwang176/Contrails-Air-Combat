@@ -14,7 +14,7 @@ describe('選單背景換場', () => {
       sceneWeather: { storm: null, rain: null }, stepEffects,
       spray: { step() {} }, vortex: { step() {} }, steamEmission: { emitPlantSteam() {} }, fireCrowd: { ground: [] },
       groundFires: {}, shipFires: {}, wakes: { bindOcean() {}, step() {} }, noShips: [], emitFirePuff() {},
-      rainGroundAt: () => 0, updateFireCrowd() {}, stepGroundFires() {}, playThunder() {}, motionMovers: [],
+      rainGroundAt: () => 0, updateFireCrowd() {}, stepGroundFires() {}, playThunder() {}, updateLensRain() {}, motionMovers: [],
     } as unknown as MenuBackgroundFrameDeps)(0.1, 4)
     expect(render).not.toHaveBeenCalled()
     expect(stepEffects).toHaveBeenCalledWith(0, 4, terrain, 4)
@@ -47,7 +47,7 @@ describe('選單背景換場', () => {
       spray: { step() {} }, vortex: { step() {} }, reelTrackDust: { step() {} },
       steamEmission: { emitPlantSteam }, fireCrowd: { ground: [] },
       groundFires: {}, shipFires: {}, wakes, noShips: [], emitFirePuff() {},
-      rainGroundAt() { return 0 }, updateFireCrowd() {}, stepGroundFires() {}, playThunder() {}, motionMovers: [],
+      rainGroundAt() { return 0 }, updateFireCrowd() {}, stepGroundFires() {}, playThunder() {}, updateLensRain() {}, motionMovers: [],
     } as unknown as MenuBackgroundFrameDeps
     const draw = createMenuBackgroundFrame(deps)
     draw(0.1, 4)

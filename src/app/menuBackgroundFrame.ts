@@ -35,6 +35,8 @@ export interface MenuBackgroundFrameDeps {
   readonly updateFireCrowd: typeof import('../render/fireCrowd').updateFireCrowd
   readonly stepGroundFires: typeof import('../render/groundFires').stepGroundFires
   readonly playThunder: (distance: number, bearing: number) => void
+  /** 鏡頭上的雨水。`seconds` 是這一幀短片走了多久 */
+  readonly updateLensRain: (seconds: number) => void
   /** 動態模糊的來源（`hdr.setMotion` 給的那一個陣列）；幀迴圈開頭已經清空 */
   readonly motionMovers: Object3D[]
 }
@@ -44,7 +46,7 @@ export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
   const {
     ctx, menuReel, getTerrain, getTerrainKind, sceneWeather, stepEffects, spray, vortex,
     steamEmission, fireCrowd, groundFires, shipFires, wakes, noShips, emitFirePuff,
-    rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, motionMovers,
+    rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, updateLensRain, motionMovers,
   } = deps
 
   return function drawMenuBackground(frameSeconds: number, elapsed: number): void {
@@ -75,6 +77,8 @@ export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
     }
     // 短片換段在 `update` 裡：要在它之後才收，不然收到的是已經拆掉的演員
     menuReel.fillMovers(motionMovers)
-    if (!menuReel.preparing) ctx.draw(ctx.scene, ctx.camera)
+    if (menuReel.preparing) return
+    updateLensRain(fx)
+    ctx.draw(ctx.scene, ctx.camera)
   }
 }

@@ -144,6 +144,8 @@ export interface MenuReel {
    * 秒數的話，慢動作裡的煙、火、曳光照常速散開，只有飛機在慢
    */
   readonly rate: number
+  /** 這一段的第幾個鏡頭。換了就是剪接，鏡頭的位移不是速度 */
+  readonly cut: number
   /** 這一段在飛的飛機（主模型與低模的根節點）接到 `out` 後面：動態模糊的來源。不配置記憶體 */
   fillMovers(out: Object3D[]): void
   /** 放到第幾段的哪一秒、鏡頭在哪看哪。量測與截圖用（每次讀都配置，不要在幀迴圈裡讀） */
@@ -726,6 +728,13 @@ export function createMenuReel(stage: ReelStage): MenuReel {
     get props() { return props },
 
     get rate() { return rate },
+
+    get cut() {
+      const cuts = shot?.cuts ?? []
+      let k = 0
+      while (k + 1 < cuts.length && cuts[k + 1]!.from <= t) k++
+      return k
+    },
 
     get preparing() { return preparing },
 

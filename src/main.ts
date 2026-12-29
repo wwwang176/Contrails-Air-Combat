@@ -1291,8 +1291,7 @@ function leaveBattle(): void {
  * 這裡只是不讓它們留在選單的短片裡 —— 上一場的艦隊會開進短片的畫面。
  */
 function clearBattleScenery(): void {
-  lensRain?.clear()
-  ctx.hdr?.setLensRain(null)
+  dryLens()
   battleScenery.clearModels()
   sceneWeather.clear()
 }
@@ -1805,15 +1804,40 @@ function updateAudio(worldSeconds: number): void {
 function isStillCamera(): boolean {
   return input.godView || missionIntro.busy
 }
-/** 鏡頭上的水屬於哪個鏡頭：導覽的第幾個、-1 = 跟著玩家、-2 = 上帝視角。換了就把舊的水拿掉 */
+/** 鏡頭上的水屬於哪個鏡頭：導覽的第幾個、-1 = 跟著玩家、-2 = 上帝視角、-10 以下 = 選單短片的鏡頭。換了就把舊的水拿掉 */
 let lensShot = -1
 const lensWind = new Vector3()
+/** 選單短片的鏡頭上一幀在哪 */
+const reelEye = new Vector3()
+function dryLens(): void {
+  lensShot = NaN
+  lensRain?.clear()
+  ctx.hdr?.setLensRain(null)
+}
+/** 照 `lensWind` 推進鏡頭上的水 */
+function wetLens(seconds: number): void {
+  lensRain!.update(lensWind, ctx.camera, seconds)
+  lensRain!.render(ctx.renderer, canvas.width, canvas.height)
+  ctx.hdr!.setLensRain(lensRain!.texture)
+}
+/** 選單短片：剪接的那一幀不知道鏡頭多快，先不畫水，下一幀開始就是淋濕的 */
+function updateReelLensRain(seconds: number): void {
+  if (lensRain === null || sceneWeather.rain === null) return
+  const eye = ctx.camera.position, shot = -10 - menuReel.cut
+  if (shot !== lensShot) {
+    dryLens()
+    lensShot = shot
+  } else if (seconds > 0) {
+    lensWind.subVectors(reelEye, eye).divideScalar(seconds)
+    wetLens(seconds)
+  }
+  reelEye.copy(eye)
+}
 /** 下雨時鏡頭會淋濕。坐在座艙裡時鏡頭在玻璃後面，是乾的 */
 function updateLensRain(worldSeconds: number): void {
   if (lensRain === null) return
   if (sceneWeather.rain === null || cockpit.active) {
-    lensRain.clear()
-    ctx.hdr!.setLensRain(null)
+    dryLens()
     return
   }
   const shot = input.godView ? -2 : missionIntro.shotIndex
@@ -1822,9 +1846,7 @@ function updateLensRain(worldSeconds: number): void {
   // 雨相對鏡頭的速度扣掉雨自己落下的，剩下的就是風
   if (isStillCamera()) lensWind.set(0, 0, 0)
   else lensWind.copy(sceneWeather.rain.uniforms.uRel.value).sub(RAIN_VELOCITY)
-  lensRain.update(lensWind, ctx.camera, worldSeconds)
-  lensRain.render(ctx.renderer, canvas.width, canvas.height)
-  ctx.hdr!.setLensRain(lensRain.texture)
+  wetLens(worldSeconds)
 }
 /** 把戰場畫到畫布，坐在座艙裡時再疊上座艙。暫停時只重畫也走這裡 */
 function drawBattle(): void {
@@ -2274,6 +2296,8 @@ function setMenuTimeOfDay(tod: TimeOfDay): void {
   ctx.hdr?.exposure.snap()
   syncFireSmokeLighting()
   sceneWeather.set(tod)
+  // 機庫沒有自己的雨水更新，留著的話展示的飛機前面還掛著水
+  dryLens()
 }
 
 window.addEventListener('resize', () => menuReel.relayout())
@@ -2283,7 +2307,7 @@ const drawMenuBackground = createMenuBackgroundFrame({
   ctx, menuReel, getTerrain: () => terrain, getTerrainKind: () => terrainKind,
   sceneWeather, stepEffects, spray, vortex,
   steamEmission, fireCrowd, groundFires, shipFires, wakes, noShips: NO_SHIPS, emitFirePuff,
-  rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, motionMovers,
+  rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, updateLensRain: updateReelLensRain, motionMovers,
 })
 
 /**

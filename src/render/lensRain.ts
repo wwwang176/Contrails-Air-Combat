@@ -185,6 +185,8 @@ export function createLensRain(rand: () => number = Math.random): LensRain {
   const flow = { x: 0, y: 0 }
   let aspect = 1
   let tanHalf = 1
+  /** 畫面中央比鏡頭正前方偏右多遠（畫面座標）。選單短片把主角讓到右邊，投影是偏的 */
+  let shift = 0
   let dry = true
 
   function clear(): void {
@@ -201,7 +203,7 @@ export function createLensRain(rand: () => number = Math.random): LensRain {
   /** 新的一顆打上來。沒打中就晚一點再試 */
   function land(i: number, wet: number, blown: number): void {
     const x = (rand() * 2 - 1) * aspect * 1.05, y = (rand() * 2 - 1) * 1.05
-    const share = lensWetness(wind, tanHalf, x, y)
+    const share = lensWetness(wind, tanHalf, x + shift, y)
     if (rand() > wet * share) {
       life[i] = 0
       age[i] = -0.05 - rand() * 0.15
@@ -233,7 +235,7 @@ export function createLensRain(rand: () => number = Math.random): LensRain {
       }
       const k = i * 4, runs = shape[k + 3] === 1
       const x = place[k]!, y = place[k + 1]!
-      lensFlow(wind, tanHalf, x, y, flow)
+      lensFlow(wind, tanHalf, x + shift, y, flow)
       // 風小時先黏住一下，再慢慢滑
       const start = Math.min(1, age[i]! / 0.35)
       const v = pace[i]! * (runs ? blown + (1 - blown) * start * start : BEAD_GRIP)
@@ -252,7 +254,7 @@ export function createLensRain(rand: () => number = Math.random): LensRain {
       shape[k] = size[i]! * (runs ? 1 / (1 + 0.25 * speed) : 1)
       shape[k + 1] = Math.min(1, age[i]! / 0.06) * Math.min(1, (1 - u) / 0.35)
         // 轉頭之後，原本在旁邊的水珠可能正好在風的來向
-        * Math.min(1, 2.5 * lensWetness(wind, tanHalf, x, y))
+        * Math.min(1, 2.5 * lensWetness(wind, tanHalf, x + shift, y))
       if (Math.abs(place[k]!) > aspect + 0.8 || Math.abs(place[k + 1]!) > 1.8) age[i] = life[i]!
     }
   }
@@ -266,6 +268,8 @@ export function createLensRain(rand: () => number = Math.random): LensRain {
       if (!(seconds > 0)) return
       aspect = camera.aspect
       tanHalf = Math.tan(camera.fov * Math.PI / 360)
+      const { view } = camera
+      shift = view !== null && view.enabled ? 2 * aspect * view.offsetX / view.fullWidth : 0
       material.uniforms['uAspect']!.value = aspect
       // 鏡頭的四元數反過來轉：世界 → 鏡頭
       wind.copy(rel)
