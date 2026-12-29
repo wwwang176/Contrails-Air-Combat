@@ -1959,6 +1959,7 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
   // 【閃電吃世界時間】暫停時 `worldSeconds` 是 0，天也不打雷
   if (sceneWeather.storm !== null) {
     applyFlash(ctx.lights, ctx.sky, DAY_PALETTES.storm, stepStorm(sceneWeather.storm, worldSeconds, playThunder))
+    sceneWeather.rain?.setSky(ctx.sky)
   }
 
   const aircraft = player.aircraft

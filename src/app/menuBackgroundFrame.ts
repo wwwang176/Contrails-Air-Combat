@@ -71,6 +71,7 @@ export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
     terrain.update(elapsed, ctx.camera.position.x, ctx.camera.position.z)
     if (sceneWeather.storm !== null) {
       applyFlash(ctx.lights, ctx.sky, DAY_PALETTES.storm, stepStorm(sceneWeather.storm, fx, playThunder))
+      sceneWeather.rain?.setSky(ctx.sky)
     }
     if (sceneWeather.rain !== null) {
       sceneWeather.rain.update(ctx.camera.position, fx, frameSeconds, false, rainGroundAt)

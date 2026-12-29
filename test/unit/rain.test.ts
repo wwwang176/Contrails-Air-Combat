@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Vector3 } from 'three'
+import { Vector3, type ShaderMaterial } from 'three'
 import {
   createRain, rainApparentVelocity, RAIN_VELOCITY, SPLASH_CONE, SPLASH_HEIGHT, SPLASH_RADIUS,
 } from '../../src/render/rain'
@@ -123,58 +123,59 @@ describe('每幀寫進 shader 的數字', () => {
     }
   })
 
-  /** 一朵水花最遠濺出去多少，m：拋物線射程 4 × 最高點 × tan(錐的半頂角) */
-  const MAX_RUN = 4 * SPLASH_HEIGHT[1] * Math.tan(SPLASH_CONE)
 
-  it('地上的水花：鏡頭低空時出現在正下方的圓內、貼著地面彈起不超過上限', () => {
+  it('地上的水花：鏡頭低空時落在正下方的圓內、貼著地面', () => {
     const rain = createRain()
     try {
       const ground = (x: number, z: number): number => 20 + 0.1 * x - 0.05 * z
       const cam = new Vector3(300, 70, -200)
       rain.update(cam, DT, DT, false, ground)
       expect(rain.splash.visible).toBe(true)
-      const p = rain.splash.geometry.getAttribute('position')
+      const p = rain.splash.geometry.getAttribute('aBase')
       expect(p.count).toBeGreaterThan(100)
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i)
         const z = p.getZ(i)
-        expect(Math.hypot(x - cam.x, z - cam.z)).toBeLessThanOrEqual(SPLASH_RADIUS + MAX_RUN)
-        // 【斜坡上】濺出去之後那一點的地面高度差最多 |坡度| × 射程
-        const h = p.getY(i) - ground(x, z)
-        expect(h).toBeGreaterThanOrEqual(-0.12 * MAX_RUN - 1e-4)
-        expect(h).toBeLessThanOrEqual(SPLASH_HEIGHT[1] + 0.12 * MAX_RUN + 1e-4)
+        expect(Math.hypot(x - cam.x, z - cam.z)).toBeLessThanOrEqual(SPLASH_RADIUS + 1e-3)
+        expect(p.getY(i)).toBeCloseTo(ground(x, z), 3)
       }
     } finally {
       rain.dispose()
     }
   })
 
-  it('水花往旁邊濺（錐裡隨機的方向），而且不會濺得比錐的射程遠', () => {
+  it('水珠往四面八方濺，彈起的高度與射程不超過錐的範圍', () => {
+    const rain = createRain()
+    try {
+      const d = rain.splash.geometry.getAttribute('position')
+      const dirs = new Set<number>()
+      for (let k = 0; k < d.count; k++) {
+        expect(d.getY(k)).toBeGreaterThanOrEqual(SPLASH_HEIGHT[0] - 1e-6)
+        expect(d.getY(k)).toBeLessThanOrEqual(SPLASH_HEIGHT[1] + 1e-6)
+        expect(Math.hypot(d.getX(k), d.getZ(k))).toBeLessThanOrEqual(4 * d.getY(k) * Math.tan(SPLASH_CONE) + 1e-6)
+        dirs.add(Math.floor(((Math.atan2(d.getZ(k), d.getX(k)) + Math.PI) / (2 * Math.PI)) * 4) % 4)
+      }
+      expect(dirs.size).toBe(4)
+    } finally {
+      rain.dispose()
+    }
+  })
+
+  it('水花錯開，壽命到了才換地方', () => {
     const rain = createRain()
     try {
       const cam = new Vector3(0, 30, 0)
+      const base = rain.splash.geometry.getAttribute('aBase')
       rain.update(cam, DT, DT, false, () => 0)
-      const a = Array.from(rain.splash.geometry.getAttribute('position').array)
-      rain.update(cam, DT / 4, DT, false, () => 0)
-      const b = Array.from(rain.splash.geometry.getAttribute('position').array)
-      let moved = 0
-      const dirs = new Set<number>()
-      for (let i = 0; i < a.length / 3; i++) {
-        const dx = b[i * 3]! - a[i * 3]!
-        const dz = b[i * 3 + 2]! - a[i * 3 + 2]!
-        const d = Math.hypot(dx, dz)
-        // 【同一朵才比】換了位置的那幾朵跳過
-        if (d > 1) continue
-        // 最快的一朵：射程除以最短壽命
-        expect(d).toBeLessThanOrEqual((MAX_RUN / 0.25) * (DT / 4) + 1e-5)
-        if (d > 1e-5) {
-          moved++
-          dirs.add(Math.floor(((Math.atan2(dz, dx) + Math.PI) / (2 * Math.PI)) * 8) % 8)
-        }
+      for (let n = 0; n < 5; n++) {
+        const before = Array.from(base.array)
+        rain.update(cam, DT, DT, false, () => 0)
+        let moved = 0
+        for (let i = 0; i < base.count; i++) if (base.getX(i) !== before[i * 3]) moved++
+        // 壽命 0.25～0.4 秒：一幀換掉的大約是二十分之一
+        expect(moved).toBeGreaterThan(0)
+        expect(moved).toBeLessThan(base.count * 0.15)
       }
-      expect(moved).toBeGreaterThan(100)
-      // 八個方位都有 —— 方向是隨機的，不是全部往同一邊
-      expect(dirs.size).toBe(8)
     } finally {
       rain.dispose()
     }
@@ -199,9 +200,11 @@ describe('每幀寫進 shader 的數字', () => {
     try {
       const cam = new Vector3(0, 30, 0)
       rain.update(cam, DT, DT, false, () => 0)
-      const before = Array.from(rain.splash.geometry.getAttribute('position').array)
+      const { uClock } = (rain.splash.material as ShaderMaterial).uniforms
+      const before = Array.from(rain.splash.geometry.getAttribute('aBase').array), clock = uClock!.value
       rain.update(cam, 0, DT, false, () => 0)
-      expect(Array.from(rain.splash.geometry.getAttribute('position').array)).toEqual(before)
+      expect(Array.from(rain.splash.geometry.getAttribute('aBase').array)).toEqual(before)
+      expect(uClock!.value).toBe(clock)
     } finally {
       rain.dispose()
     }
