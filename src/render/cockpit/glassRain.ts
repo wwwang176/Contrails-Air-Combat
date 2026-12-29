@@ -1,8 +1,9 @@
 import {
-  BackSide, BufferAttribute, CustomBlending, DstColorFactor, Mesh, OneFactor, ShaderMaterial, SrcColorFactor, Vector2, Vector3, ZeroFactor,
+  BackSide, BufferAttribute, CustomBlending, DstColorFactor, GreaterDepth, LessEqualDepth, Mesh, OneFactor, ShaderMaterial,
+  SrcAlphaFactor, SrcColorFactor, Vector2, Vector3, ZeroFactor,
   type BufferGeometry, type Texture,
 } from 'three'
-import { OVERLAY, PIT_ORDER } from './glass'
+import { PIT_ORDER } from './glass'
 
 /**
  * # 座艙玻璃上的雨水
@@ -15,10 +16,12 @@ import { OVERLAY, PIT_ORDER } from './glass'
  *
  * 窗框的背風面會積一點水：氣流翻過窗框之後，緊貼著框的那一條是停滯的（`shelter`）。
  *
- * 分兩次畫：
- * - 折射：讀世界那張畫面。【只畫在還沒有東西的像素】深度推到最遠，已經畫了自己機身的地方過不了；
- *   不然水痕底下的機首會變成後面的地面
- * - 明暗：底下是什麼就乘什麼，機身上也看得到水
+ * 分兩次畫，深度都推到最遠，照底下有沒有自己的機身分開，【同一個像素只算一次水】：
+ * - 後面是世界：折射與明暗一起。折射讀世界那張畫面，機身上不能這樣畫，不然水痕底下的機首會變成
+ *   後面的地面
+ * - 後面是自己的機身：只有明暗，底下是什麼就乘什麼
+ *
+ * 世界那張畫面讀不到時，明暗畫滿整片玻璃。
  */
 
 /** 空速 100 m/s 時，水在玻璃上一秒走多遠，m */
@@ -39,6 +42,7 @@ const WRAP = 1024
 
 const VERTEX = /* glsl */ `
 uniform vec2 uAxis;
+uniform bool uBehind;
 attribute vec3 curved, rim;
 attribute float shelter;
 varying vec3 vP, vN;
@@ -60,6 +64,8 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   #ifdef REFRACT
     gl_Position.z = gl_Position.w;
+  #else
+    if (uBehind) gl_Position.z = gl_Position.w;
   #endif
 }`
 
@@ -166,14 +172,15 @@ void main() {
   }
   if (w.z <= 0.003) discard;
   vec2 slope = w.x * vAcross + w.y * vAlong;
+  // 水是倒過來的小透鏡：上緣照到暗的地面，下緣照到亮的天空。1 = 不變
+  float light = -0.42 * slope.y + 0.16 * slope.x - 0.2 * smoothstep(0.6, 1.0, length(slope));
+  light = pow(max(0.05, 1.0 + 2.3 * light * w.z), 0.4545);
   #ifdef REFRACT
     vec2 size = vec2(textureSize(uWorld, 0));
     vec2 at = gl_FragCoord.xy / size - slope * w.z * 0.09 * vec2(size.y / size.x, 1.0);
-    gl_FragColor = vec4(texture2D(uWorld, clamp(at, 0.001, 0.999)).rgb, w.z);
+    gl_FragColor = vec4(texture2D(uWorld, clamp(at, 0.001, 0.999)).rgb * w.z, 1.0 - w.z) * light;
   #else
-    // 水是倒過來的小透鏡：上緣照到暗的地面，下緣照到亮的天空。0.5 = 不變
-    float light = -0.42 * slope.y + 0.16 * slope.x - 0.2 * smoothstep(0.6, 1.0, length(slope));
-    gl_FragColor = vec4(vec3(0.5 * pow(max(0.05, 1.0 + 2.3 * light * w.z), 0.4545)), 0.5);
+    gl_FragColor = vec4(vec3(0.5 * light), 0.5);
   #endif
 }`
 
@@ -223,9 +230,14 @@ export function createGlassRain(geometry: BufferGeometry, eye: readonly [number,
   const uniforms = {
     uAxis: { value: new Vector2(0, axisY) },
     uTravel: { value: 0 }, uSlide: { value: 0 }, uTime: { value: 0 }, uGust: { value: 0 }, uWorld: { value: null as Texture | null },
+    uBehind: { value: false },
   }
   const refract = new ShaderMaterial({
-    side: BackSide, toneMapped: false, ...OVERLAY, defines: { REFRACT: 1 },
+    side: BackSide, toneMapped: false, transparent: false, depthWrite: false,
+    // 輸出 + 底色 × 輸出的 alpha
+    blending: CustomBlending, blendSrc: OneFactor, blendDst: SrcAlphaFactor,
+    blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
+    defines: { REFRACT: 1 },
     uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT,
   })
   const shade = new ShaderMaterial({
@@ -255,6 +267,8 @@ export function createGlassRain(geometry: BufferGeometry, eye: readonly [number,
     setWorld(world) {
       uniforms.uWorld.value = world
       bent.visible = falling && world !== null
+      uniforms.uBehind.value = world !== null
+      shade.depthFunc = world !== null ? GreaterDepth : LessEqualDepth
     },
     dispose() {
       refract.dispose()
