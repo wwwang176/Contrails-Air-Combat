@@ -42,6 +42,26 @@ describe('固定地形合批', () => {
     material.dispose()
   })
 
+  it('遠的塊換成粗的那一級，靠近換回來，要畫的範圍跟著重排', () => {
+    const material = new MeshStandardMaterial(), scene = new Scene(), parent = new Group()
+    const blocks = [-100, 100].map(x => [1, 2].map(k => ({
+      geometry: new BoxGeometry(20, 10, 20, 3 - k, 1, 1).translate(x, 0, -100), error: k - 1, span: 0,
+    })))
+    const view = createTerrainBatch(blocks, material), batch = view.mesh as BatchedMesh
+    const camera = new PerspectiveCamera(60, 1, 1, 1e5)
+    const drawn = (z: number): number => {
+      camera.position.set(0, 0, z); camera.updateMatrixWorld(true)
+      batch.onBeforeRender({} as WebGLRenderer, scene, camera, batch.geometry, batch.material, parent)
+      const b = batch as unknown as { _multiDrawCounts: Int32Array; _multiDrawCount: number }
+      return b._multiDrawCounts.slice(0, b._multiDrawCount).reduce((sum, c) => sum + c, 0) / 3
+    }
+    // 細的箱子 2×12 − 8 = 20 個三角形，粗的 12 個（頂、底、前、後四面多切一刀）
+    expect(drawn(100)).toBe(40)
+    expect(drawn(5000)).toBe(24)
+    expect(drawn(100)).toBe(40)
+    view.dispose(); material.dispose()
+  })
+
   it('換用 clipmap 材質保留原著色器、uniform 參照與快取鍵，不重複包裝', () => {
     const original = new MeshStandardMaterial(), clip = new MeshStandardMaterial()
     const u = { value: 500 }, compile = vi.fn((shader: WebGLProgramParametersWithUniforms) => { shader.uniforms['uInner'] = u })

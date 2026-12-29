@@ -22,8 +22,11 @@ describe('農地的切塊 mesh', () => {
     let worst = 0
     for (const m of meshes) {
       const pos = m.geometry.getAttribute('position') as BufferAttribute
-      for (let i = 0; i < pos.count; i++) {
-        worst = Math.max(worst,
+      const side = (farm.field.size - 1) / FARM_CHUNKS + 1
+      // 前 FARM_CHUNKS² 個幾何是第 0 級；每一個的前 side² 個頂點是地面，之後是裙邊
+      for (let g = 0; g < FARM_CHUNKS * FARM_CHUNKS; g++) {
+        const { vertexStart } = (m as BatchedMesh).getGeometryRangeAt(g)!
+        for (let i = vertexStart; i < vertexStart + side * side; i++) worst = Math.max(worst,
           Math.abs(pos.getY(i) - farm.field.sample(pos.getX(i), pos.getZ(i))))
       }
     }
@@ -91,12 +94,6 @@ describe('農地的切塊 mesh', () => {
     for (let id = 0; id < batch.instanceCount; id++) {
       expect(batch.getBoundingSphereAt(batch.getGeometryIdAt(id), new Sphere())!.radius).toBeGreaterThan(0)
     }
-  })
-
-  it('三角形總數是 375² × 2', () => {
-    let tris = 0
-    for (const m of meshes) tris += m.geometry.getIndex()!.count / 3
-    expect(tris).toBe(375 * 375 * 2)
   })
 
   it('材質是平滑著色，而且注入了田的 GLSL', () => {

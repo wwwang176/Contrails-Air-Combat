@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, DataTexture, Group, MeshStandardMaterial,
+  DataTexture, Group, MeshStandardMaterial,
   NearestFilter, RGBAIntegerFormat, UnsignedByteType, Vector4,
   type Object3D, type WebGLProgramParametersWithUniforms,
 } from 'three'
@@ -12,7 +12,7 @@ import type { Season } from './season'
 import type { HeightFieldData } from '../world/heightfield'
 import { SCAR_ATLAS } from './battleScars'
 import { createTerrainBatch } from './terrainBatch'
-import { writeFieldNormal } from './groundGeometry'
+import { buildFarmTiles } from './farmTiles'
 import { matteGround } from './matteGround'
 
 /**
@@ -29,61 +29,14 @@ import { matteGround } from './matteGround'
  * 【明暗平滑過渡】每個頂點帶高度場在那一點的坡向，面與面之間內插。逐三角形著色的話，
  * 80 m 的格在緩坡上是一塊塊尖角的灰影，雪地上最明顯。
  *
- * 【為什麼切塊】5 × 5 = 25 塊，每塊 6 km 見方、各有包圍球，所以背對著的
- * 半張圖不會進畫面。合批後仍各自剔除，只集中提交可見區塊。
+ * 【為什麼切塊】每塊 1.2 km 見方、各有包圍球，背對著的不進畫面；遠的塊畫粗的網格
+ * （`farmTiles.ts`）。塊太大的話，近處要細的那一塊會把遠處一起拖細。合批後一次提交。
  */
 
-/** 每一邊切幾塊。375 格 ÷ 5 = 75 格／塊 = 6,000 m */
-export const FARM_CHUNKS = 5
+/** 每一邊切幾塊。375 格 ÷ 25 = 15 格／塊 = 1,200 m */
+export const FARM_CHUNKS = 25
 
 const ROUGHNESS = 0.95
-
-/** 一塊地的 geometry。`c0/r0` 是這一塊的起始格點索引，`n` 是格數 */
-function buildChunk(
-  field: HeightFieldData, c0: number, r0: number, n: number,
-): BufferGeometry {
-  const { size, cell, data } = field
-  const half = (size - 1) / 2
-  const nv = n + 1
-
-  const positions = new Float32Array(nv * nv * 3)
-  const normals = new Float32Array(nv * nv * 3)
-  for (let j = 0; j < nv; j++) {
-    const row = r0 + j
-    const z = (row - half) * cell
-    for (let i = 0; i < nv; i++) {
-      const col = c0 + i
-      const v = (j * nv + i) * 3
-      positions[v] = (col - half) * cell
-      positions[v + 1] = data[row * size + col]!
-      positions[v + 2] = z
-      writeFieldNormal(field, col, row, normals, v)
-    }
-  }
-
-  // 【對角線的方向必須跟著 heightfield.ts 的 sample】那裡是 a,c,b 與 b,c,d，
-  // 對角線是 b–c。動了這裡就要動那裡，否則格子內部兩份會分家 ——
-  // 而只比頂點的測試抓不到那件事
-  const indices = new Uint32Array(n * n * 6)
-  let k = 0
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
-      const a = j * nv + i
-      const b = a + 1
-      const c = a + nv
-      const d = c + 1
-      indices[k++] = a; indices[k++] = c; indices[k++] = b
-      indices[k++] = b; indices[k++] = c; indices[k++] = d
-    }
-  }
-
-  const geo = new BufferGeometry()
-  geo.setAttribute('position', new BufferAttribute(positions, 3))
-  geo.setIndex(new BufferAttribute(indices, 1))
-  geo.setAttribute('normal', new BufferAttribute(normals, 3))
-  geo.computeBoundingSphere()
-  return geo
-}
 
 /**
  * 把田的顏色注入一個 `MeshStandardMaterial`。**遠景環共用這一支** ——
@@ -161,15 +114,7 @@ export function createFarmGround(
   texture.needsUpdate = true
   applyFields(material, season, site, { texture, table }, open)
 
-  const n = (field.size - 1) / FARM_CHUNKS
-  const geometries: BufferGeometry[] = []
-  for (let j = 0; j < FARM_CHUNKS; j++) {
-    for (let i = 0; i < FARM_CHUNKS; i++) {
-      const geo = buildChunk(field, i * n, j * n, n)
-      geometries.push(geo)
-    }
-  }
-  const view = createTerrainBatch(geometries, material)
+  const view = createTerrainBatch(buildFarmTiles(field, FARM_CHUNKS), material)
   if (view.mesh !== null) group.add(view.mesh)
 
   return {

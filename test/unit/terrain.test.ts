@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { BatchedMesh } from 'three'
 import { preloadPlantScenery } from '../../src/render/geometry/ground/plantScenery'
+import { FARM_CHUNKS } from '../../src/render/farmGround'
 import { createTerrain } from '../../src/render/terrain'
 import { FAR_SEA_Y } from '../../src/render/oceanGeometry'
 import { gerstnerHeight } from '../../src/core/oceanWaves'
@@ -195,7 +196,7 @@ describe('內陸農地', () => {
     expect(t.object.children.length).toBe(4)
     expect(t.object.children[1]!.children.length).toBe(0)
     expect(t.object.children[2]!.children).toHaveLength(1)
-    expect((t.object.children[2]!.children[0] as BatchedMesh).instanceCount).toBe(25)
+    expect((t.object.children[2]!.children[0] as BatchedMesh).instanceCount).toBe(FARM_CHUNKS * FARM_CHUNKS)
   })
 
   /**
