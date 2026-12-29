@@ -1,3 +1,4 @@
+import type { Climate } from './floraTrees'
 import { Color } from 'three'
 import { type Season } from './season'
 import { type BattleScars } from './battleScars'
@@ -77,6 +78,8 @@ export interface SiteLayout {
    * 一起畫、一起烘進遠圖
    */
   readonly flora?: FloraSource
+  /** 樹與灌木照哪一種氣候。省略時照季節（`floraTrees.ts` 的 `SEASON_CLIMATE`） */
+  readonly climate?: Climate
   /** 道路的折線，世界座標 */
   readonly roads: readonly (readonly { readonly x: number; readonly z: number }[])[]
   /** 路寬，m */

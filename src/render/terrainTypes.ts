@@ -114,8 +114,7 @@ export interface Terrain {
    */
   describeAt?(x: number, z: number): readonly string[]
   /**
-   * 烘進地面的林子與屋頂、遠處的點共用的視角係數（`viewShade.ts`）。**沒有陸地的
-   * 地形沒有。** 同頁 A/B 經它的 `uViewShadeOn` 開關
+   * 烘進地面的林子的視角係數（`viewShade.ts`）。**只有內陸有。** 同頁 A/B 經它的 `uViewShadeOn` 開關
    */
   readonly viewShade?: ViewShade
   dispose(): void

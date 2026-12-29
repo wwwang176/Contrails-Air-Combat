@@ -3,7 +3,6 @@ import { ShaderLib, type InstancedMesh, type Material, type Points } from 'three
 import { createVegetationPools } from '../../src/render/vegetationPools'
 import { createVegetationRebuild } from '../../src/render/vegetationRebuild'
 import { createVegetation } from '../../src/render/vegetation'
-import { createViewShade } from '../../src/render/viewShade'
 import { createDrawnTiles, DRAWN_TILES_N, type DrawnTiles } from '../../src/render/drawnTiles'
 import { visibleRuns } from '../../src/render/cullRuns'
 import { createFloraBuffer, pushFlora, FloraKind, type FloraSource } from '../../src/core/floraBuffer'
@@ -43,9 +42,8 @@ function groups(pools: ReturnType<typeof createVegetationPools>, name: PoolName)
  * 另外第 2 格是新的一格（畫面上沒有）、一棟房子
  */
 function twoTiles(capacity = 16) {
-  const shade = createViewShade('summer')
   const cap = Object.fromEntries(POOL_NAMES.map((n) => [n, capacity])) as Record<PoolName, number>
-  const pools = createVegetationPools(cap, 'summer', 3, shade)
+  const pools = createVegetationPools(cap, 'summer', 3)
   const tiles = {
     slotBuf: [oneAt(0, FloraKind.BroadTree), oneAt(300, FloraKind.BroadTree), oneAt(600, FloraKind.House)],
     slotUsed: Uint8Array.of(1, 1, 1),
@@ -57,7 +55,7 @@ function twoTiles(capacity = 16) {
   }
   const stats = { overflow: 0, rebuilds: 0 }
   const rebuild = createVegetationRebuild(cap, tiles, pools, stats)
-  return { pools, rebuild, stats, done: () => { pools.dispose(); shade.dispose() } }
+  return { pools, rebuild, stats, done: () => { pools.dispose() } }
 }
 
 describe('重建分三組打包（vegetationRebuild）', () => {
@@ -310,10 +308,9 @@ describe('抖動交疊的材質', () => {
     return shader.fragmentShader
   }
 
-  it('淡入、淡出同一支門檻、比較相反；一般材質沒有丟棄', () => {
-    const shade = createViewShade('summer')
+  it('淡入、淡出同一支門檻、比較相反；一般材質不淡', () => {
     const cap = Object.fromEntries(POOL_NAMES.map((n) => [n, 16])) as Record<PoolName, number>
-    const pools = createVegetationPools(cap, 'summer', 2, shade)
+    const pools = createVegetationPools(cap, 'summer', 2)
     pools.setFade(0.3)
     const mesh = (pools.group.children[POOL_NAMES.indexOf('broadMid')] as InstancedMesh)
     const fadeIn = (mesh.children[3] as InstancedMesh).material as Material
@@ -322,14 +319,14 @@ describe('抖動交疊的材質', () => {
     const b = frag(fadeOut, ShaderLib.standard)
     expect(a).toContain('if (floraFadeThreshold(gl_FragCoord.xy) >= uFade) discard;')
     expect(b).toContain('if (floraFadeThreshold(gl_FragCoord.xy) < uFade) discard;')
-    expect(frag(mesh.material as Material, ShaderLib.standard)).not.toContain('discard')
+    // 照片板子本來就要照樹的外形挖空，那一種丟棄與淡化無關
+    expect(frag(mesh.material as Material, ShaderLib.standard)).not.toContain('floraFadeThreshold')
     const pts = pools.group.children[POOL_NAMES.indexOf('broadPoint')] as Points
-    const ptIn = frag((pts.children[3] as Points).material as Material, ShaderLib.points)
+    const ptIn = frag((pts.children[3] as Points).material as Material, ShaderLib.standard)
     expect(ptIn).toContain('if (floraFadeThreshold(gl_FragCoord.xy) >= uFade) discard;')
     // 淡完淡入組改回一般材質
     pools.setFade(null)
     expect((mesh.children[3] as InstancedMesh).material).toBe(mesh.material)
     pools.dispose()
-    shade.dispose()
   })
 })

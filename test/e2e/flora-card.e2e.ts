@@ -6,26 +6,15 @@
  * node node_modules/vite-node/vite-node.mjs test/e2e/flora-card.e2e.ts # 終端機二
  * ```
  *
- * 【為什麼一定要渲染】點的大小是 `gl_PointSize` 算的，而那條式子有四個因子
- * （`aSize`、`projectionMatrix[1][1]`、`size`、`scale / -mvPosition.z`）。
- * 拿掉任何一個，比值都還是對的 —— 錯的是絕對值。`glsl-compile.e2e.ts` 只
- * 編譯不執行，這幾種錯全部編得過。
+ * 【為什麼一定要渲染】點的大小是 `gl_PointSize` 照畫面高算的，算錯時照樣編得過 ——
+ * `glsl-compile.e2e.ts` 只編譯不執行。
  *
  * 【為什麼不用 headless】無頭 chromium 走 SwiftShader 的軟體實作。這一條量
  * 的是像素數與亮度，軟體實作其實夠用，但與其他 e2e 維持同一個口徑。
- *
- * 【變異驗證】把 `gl_PointSize` 的 `projectionMatrix[1][1]` 或 `* size`
- * 拿掉，「絕對像素數」必紅而「兩個距離的比值」照樣過。
  */
 import { chromium } from 'playwright'
 
 const URL = 'http://localhost:5190/'
-/** 與 fixture 的 `PROBE_FOV_DEG` 一致 */
-const FOV_DEG = 10
-const CANVAS = 512
-/** `broadPoint` 的點邊長，m —— `floraShapes.ts` 的 `POINT_SIZE` */
-const BROAD_POINT_M = Math.sqrt(10 * (30 - 10))
-
 interface Shot {
   pixels: number
   width: number
@@ -38,12 +27,6 @@ interface Shot {
 function ok(name: string, pass: boolean, detail: string): boolean {
   console.log(`  ${pass ? '通過' : '失敗'}  ${name.padEnd(30)} ${detail}`)
   return pass
-}
-
-/** 世界長度 `m` 在距離 `d` 處占幾個像素 */
-function expectPx(m: number, d: number): number {
-  const invTan = 1 / Math.tan((FOV_DEG * Math.PI) / 360)
-  return (m * invTan * (CANVAS / 2)) / d
 }
 
 async function main(): Promise<void> {
@@ -70,22 +53,18 @@ async function main(): Promise<void> {
         [az, pitch, dist, dpr],
       )
 
-    // ── 絕對像素數 ────────────────────────────────────
-    for (const d of [4000, 8000]) {
+    // ── 大小 ──────────────────────────────────────────
+    // 點貼的是同一株樹的照片：高度乘距離，兩級必須一樣
+    const card = await shot(30, 0, 2500)
+    for (const d of [4000, 6000]) {
       const s = await shot(30, 0, d)
-      const want = expectPx(BROAD_POINT_M, d)
-      console.log(`    ${d} m   ${s.width} × ${s.height} px（算出來是 ${want.toFixed(1)}）`)
-      // 【±2 px】點是整數像素的方塊，而 gl_PointSize 會被實作取整
-      allPass = ok(`${d} m 的點大小對得上公式`, Math.abs(s.width - want) <= 2,
-        `${s.width} 對 ${want.toFixed(1)} px`) && allPass
-      allPass = ok(`${d} m 的點是方的`, Math.abs(s.width - s.height) <= 1,
-        `${s.width} × ${s.height}`) && allPass
+      const want = (card.height * 2500) / d
+      allPass = ok(`${d} m 的點與照片板子一樣高`, Math.abs(s.height - want) <= 2,
+        `${s.height} 對 ${want.toFixed(1)} px`) && allPass
     }
 
     // ── DPR ───────────────────────────────────────────
-    // 【three 把 DPR 乘在 `size` uniform 上】把 `gl_PointSize = size;` 整條
-    // 換掉會漏掉它 —— DPR = 2 的螢幕上點只有一半大，而 DPR = 1 的機器上
-    // 完全正常。只量 DPR 1 的話這個錯抓不到
+    // 點的大小照正在畫的那張圖的像素高算；拿 CSS 高的話，DPR = 2 的螢幕上點只有一半大
     const one = await shot(30, 0, 4000, 1)
     const two = await shot(30, 0, 4000, 2)
     console.log(`    DPR 1 ${one.width} px　DPR 2 ${two.width} px`)
@@ -93,7 +72,6 @@ async function main(): Promise<void> {
       `${two.width} 對 ${one.width * 2}`) && allPass
 
     // ── 俯視 ──────────────────────────────────────────
-    // 【一片只繞 Y 轉的網格在這個角度會消失】俯角 −85° 時它是側面朝上
     const level = await shot(45, 0, 5000)
     const down = await shot(45, -85, 5000)
     console.log(`    平視 ${level.pixels} 個像素　俯角 −85° ${down.pixels} 個像素`)
@@ -102,21 +80,20 @@ async function main(): Promise<void> {
 
     // ── 跨門檻的亮度 ──────────────────────────────────
     // 【POINT_NEAR = 3000，但 LOD 是按格心算的】格心離樹最遠 177 m，所以
-    // 3,100 m 那一發其實還在中級 —— 兩邊都取樹冠的話這一條是空操作
+    // 3,100 m 那一發其實還是照片 —— 兩邊都取照片的話這一條是空操作
     //
-    // 【每個方位都要接得上】中級樹冠迎光暗、背光亮，點乘的是同一張視角係數表
-    // （`viewShade.ts`）。fixture 用正午的燈，太陽在 (−0.4, 0.8, 0.45)：眼睛在方位
-    // 139° 是迎著太陽看、−41° 是背著、49° 是側光；30° 是 `POINT_LIGHT` 校的那一個
+    // 【每個方位都要接得上】fixture 用正午的燈，太陽在 (−0.4, 0.8, 0.45)：眼睛在方位
+    // 139° 是迎著太陽看、−41° 是背著、49° 是側光
     const lum = (s: Shot): number => 0.2126 * s.r + 0.7152 * s.g + 0.0722 * s.b
     const views: readonly [string, number, number][] = [
-      ['迎光', 139, -10], ['側光', 49, -10], ['背光', -41, -10], ['校正方位', 30, -10], ['俯視', 139, -60],
+      ['迎光', 139, -10], ['側光', 49, -10], ['背光', -41, -10], ['斜側光', 30, -10], ['俯視', 139, -60],
     ]
     for (const [name, az, pitch] of views) {
       const mid = await shot(az, pitch, 2500)
       const pt = await shot(az, pitch, 3600)
       const lm = lum(mid)
       const lp = lum(pt)
-      console.log(`    ${name.padEnd(4)} 中級樹冠 ${lm.toFixed(1)}　點 ${lp.toFixed(1)}`)
+      console.log(`    ${name.padEnd(4)} 照片 ${lm.toFixed(1)}　點 ${lp.toFixed(1)}`)
       allPass = ok(`${name}過門檻時亮度接得上`, Math.abs(lp - lm) < lm * 0.08,
         `差 ${(((lp - lm) / lm) * 100).toFixed(1)}%`) && allPass
     }

@@ -2,16 +2,10 @@ import { BufferAttribute, BufferGeometry, Color } from 'three'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { FIELD_COLORS, FLORA_COLORS, type Season } from './season'
 import { BROAD_CROWN_R, BUSH_R, CONE_CROWN_R, TREE_HEIGHT } from '../specs/flora'
-import { floraModel, floraModelGeometry, type FloraLevel, type FloraSpecies } from './floraModels'
+import { SEASON_CLIMATE, treeGeometry, type Climate } from './floraTrees'
 
 /**
- * 植被與建築的幾何。**池幾何一律有索引、共用頂點** —— 程序幾何在這裡併（`shared`），
- * 近距離兩級的模型在 `floraModelGeometry` 併。
- *
- * 【為什麼共用頂點】一個池同時畫幾千到幾萬份，頂點運算乘上實例數：900 m 外的
- * 闊葉八面體不共用是 24 個頂點、共用是 6 個，雷伊泰同時有約五萬份。外觀不變 ——
- * 材質開了 `flatShading`，面法線在片段著色器由螢幕導數算，`normal` 屬性不參與光照。
- * 併的是位置與顏色都相同的頂點：樹幹與樹冠、牆與屋頂不同色，不會被併在一起。
+ * 植被與建築的幾何。樹與灌木的立體樹在 `floraTrees.ts`；建築在這裡組，有索引、共用頂點。
  *
  * 【為什麼底面在 y = 0】實例的 `y` 直接放地面高度。底面不在 0 的話整批浮空
  * 或陷地，而那在空中一眼看得出來。`flora-shapes.test.ts` 逐項守著。
@@ -27,8 +21,8 @@ import { floraModel, floraModelGeometry, type FloraLevel, type FloraSpecies } fr
  */
 
 /**
- * 植被與建築的池。樹與灌木由近到遠：`High`（高模）、`Near`（中模）、`Mid`、`Point`。
- * 闊葉與針葉的 `Mid` 是只有樹冠的八面體與錐；灌木的 `Mid` 是八面體。
+ * 植被與建築的池。樹與灌木由近到遠：`High` 是立體樹，`Near` 與 `Mid` 是一片貼著立體樹
+ * 照片的板子（`floraImpostor.ts`），`Point` 是點。
  */
 export type PoolName =
   | 'broadHigh' | 'broadNear' | 'broadMid' | 'broadPoint'
@@ -42,23 +36,15 @@ export type PoolName =
  */
 export const POINT_POOLS: readonly PoolName[] = ['broadPoint', 'conePoint', 'bushPoint']
 
-/**
- * 樹冠的位置與大小。**三級共用同一組** —— 換級只掉樹幹與面數，樹冠一動
- * 都不動。分開寫死的話，改了一級忘了另一級，症狀就是過門檻時樹冠跳位置。
- */
 const BROAD_CROWN_Y0 = 10
-const BROAD_CROWN_RY = 10
-const BROAD_CROWN_CY = 20
 const CONE_CROWN_Y0 = 8
-const BUSH_RY = 4
-const BUSH_CY = 4
-const BUSH_CARD_TOP = 8
+const BUSH_TOP = 8
 
-/** 樹冠下緣的高度與樹冠多高（縮放 1），m。上下的明暗照它算 */
+/** 樹冠下緣的高度與樹冠多高（縮放 1），m。上下的明暗與點的大小、高度照它算 */
 export const CROWN_SPAN = {
-  broad: { y0: BROAD_CROWN_Y0, h: 2 * BROAD_CROWN_RY },
+  broad: { y0: BROAD_CROWN_Y0, h: TREE_HEIGHT - BROAD_CROWN_Y0 },
   cone: { y0: CONE_CROWN_Y0, h: TREE_HEIGHT - CONE_CROWN_Y0 },
-  bush: { y0: BUSH_CY - BUSH_RY, h: 2 * BUSH_RY },
+  bush: { y0: 0, h: BUSH_TOP },
 } as const
 
 const TRUNK = 0x4a3b2a
@@ -128,16 +114,7 @@ export const BUILDING_ROOF = 4
 export const CHURCH_WALL = 0xcfc7b2
 const SPIRE = 0x55605c
 
-/**
- * 遠處那三個池的點邊長，m。
- *
- * 【取「面積相等」而不是「寬度相等」】點是螢幕對齊的實心方塊，而它取代的
- * 那一級是八面體或錐 —— 側影是菱形（面積 `R × 高`）或三角形（`底 × 高 / 2`）。
- * 同寬的話方塊的面積是兩倍，3 km 那條門檻上林相會突然變厚。
- *
- * 【由樹冠常數算，不寫死】改樹冠尺寸時這裡自動跟上。
- * `flora-shapes.test.ts` 逐池比對它與**它取代的那一級**的側影面積。
- */
+/** 遠處那三個池，`gl.POINTS` */
 export type PointPool = 'broadPoint' | 'conePoint' | 'bushPoint'
 
 /**
@@ -158,15 +135,20 @@ export function pointColorOf(pool: PointPool, season: Season): number {
 export const POINT_Y: Record<PointPool, number> = {
   broadPoint: (BROAD_CROWN_Y0 + TREE_HEIGHT) / 2,
   conePoint: (CONE_CROWN_Y0 + TREE_HEIGHT) / 2,
-  bushPoint: BUSH_CARD_TOP / 2,
+  bushPoint: BUSH_TOP / 2,
 }
 
+/**
+ * 與樹冠外框的側影（闊葉菱形、針葉三角形）**面積相等**的正方形邊長，m。
+ *
+ * 點池剔除的盒子、烘進地面的林子的疏密用它。真正的樹冠有縫，林子那邊每種氣候再乘 `CROWN_LOOK` 的 `cover`（`viewShade.ts`）。
+ */
 export const POINT_SIZE: Record<PointPool, number> = {
   // 菱形：對角線 2·R 與 (TREE_HEIGHT − Y0)，面積 = R × 高
   broadPoint: Math.sqrt(BROAD_CROWN_R * (TREE_HEIGHT - BROAD_CROWN_Y0)),
   // 三角形：底 2·R、高 (TREE_HEIGHT − Y0)
   conePoint: Math.sqrt(CONE_CROWN_R * (TREE_HEIGHT - CONE_CROWN_Y0)),
-  bushPoint: Math.sqrt(BUSH_R * BUSH_CARD_TOP),
+  bushPoint: Math.sqrt(BUSH_R * BUSH_TOP),
 }
 
 /** 建構中的三角形湯 */
@@ -201,27 +183,11 @@ function quad(
 }
 
 /**
- * 直立的柱面，無蓋。`sides × 2` 個三角形。
+ * 直立的錐面，**無底**。`sides` 個三角形。
  *
- * 【角度大的先擺】材質是 `FrontSide`，繞序決定面朝哪一邊。`(cos θ, sin θ)`
- * 在 xz 平面上隨 θ 遞增，而 three 的面法線是 `(C − B) × (A − B)` ——
- * 先擺 θ 小的那一邊會讓法線指向軸心。`flora-shapes.test.ts` 逐面守著。
+ * 【角度大的先擺】材質是 `FrontSide`，繞序決定面朝哪一邊；先擺 θ 小的那一邊會讓法線
+ * 指向軸心。`flora-shapes.test.ts` 逐面守著
  */
-function cylinder(
-  s: Soup, hex: number, sides: number, r: number, y0: number, y1: number,
-): void {
-  for (let i = 0; i < sides; i++) {
-    const a = (i / sides) * Math.PI * 2
-    const b = ((i + 1) / sides) * Math.PI * 2
-    const ax = Math.cos(a) * r
-    const az = Math.sin(a) * r
-    const bx = Math.cos(b) * r
-    const bz = Math.sin(b) * r
-    quad(s, hex, bx, y0, bz, ax, y0, az, ax, y1, az, bx, y1, bz)
-  }
-}
-
-/** 直立的錐面，**無底**。`sides` 個三角形。繞序見 `cylinder` */
 function cone(
   s: Soup, hex: number, sides: number, r: number, y0: number, y1: number,
 ): void {
@@ -232,22 +198,6 @@ function cone(
       Math.cos(b) * r, y0, Math.sin(b) * r,
       Math.cos(a) * r, y0, Math.sin(a) * r,
       0, y1, 0)
-  }
-}
-
-/**
- * 八面體，八個三角形。**不細分** —— `OctahedronGeometry(detail = 1)` 是
- * 32 個三角形，那對一棵 450 m 外的樹是四倍的浪費。
- */
-function octa(s: Soup, hex: number, rx: number, ry: number, cy: number): void {
-  const top = cy + ry
-  const bot = cy - ry
-  const p = [[rx, 0], [0, rx], [-rx, 0], [0, -rx]] as const
-  for (let i = 0; i < 4; i++) {
-    const a = p[i]!
-    const b = p[(i + 1) % 4]!
-    tri(s, hex, b[0], cy, b[1], a[0], cy, a[1], 0, top, 0)
-    tri(s, hex, a[0], cy, a[1], b[0], cy, b[1], 0, bot, 0)
   }
 }
 
@@ -324,55 +274,21 @@ export function buildingGeometry(wall: number, roof: number): BufferGeometry {
   return build((s) => { building(s, wall, roof) })
 }
 
-/** 有幾何的池。遠處那三個走 `gl.POINTS`，沒有幾何 */
+/** 有網格的池。遠處那三個走 `gl.POINTS`，沒有幾何 */
 export type MeshPool = Exclude<PoolName, PointPool>
+/** 畫照片板子的池，幾何由 `floraImpostor.ts` 照立體樹拍出來的外框給 */
+export type ImpostorPool = `${'broad' | 'cone' | 'bush'}${'Near' | 'Mid'}`
+/** 有立體形狀的池 */
+export type ModelPool = Exclude<MeshPool, ImpostorPool>
 
-/**
- * 近距離兩級的模型：GLB 已載入就用它（`floraModels.ts`），否則退回程序幾何 ——
- * 樹幹＋八面體、樹幹＋錐、灌木八面體。退路的外框與模型相同（樹高、樹冠半徑），
- * 只是面少。
- */
-function nearShape(
-  species: FloraSpecies, level: FloraLevel, crownHex: number, fallback: (s: Soup) => void,
-): BufferGeometry {
-  const m = floraModel(species, level)
-  return m === null ? shared(fallback) : floraModelGeometry(m, TRUNK, crownHex)
-}
-
-/**
- * 有網格的池各一個幾何。名字與 `render/vegetation.ts` 的池一一對應 —— 一個
- * `InstancedMesh` 只綁得住一個 geometry，所以一個形狀就是一個池。
- *
- * 【遠處那三個池不在這裡】它們是 `Points`，一株一個頂點、大小由
- * `POINT_SIZE` 給 —— 沒有幾何可以綁。
- */
-export function createFloraGeometries(season: Season = 'summer'): Record<MeshPool, BufferGeometry> {
+/** 立體樹與建築的幾何，一池一個 */
+export function createFloraGeometries(season: Season = 'summer', climate: Climate = SEASON_CLIMATE[season]): Record<ModelPool, BufferGeometry> {
   const c = FLORA_COLORS[season]
   const bc = buildingColors(season)
-  // 程序幾何：圓柱樹幹 12 ＋ 八面體樹冠 8 = 20；圓柱樹幹 12 ＋ 七邊錐 7 = 19；灌木八面體 8
-  const broadProc = (s: Soup): void => {
-    cylinder(s, TRUNK, 6, 1, 0, BROAD_CROWN_Y0)
-    octa(s, c.broadLeaf, BROAD_CROWN_R, BROAD_CROWN_RY, BROAD_CROWN_CY)
-  }
-  const coneProc = (s: Soup): void => {
-    cylinder(s, TRUNK, 6, 0.9, 0, CONE_CROWN_Y0)
-    cone(s, c.conifer, 7, CONE_CROWN_R, CONE_CROWN_Y0, TREE_HEIGHT)
-  }
-  const bushProc = (s: Soup): void => { octa(s, c.bushLeaf, BUSH_R, BUSH_RY, BUSH_CY) }
   return {
-    broadHigh: nearShape('broad', 'high', c.broadLeaf, broadProc),
-    broadNear: nearShape('broad', 'mid', c.broadLeaf, broadProc),
-    // 【這一級只有樹冠，位置與寬度跟著程序幾何的樹冠】樹冠在 BROAD_CROWN_Y0 到
-    // TREE_HEIGHT 之間 —— 把它拉到地面（`octa(…, H/2, H/2)`）的話，過門檻的瞬間
-    // 樹冠會往下掉一截又變胖。900 m 外樹幹不足 1 px，那才是這一級該省的東西。
-    broadMid: shared((s) => { octa(s, c.broadLeaf, BROAD_CROWN_R, BROAD_CROWN_RY, BROAD_CROWN_CY) }),
-    coneHigh: nearShape('cone', 'high', c.conifer, coneProc),
-    coneNear: nearShape('cone', 'mid', c.conifer, coneProc),
-    // 針葉中：六邊錐，底仍然在 CONE_CROWN_Y0，不落地 —— 與闊葉同一個理由
-    coneMid: shared((s) => { cone(s, c.conifer, 6, CONE_CROWN_R, CONE_CROWN_Y0, TREE_HEIGHT) }),
-    bushHigh: nearShape('bush', 'high', c.bushLeaf, bushProc),
-    bushNear: nearShape('bush', 'mid', c.bushLeaf, bushProc),
-    bushMid: shared(bushProc),
+    broadHigh: treeGeometry('broad', climate, TRUNK, c.broadLeaf),
+    coneHigh: treeGeometry('cone', climate, TRUNK, c.conifer),
+    bushHigh: treeGeometry('bush', climate, TRUNK, c.bushLeaf),
     // 【建築只有一種形狀】房子、穀倉、倉庫都是它：面寬、樓高、進深由實例各軸
     // 縮放（`pushFlora` 的 `wide`、`tall`），四個池差的只有牆與屋頂的顏色 ——
     // 逐實例色整棟一起乘，換料只能靠另一份頂點色
@@ -390,6 +306,6 @@ export function createFloraGeometries(season: Season = 'summer'): Record<MeshPoo
   }
 }
 
-export function disposeFloraGeometries(g: Record<MeshPool, BufferGeometry>): void {
-  for (const k of Object.keys(g) as MeshPool[]) g[k].dispose()
+export function disposeFloraGeometries(g: Readonly<Record<string, BufferGeometry>>): void {
+  for (const x of Object.values(g)) x.dispose()
 }

@@ -1,68 +1,20 @@
 /** 植被 GPU 池的資源所有權、雙緩衝與可見區段；串流引擎只寫入預配的陣列。 */
 import {
-  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Group,
+  BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, FrontSide, Group,
   InstancedBufferAttribute, InstancedInterleavedBuffer, InstancedMesh, InterleavedBufferAttribute,
-  MeshStandardMaterial, Points, PointsMaterial, Sphere, Vector3, type Camera,
+  MeshStandardMaterial, Points, Sphere, Vector3, Vector4, type Camera, type WebGLRenderer,
 } from 'three'
 import { CULL, frustumPlanesOf, shareGeometry, visibleRuns } from './cullRuns'
 import {
-  createFloraGeometries, disposeFloraGeometries, pointColorOf,
+  createFloraGeometries, disposeFloraGeometries, POINT_POOLS,
   type MeshPool, type PointPool, type PoolName,
 } from './floraShapes'
-import { POOL_NAMES, IS_POINT, RUN_CAP, RUN_SPLIT_MIN } from './vegetationPolicy'
-import type { Season } from './season'
+import { BUILDING_POOLS, POOL_NAMES, IS_POINT, RUN_CAP, RUN_SPLIT_MIN } from './vegetationPolicy'
+import { FIELD_COLORS, type Season } from './season'
+import type { Climate } from './floraTrees'
+import { createImpostors, impostorGeometry, type Impostors } from './floraImpostor'
 import { installFloraDetail } from './floraDetail'
-import { FLORA_ROUGHNESS, VIEW_SHADE_GLSL, ViewShadeRow, type ViewShade } from './viewShade'
-
-/**
- * 遠處那三個池的材質。**`gl.POINTS`。**
- *
- * 【為什麼是點】6 km 的樹只有 2.1 px 寬 —— 圓的方的三角的在那個尺度上是
- * 同一團色塊。點一株只要一個頂點與 56 byte（位置 3 ＋ 顏色 3 ＋ 大小 1，
- * 雙緩衝），而一片轉向鏡頭的網格要三到六個頂點與 152 byte（矩陣 16 ＋
- * 顏色 3，雙緩衝）。
- * 而幀時間的大頭是 `bufferSubData`。
- *
- * 【側面的好處】一片只繞 Y 轉的網格由正上方俯視時是側面朝上、幾乎看不見 ——
- * 而那是空戰最常見的視角。點是螢幕對齊的，俯視時照樣是方塊。
- *
- * 【`size` 一定要留著且設成 1】DPR 藏在它裡面：`WebGLMaterials` 寫的是
- * `uniforms.size.value = material.size * pixelRatio`，而
- * `uniforms.scale.value = height * 0.5` 用的是 **CSS 高**。把 `size` 整個
- * 換掉的話，DPR = 2 的螢幕上點只有一半大 —— 而在 DPR = 1 的機器上完全正常。
- *
- * 四個因子相乘就是「世界長度 `aSize` 的緩衝區像素數」：
- *
- * ```
- *   aSize                     世界長度，m（逐株屬性）
- *   projectionMatrix[1][1]    1 / tan(fovY/2)
- *   size                      1 × devicePixelRatio      ← three 乘上去的
- *   scale / -mvPosition.z     (CSS 高 / 2) / 距離        ← sizeAttenuation
- * ```
- *
- * 【點吃不到光照】`PointsMaterial` 是 basic 的。逐株的顏色是樹冠色 × 明度，再乘
- * 那一類樹的表（`viewShade.ts`）：表是照此刻的燈算的中級樹冠輻射，由鏡頭到這一點的
- * 方向查。一個樹種一個材質 —— 查的是表的哪一列（`uViewRow`），三個材質共用同一支程式
- */
-function createPointMaterial(
-  row: ViewShadeRow, shade: ViewShade, fade: FadeGroup = FadeGroup.None, uFade = NO_FADE,
-): PointsMaterial {
-  const m = new PointsMaterial({ vertexColors: true, sizeAttenuation: true, size: 1 })
-  m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shade.uniforms, { uViewRow: { value: row }, uFade })
-    shader.vertexShader = 'attribute float aSize;\nuniform float uViewRow;\n' + VIEW_SHADE_GLSL + shader.vertexShader
-      .replace('gl_PointSize = size;', 'gl_PointSize = aSize * projectionMatrix[1][1] * size;')
-      .replace('#include <color_vertex>', `#include <color_vertex>
-{
-  vec3 toCam = normalize(cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz);
-  vColor.rgb *= viewShade(uViewRow, toCam);
-}`)
-    if (fade !== FadeGroup.None) shader.fragmentShader = withFade(shader.fragmentShader, fade)
-  }
-  // 【換了著色器就要換 key】three 用它決定程式能不能重用。列是 uniform，三個樹種同一個 key
-  m.customProgramCacheKey = () => `flora-point-view${FADE_KEY[fade]}`
-  return m
-}
+import { FLORA_ROUGHNESS } from './viewShade'
 
 /** 一池的區段表分三組：一般、淡入、淡出（見 `vegetationRebuild.ts`） */
 export const enum FadeGroup {
@@ -73,9 +25,6 @@ export const enum FadeGroup {
 const FADE_KEY = ['', ':fade-in', ':fade-out'] as const
 /** 一池的段分幾組（一般、淡入、淡出） */
 const GROUPS = 3
-
-/** 不淡的材質用的 uFade（不讀，只為了型別） */
-const NO_FADE = { value: 1 }
 
 /**
  * 換級時的抖動交疊：螢幕上每個像素一個 4×4 Bayer 門檻 `d`（0..1），淡入的材質 `d ≥ uFade`
@@ -98,18 +47,35 @@ function withFade(frag: string, fade: FadeGroup): string {
 if (floraFadeThreshold(gl_FragCoord.xy) ${test} uFade) discard;`)
 }
 
-/** 網格池的材質：表面的細節（`floraDetail.ts`），`fade` 是淡入或淡出時加上抖動丟棄 */
-function createMeshMaterial(
-  pool: MeshPool, season: Season, fade: FadeGroup, uFade: { value: number },
+/**
+ * 一個池的材質：表面的細節（`floraDetail.ts`），`fade` 是淡入或淡出時加上抖動丟棄。
+ *
+ * 【點池用同一種材質】`gl.POINTS` 一樣能跑標準材質：點貼的是同一張照片、吃同一套光，過 3 km
+ * 那條線時明暗才接得上。點沒有頂點色，明度走 `aPlant`
+ */
+function createPoolMaterial(
+  pool: PoolName, season: Season, fade: FadeGroup, uFade: { value: number }, impostors: Impostors, uHalfHeight: { value: number },
 ): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: FLORA_ROUGHNESS })
+  const building = BUILDING_POOLS.includes(pool)
+  const m = new MeshStandardMaterial({
+    vertexColors: !IS_POINT[pool], flatShading: building, roughness: FLORA_ROUGHNESS,
+    side: building ? FrontSide : DoubleSide,
+  })
   installFloraDetail(m, pool, season, FADE_KEY[fade], (shader) => {
     if (fade === FadeGroup.None) return
     shader.uniforms['uFade'] = uFade
     shader.fragmentShader = withFade(shader.fragmentShader, fade)
-  })
+  }, impostors, uHalfHeight)
   return m
 }
+
+/**
+ * 植被的 `renderOrder`：**在地面（0）之前畫**，由近到遠。
+ *
+ * 地面的著色是整個畫面最貴的一段，低空時大半被樹蓋住；先畫樹的話，那些像素的地面不用算。
+ * 不給的話 three 照材質建立的先後畫，地面在前面，畫面一樣但樹林裡一幀多花四分之一
+ */
+export const floraRenderOrder = (pool: PoolName): number => IS_POINT[pool] ? -2 : /High$/.test(pool) ? -4 : -3
 
 /**
  * 實例池的一段：一顆 `InstancedMesh`，實例矩陣與顏色是指向池緩衝某個位移的
@@ -135,7 +101,7 @@ interface MeshRun {
 
 function createMeshRun(
   geometry: BufferGeometry, material: MeshStandardMaterial,
-  mat: InstancedInterleavedBuffer, col: InstancedInterleavedBuffer,
+  mat: InstancedInterleavedBuffer, col: InstancedInterleavedBuffer, before?: (renderer: WebGLRenderer) => void,
 ): MeshRun {
   // 【容量給 1】建構子配的那條矩陣立刻被換掉；實例數由 `count` 決定，不受它限制
   const mesh = new InstancedMesh(geometry, material, 1)
@@ -154,7 +120,8 @@ function createMeshRun(
   // 【包圍球先給】three 排序時會替沒有球的 InstancedMesh 自己算，而它讀矩陣不看位移 ——
   // 算出來的是別段的實例
   mesh.boundingSphere = new Sphere(new Vector3(), Infinity)
-  mesh.onBeforeRender = () => {
+  mesh.onBeforeRender = (renderer) => {
+    before?.(renderer)
     run.drawnMat = mesh.instanceMatrix as unknown as InterleavedBufferAttribute
     run.drawnCol = mesh.instanceColor as unknown as InterleavedBufferAttribute
   }
@@ -181,30 +148,37 @@ function aimRun(
   }
 }
 
-/** 點池查視角係數表的哪一列 */
-const POINT_ROW: Record<PointPool, ViewShadeRow> = {
-  broadPoint: ViewShadeRow.Broad,
-  conePoint: ViewShadeRow.Cone,
-  bushPoint: ViewShadeRow.Bush,
-}
-
 export function createVegetationPools(
-  cap: Record<PoolName, number>, season: Season, tileCache: number, shade: ViewShade,
+  cap: Record<PoolName, number>, season: Season, tileCache: number, climate?: Climate,
 ) {
-  const geometries = createFloraGeometries(season)
+  const models = createFloraGeometries(season, climate)
+  const impostors = createImpostors(
+    { broad: models.broadHigh, cone: models.coneHigh, bush: models.bushHigh }, FIELD_COLORS[season].layout === 'steppe')
+  const { broad, cone, bush } = impostors.frames
+  const geometries: Record<MeshPool, BufferGeometry> = {
+    ...models,
+    broadNear: impostorGeometry(broad), broadMid: impostorGeometry(broad),
+    coneNear: impostorGeometry(cone), coneMid: impostorGeometry(cone),
+    bushNear: impostorGeometry(bush), bushMid: impostorGeometry(bush),
+  }
   /** 換級淡化的進度 0..1，淡入、淡出的材質共用 */
   const uFade = { value: 1 }
+  /** 正在畫的那張圖的高的一半，像素。點的大小照它算 */
+  const uHalfHeight = { value: 1 }
+  const viewport = new Vector4()
+  const beforePoint = (renderer: WebGLRenderer): void => {
+    impostors.shoot(renderer)
+    uHalfHeight.value = renderer.getCurrentViewport(viewport).w / 2
+  }
   /** 網格池的材質，一池一組：一般、淡入、淡出（以 `FadeGroup` 索引）。同一種樣子共用一支程式 */
   const meshMaterialSets = Object.fromEntries(POOL_NAMES.filter((n) => !IS_POINT[n]).map((n) => [n,
-    [FadeGroup.None, FadeGroup.In, FadeGroup.Out].map((f) => createMeshMaterial(n as MeshPool, season, f, uFade)),
+    [FadeGroup.None, FadeGroup.In, FadeGroup.Out].map((f) => createPoolMaterial(n, season, f, uFade, impostors, uHalfHeight)),
   ])) as Record<MeshPool, MeshStandardMaterial[]>
   const meshList = Object.values(meshMaterialSets).flat()
   /** 點池的材質，每個樹種一組：一般、淡入、淡出 */
-  const pointMaterialSets = Object.fromEntries((['broadPoint', 'conePoint', 'bushPoint'] as const).map((n) => [n, [
-    createPointMaterial(POINT_ROW[n], shade),
-    createPointMaterial(POINT_ROW[n], shade, FadeGroup.In, uFade),
-    createPointMaterial(POINT_ROW[n], shade, FadeGroup.Out, uFade),
-  ]])) as Record<PointPool, PointsMaterial[]>
+  const pointMaterialSets = Object.fromEntries(POINT_POOLS.map((n) => [n,
+    [FadeGroup.None, FadeGroup.In, FadeGroup.Out].map((f) => createPoolMaterial(n, season, f, uFade, impostors, uHalfHeight)),
+  ])) as Record<PointPool, MeshStandardMaterial[]>
   const pointList = Object.values(pointMaterialSets).flat()
   /** 正在淡化：淡入組用淡入的材質、淡出組有畫 */
   let fading = false
@@ -219,10 +193,8 @@ export function createVegetationPools(
    */
   const pools: Record<PoolName, InstancedMesh | Points> =
     {} as Record<PoolName, InstancedMesh | Points>
-  /** 點池的三條屬性，各兩份輪流換。索引順序：位置、顏色、大小 */
+  /** 點池的兩條屬性，各兩份輪流換。索引順序：底部的位置、`aPlant`（見 `floraDetail.ts` 的 `POINT_VERTEX`） */
   const altPt: Partial<Record<PoolName, BufferAttribute[][]>> = {}
-  /** 點池的樹冠色（線性），開場算一次 */
-  const pointBase: Partial<Record<PoolName, Color>> = {}
   /**
    * 每個池兩份實例緩衝，重建時輪流換。**這是 1% low 的關鍵。**
    *
@@ -251,8 +223,7 @@ export function createVegetationPools(
       const mk = (): BufferAttribute[] => {
         const a = [
           new BufferAttribute(new Float32Array(n * 3), 3),
-          new BufferAttribute(new Float32Array(n * 3), 3),
-          new BufferAttribute(new Float32Array(n), 1),
+          new BufferAttribute(new Float32Array(n * 2), 2),
         ]
         for (const at of a) at.setUsage(DynamicDrawUsage)
         return a
@@ -264,14 +235,15 @@ export function createVegetationPools(
       for (let r = 0; r < RUN_CAP * GROUPS; r++) {
         const geo = new BufferGeometry()
         geo.setAttribute('position', two[0]![0]!)
-        geo.setAttribute('color', two[0]![1]!)
-        geo.setAttribute('aSize', two[0]![2]!)
+        geo.setAttribute('aPlant', two[0]![1]!)
         geo.setDrawRange(0, 0)
         // 【包圍球自己給無限大】內容每次重建都換，three 算出來的球會過期；
         // 而 three 的剔除本來就關掉了 —— 見檔頭
         geo.boundingSphere = new Sphere(new Vector3(), Infinity)
         const pts = new Points(geo, pointMaterialSets[name as PointPool][r < RUN_CAP * 2 ? 0 : 2]!)
         pts.frustumCulled = false
+        pts.renderOrder = floraRenderOrder(name)
+        pts.onBeforeRender = beforePoint
         if (r > 0) {
           pts.visible = false
           runs[0]!.add(pts)
@@ -281,7 +253,6 @@ export function createVegetationPools(
       pointRuns[name] = runs
       pools[name] = runs[0]!
       group.add(runs[0]!)
-      pointBase[name] = new Color(pointColorOf(name as PointPool, season))
       continue
     }
     const mats = [0, 1].map(() => new InstancedInterleavedBuffer(
@@ -296,7 +267,8 @@ export function createVegetationPools(
     const runs: MeshRun[] = []
     for (let r = 0; r < RUN_CAP * GROUPS; r++) {
       runs.push(createMeshRun(r === 0 ? base : shareGeometry(base),
-        meshMaterialSets[name as MeshPool][r < RUN_CAP * 2 ? 0 : 2]!, mats[0]!, cols[0]!))
+        meshMaterialSets[name as MeshPool][r < RUN_CAP * 2 ? 0 : 2]!, mats[0]!, cols[0]!, /Near|Mid/.test(name) ? impostors.shoot : undefined))
+      runs[r]!.mesh.renderOrder = floraRenderOrder(name)
       if (r > 0) {
         runs[r]!.mesh.visible = false
         runs[0]!.mesh.add(runs[r]!.mesh)
@@ -477,14 +449,10 @@ export function createVegetationPools(
     }
   }
 
-  function setPointLight(scale: number, tint = 0xffffff): void {
-    // 色盤以 sRGB 指定，先轉成線性光照色；切回未染色時段也要清除舊色。
-    for (const m of pointList) m.color.setHex(tint).multiplyScalar(scale)
-  }
-
   function dispose(): void {
     disposeFloraGeometries(geometries)
     for (const m of meshList) m.dispose()
+    impostors.dispose()
     for (const m of pointList) m.dispose()
     for (const name of POOL_NAMES) {
       for (const run of meshRuns[name] ?? []) {
@@ -496,8 +464,8 @@ export function createVegetationPools(
   }
 
   return {
-    group, altPt, pointBase, altMat, altCol, side, pointRuns,
+    group, altPt, altMat, altCol, side, pointRuns,
     poolCount, entStart, entEnd, entBox, entN, entFadeIn, entFadeOut, geoRx, geoRz,
-    geoLo, geoHi, counts, showAll, cull, setFade, setPointLight, dispose,
+    geoLo, geoHi, counts, showAll, cull, setFade, dispose,
   }
 }

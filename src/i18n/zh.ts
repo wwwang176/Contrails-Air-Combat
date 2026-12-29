@@ -430,7 +430,6 @@ export const zh = {
   'loading.done': '完成',
   'loading.cockpit': '準備座艙',
   'loading.fields': '鋪設地面',
-  'loading.flora': '載入植被',
   'loading.view': '準備畫面',
 
   'recovery.title': '無法啟動飛行',

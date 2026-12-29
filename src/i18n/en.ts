@@ -428,7 +428,6 @@ export const en: Record<MessageKey, string> = {
   'loading.done': 'Done',
   'loading.cockpit': 'Preparing cockpit',
   'loading.fields': 'Painting the ground',
-  'loading.flora': 'Loading plants',
   'loading.view': 'Preparing the view',
 
   'recovery.title': 'Cannot start flight',

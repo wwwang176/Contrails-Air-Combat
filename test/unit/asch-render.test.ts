@@ -91,7 +91,7 @@ describe('Y-29 的佈景', () => {
     const pools = createFloraGeometries('lateAutumn')
     const verts = (k: keyof typeof pools): number => pools[k].getAttribute('position').count
     const buildingVerts = new Set([verts('house'), verts('church')])
-    for (const k of ['broadNear', 'broadMid', 'coneNear', 'coneMid', 'bushNear'] as const) {
+    for (const k of ['broadHigh', 'coneHigh', 'bushHigh'] as const) {
       expect(buildingVerts.has(verts(k)), k).toBe(false)
     }
     disposeFloraGeometries(pools)

@@ -10,26 +10,25 @@ import {
   REBUILD_EVERY, REBUILD_MOVE, REBUILD_IDLE, LOD_NONE, BROAD_BY_LOD, CONE_BY_LOD, BUSH_BY_LEVEL,
   CROSSFADE_SECONDS, FADE_HOLD, JUMP_MOVE, JUMP_TILES, CATCH_UP_TILES, LEAD_SECONDS, LEAD_MAX,
 } from './vegetationPolicy'
+import type { Climate } from './floraTrees'
 import type { Season } from './season'
-import { createViewShade, type ViewShade } from './viewShade'
 import type { DrawnTiles } from './drawnTiles'
 
 /**
  * 植被的引擎：**跟著鏡頭的 tile 快取 ＋ 分級的 InstancedMesh 池。**
  *
  * ```
- *   高   0 – 300 m        高模（`flora_*.glb`）
- *   近   300 – 900        中模（`flora_*_mid.glb`）
- *   中   900 – 3,000      只有樹冠 —— 900 m 外樹幹不足 1 px
+ *   高   0 – 300 m        立體樹（`floraTrees.ts`）
+ *   近   300 – 900        照片板子（`floraImpostor.ts`）
+ *   中   900 – 3,000      同上，另一個池
  *   點   3,000 – 半徑     `gl.POINTS`，一株一個頂點
  *   外   > 半徑            不畫。農地那邊由著色器的 18 m 暗帶接手
- *   灌木 0 – 300 高模、300 – 600 中模、600 – 1,200 八面體、1,200 – 半徑 點
+ *   灌木 0 – 300 立體、300 – 1,200 照片板子（兩個池）、1,200 – 半徑 點
  *   建築 圈內都畫         一座 18 tri、圈內約 50 座，分級沒有意義
  * ```
  *
- * 【每一級都分樹種】闊葉每一級都是圓的，針葉每一級都是尖的 —— 換級只讓樹變
- * 簡單，不換顏色。高模與中模的枝、葉團、圓錐層同位置同大小，只差分段數；點的
- * 邊長解的是「與它取代的那一級側影**同面積**」，所以過門檻時被遮住的地是連續的。
+ * 【每一級都是同一棵樹】照片是拿立體樹從八個方位、五個仰角拍的，造型、高矮、色調由位置的
+ * 雜湊定，每一級共用；點也貼同一批照片。
  *
  * 【遠處為什麼是點】6 km 的樹只有 2.1 px 寬 —— 那個尺度上形狀是看不出來的，
  * 而點一株只要一個頂點與 56 byte，一片轉向鏡頭的網格要三到六個頂點與 152。
@@ -50,16 +49,6 @@ import type { DrawnTiles } from './drawnTiles'
 
 export interface Vegetation {
   readonly object: Object3D
-  /**
-   * 點池的材質色：倍率乘光照色（sRGB），1 與白色 = 不變。**只作用在點池上**。
-   *
-   * 視角係數表（`viewShade.ts`）在同一份色盤下把這個材質色除掉，所以點的亮度只由燈決定；
-   * 兩邊要拿同一份色盤（`terrain.ts` 的 `setPalette`），只換一邊的話點會差這個倍率。
-   *
-   * 【乘在材質上而不是重烘逐株的顏色】格是串流進來的，重烘只會影響之後才生出來的格 ——
-   * 畫面上會是新舊兩種亮度並存的補丁。
-   */
-  setPointLight(scale: number, tint?: number): void
   /**
    * 每幀呼叫。`time` 是秒、單調遞增（地形給真實時間）：給了的話換級的格在
    * `CROSSFADE_SECONDS` 內由舊的一級淡到新的一級；沒給（測試、工具頁）就換上即完成
@@ -125,6 +114,8 @@ export interface Vegetation {
  * 不傳就是農地那一組 —— 農地每一格都有東西，推遠與加大都很貴。
  */
 export interface VegetationOptions {
+  /** 樹與灌木的種類照哪一種氣候，見 `floraTrees.ts`。不給就照季節 */
+  climate?: Climate
   /** 覆寫池的容量。群島傳 `ISLAND_CAPACITY`；掃描與變異驗證傳哨兵值 */
   capacity?: Partial<Record<PoolName, number>>
   /** 單格的上限，株 —— 見 `MAX_PER_TILE` */
@@ -139,10 +130,6 @@ export interface VegetationOptions {
   rebuildBudget?: number
   /** 樹冠色的季節。省略 = 夏季。每一份植被自己建幾何與池，兩個季節互不污染 */
   season?: Season
-  /**
-   * 點池的視角係數（`viewShade.ts`），換時段由地形一起換。省略 = 自己建一份正午的
-   */
-  viewShade?: ViewShade
   /**
    * 哪些格有畫樹，給地面用（`drawnTiles.ts`）。重建開始時記下、新的樹換上時發布。
    * 省略 = 不記
@@ -169,12 +156,10 @@ export function createVegetation(
   const rebuildBudget = opts.rebuildBudget ?? REBUILD_BUDGET
   const season = opts.season ?? 'summer'
   // 【沒給就自己建一份正午的】量測台與工具頁沒有地形來換時段；燈也是正午
-  const ownShade = opts.viewShade === undefined ? createViewShade(season) : null
-  const pools = createVegetationPools(cap, season, tileCache, opts.viewShade ?? ownShade!)
-  const { group, counts, cull, setPointLight, setFade } = pools
+  const pools = createVegetationPools(cap, season, tileCache, opts.climate)
+  const { group, counts, cull, setFade } = pools
   const dispose = (): void => {
     pools.dispose()
-    ownShade?.dispose()
   }
 
   // ── tile 快取 ────────────────────────────────────────
@@ -715,7 +700,6 @@ export function createVegetation(
   return {
     object: group,
     // 【`PointsMaterial.color` 逐通道乘上頂點色】所以 1 是恆等
-    setPointLight,
     update,
     cull,
     settle,

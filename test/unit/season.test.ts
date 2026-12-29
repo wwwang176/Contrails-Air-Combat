@@ -107,7 +107,7 @@ describe('季節', () => {
     const w = createFloraGeometries('lateAutumn')
     const col = (g: typeof s, k: keyof typeof s): number[] =>
       Array.from(g[k].getAttribute('color').array as Float32Array)
-    expect(col(w, 'broadMid')).not.toEqual(col(s, 'broadMid'))
+    expect(col(w, 'broadHigh')).not.toEqual(col(s, 'broadHigh'))
     expect(col(w, 'house')).toEqual(col(s, 'house'))
     expect(col(w, 'church')).toEqual(col(s, 'church'))
     expect(pointColorOf('broadPoint', 'lateAutumn')).toBe(FLORA_COLORS.lateAutumn.broadLeaf)

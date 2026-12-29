@@ -47,8 +47,8 @@ export const PROBE_FOV_DEG = 10
  * 由 `azimuthDeg` 方位、`pitchDeg` 俯角、`dist` 距離看那一棵樹，回報它在
  * 畫面上佔的像素與平均顏色。
  *
- * 【距離可以跨門檻】`POINT_NEAR` 之內量到的是中級樹冠（被照亮的網格），
- * 之外量到的是點。兩者的平均亮度必須接得上 —— 那是 `POINT_LIGHT` 的來源。
+ * 【距離可以跨門檻】`POINT_NEAR` 之內量到的是照片板子，之外量到的是點。兩者的大小與平均亮度
+ * 必須接得上。
  */
 export function cardShot(
   azimuthDeg: number, pitchDeg: number, dist: number, dpr: number = 1,
@@ -57,8 +57,7 @@ export function cardShot(
   canvas.width = SIZE
   canvas.height = SIZE
   const renderer = new WebGLRenderer({ canvas, antialias: false })
-  // 【DPR 要能調】點的大小裡有一個 `size` uniform，而 three 把 DPR 乘在
-  // 它上面。固定 DPR = 1 的話那個因子恆為 1，拿掉它的變異驗不出來
+  // 【DPR 要能調】點的大小照畫面的像素高算，固定 DPR = 1 的話拿錯高度也看不出來
   renderer.setPixelRatio(dpr)
   renderer.setSize(SIZE, SIZE, false)
   // three 的 setSize 會把 canvas 的像素數設成 CSS 尺寸 × DPR
@@ -66,9 +65,7 @@ export function cardShot(
 
   const scene = new Scene()
   scene.background = new Color(BG)
-  // 【一定要用正式場景那組燈】點吃不到光照，亮度是烘進頂點色的，而
-  // `POINT_LIGHT` 是拿「被照亮的中級樹冠」校出來的 —— fixture 自己另配一組
-  // 燈的話，校出來的係數在遊戲裡就是錯的
+  // 用正式場景那組燈
   for (const l of createLights().all) scene.add(l)
 
   // 【半徑寫死成 12 km】預設是 6 km，而外圈還會逐格往內抖 —— 量測用的距離（最遠

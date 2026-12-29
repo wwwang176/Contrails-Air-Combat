@@ -4,14 +4,13 @@ import { GLB_TEMPLATE_PARTS } from '../render/geometry/glb'
 import { groundModelUrls, preloadGroundModels } from '../render/geometry/ground'
 import { SHIP_LOAD_PARTS, preloadShipModels } from '../render/shipAssets'
 import { BALLOON_MODEL_COUNT, preloadBalloonModel } from '../render/balloons'
-import { FLORA_MODEL_COUNT, preloadFloraModels } from '../render/floraModels'
 import { fileFraction, type LoadingScreen } from '../ui/loading'
 
 /**
  * 每一類佔整條的多少，加起來是 1。照實際花的時間分，不照檔數：地面單位的檔數最多，
  * 但都很小，照檔數的話最後那一瞬間會衝過大半條。
  */
-export const STARTUP_SHARE = { aircraft: 0.4, ships: 0.4, ground: 0.15, flora: 0.05 } as const
+export const STARTUP_SHARE = { aircraft: 0.4, ships: 0.4, ground: 0.2 } as const
 
 /**
  * 啟動時備妥同步建模需要的樣板。載入畫面在 HTML 裡已蓋著，全部完成才收。
@@ -40,7 +39,5 @@ export async function preloadStartupAssets(loading: Pick<LoadingScreen, 'set' | 
     await preloadGroundModels(undefined, part)
     await preloadBalloonModel(part)
   })
-  // 植被近距離兩級的模型。沒載的話地形照樣建得起來，近處的樹退回程序幾何
-  await group('loading.flora', STARTUP_SHARE.flora, FLORA_MODEL_COUNT, (part) => preloadFloraModels(undefined, part))
   await loading.finish('loading.done')
 }

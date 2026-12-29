@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { Color, Vector3 } from 'three'
+import { Color, Vector3, type BufferAttribute } from 'three'
+import { LeafPart } from '../../src/render/floraTrees'
 import { CROWN_SPAN, createFloraGeometries } from '../../src/render/floraShapes'
 import { DAY_PALETTES, type DayPalette } from '../../src/render/timeOfDay'
 import {
-  buildViewShadeTable, FLORA_ROUGHNESS, pointBaseOf, radianceOf, shadeFaces, shadeLightsOf, STAND_BLOCKING,
+  buildViewShadeTable, FLORA_ROUGHNESS, pointBaseOf, radianceOf, crownFaces, CROWN_LOOK, shadeLightsOf, STAND_BLOCKING,
   sunSpecular, viewShadeAt, ViewShadeRow, VIEW_SHADE_CLASSES, VIEW_SHADE_COLS, VIEW_SHADE_ROWS,
 } from '../../src/render/viewShade'
 
@@ -36,9 +37,10 @@ describe('視角係數的查表', () => {
     expect(table.length).toBe(VIEW_SHADE_CLASSES * VIEW_SHADE_ROWS * VIEW_SHADE_COLS * 4)
   })
 
-  it('點畫出來是中級樹冠的輻射：表 × 點的底色 = 中級樹冠從那個方向看的平均輻射', () => {
+  it('點畫出來是立體樹的輻射：表 × 點的底色 = 葉片從那個方向看的平均輻射 × 那種氣候的 tone', () => {
     const geos = createFloraGeometries('summer')
-    const faces = shadeFaces(geos.broadMid)
+    const faces = crownFaces(geos.broadHigh, CROWN_SPAN.broad.y0 + CROWN_SPAN.broad.h)
+    const tone = CROWN_LOOK.summer.tone[0]!
     const L = shadeLightsOf(noon)
     const sunH = new Vector3(noon.sunDir[0], 0, noon.sunDir[2]).normalize()
     const base = pointBaseOf('broadPoint', 'summer', noon)
@@ -47,9 +49,9 @@ describe('視角係數的查表', () => {
       const rad = [0, 0, 0]
       radianceOf(faces, V, L, STAND_BLOCKING, rad, CROWN_SPAN.broad.h)
       const k = viewShadeAt(table, ViewShadeRow.Broad, V, sunH.x, sunH.z)
-      expect(k[0] * base.r).toBeCloseTo(rad[0]!, 3)
-      expect(k[1] * base.g).toBeCloseTo(rad[1]!, 3)
-      expect(k[2] * base.b).toBeCloseTo(rad[2]!, 3)
+      expect(k[0] * base.r).toBeCloseTo(rad[0]! * tone, 3)
+      expect(k[1] * base.g).toBeCloseTo(rad[1]! * tone, 3)
+      expect(k[2] * base.b).toBeCloseTo(rad[2]! * tone, 3)
     }
   })
 
@@ -134,19 +136,30 @@ describe('太陽的鏡面反射', () => {
 })
 
 describe('拿來算係數的面', () => {
-  it('房子的箱體頂面藏在屋頂底下，不算', () => {
+  it('樹冠的面：法線是單位向量、面積等於三個造型的葉片總和、最高處在樹頂附近', () => {
     const geos = createFloraGeometries('summer')
-    const faces = shadeFaces(geos.house)
-    // 朝正上方的面只有箱體頂面（屋頂是兩片斜面）
-    expect(faces.some((f) => f.ny > 0.99)).toBe(false)
-    // 四面牆、兩片屋頂、兩個山牆都還在
-    expect(faces.filter((f) => Math.abs(f.ny) < 0.01).length).toBeGreaterThanOrEqual(10)
-    expect(faces.filter((f) => f.ny > 0.5 && f.ny < 0.99).length).toBe(4)
-  })
-
-  it('凸的樹冠一面都不剔', () => {
-    const geos = createFloraGeometries('summer')
-    expect(shadeFaces(geos.broadMid).length).toBe(8)
-    expect(shadeFaces(geos.coneMid).length).toBe(6)
+    for (const [g, span] of [[geos.broadHigh, CROWN_SPAN.broad], [geos.coneHigh, CROWN_SPAN.cone], [geos.bushHigh, CROWN_SPAN.bush]] as const) {
+      const faces = crownFaces(g, span.y0 + span.h)
+      let area = 0
+      for (const f of faces) {
+        expect(Math.hypot(f.nx, f.ny, f.nz)).toBeCloseTo(1, 6)
+        expect(f.depth.every((d) => d >= 0 && d <= span.y0 + span.h)).toBe(true)
+        area += f.area
+      }
+      let want = 0
+      const at = (a: BufferAttribute, i: number): Vector3 => new Vector3().fromBufferAttribute(a, i)
+      for (const k of ['', '1', '2']) {
+        const p = g.getAttribute(`position${k}`) as BufferAttribute
+        const l = g.getAttribute(`aLeaf${k}`)
+        for (let i = 0; i < p.count; i++) {
+          if (l.getZ(i) !== LeafPart.card) continue
+          const o = at(p, i)
+          want += at(p, i + 1).sub(o).cross(at(p, i + 3).sub(o)).length()
+          i += 3
+        }
+      }
+      expect(area).toBeGreaterThan(0)
+      expect(area / want).toBeCloseTo(1, 4)
+    }
   })
 })

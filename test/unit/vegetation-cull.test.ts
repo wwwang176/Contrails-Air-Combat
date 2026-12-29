@@ -59,6 +59,18 @@ function total(pool: InstancedMesh | Points): number {
 
 afterEach(() => { CULL.enabled = true })
 
+it('每一池的每一段都排在地面（0）之前畫 —— 漏掉的話被樹蓋住的地面白算一次', () => {
+  const v = createVegetation([SPREAD], () => 0)
+  let n = 0
+  v.object.traverse((o) => {
+    if (!(o instanceof InstancedMesh || o instanceof Points)) return
+    expect(o.renderOrder).toBeLessThan(0)
+    n++
+  })
+  expect(n).toBeGreaterThan(17)
+  v.dispose()
+})
+
 describe('植被逐段剔除', () => {
   const VIEWS: [string, PerspectiveCamera][] = [
     ['平視朝東', camera(0, -5)],

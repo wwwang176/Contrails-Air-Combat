@@ -73,13 +73,13 @@ export interface DayPalette {
    */
   readonly sparkle: number
   /**
-   * 遠處植被（點池）材質色的倍率。正午 = 1。
+   * 烘進地面的林子底色的倍率。正午 = 1。
    *
-   * **不改變點的亮度**：點的亮度由視角係數表照三盞燈算（`viewShade.ts`），表把這個倍率與
+   * **不改變它的亮度**：亮度由視角係數表照三盞燈算（`viewShade.ts`），表把這個倍率與
    * `foliageTint` 除掉
    */
   readonly foliage: number
-  /** 點池材質色的染色，sRGB；省略時不染色。與 `foliage` 一樣在視角係數表裡除掉 */
+  /** 烘進地面的林子底色的染色，sRGB；省略時不染色。與 `foliage` 一樣在視角係數表裡除掉 */
   readonly foliageTint?: number
   /** 地面與植被額外混入霧色的比例，0～1；不改全場距離霧與物件光照。 */
   readonly groundHaze?: number

@@ -17,6 +17,7 @@ import { DRAWN_TILES_N, type DrawnTiles } from './drawnTiles'
 import { TILE_SIZE } from './vegetationPolicy'
 import { POINT_SIZE } from './floraShapes'
 import { TREE_SCALE } from '../specs/flora'
+import { canopyGrainGlsl, createCanopyGrain } from './canopyGrain'
 import { VIEW_SHADE_GLSL, ViewShadeRow, type ViewShade } from './viewShade'
 
 /**
@@ -75,13 +76,14 @@ const meanSquare = ([a, b]: readonly [number, number]): number => (b ** 3 - a **
  * 面積（`POINT_SIZE` × 縮放平方 × 接受率）÷ 一格的面積 × `GRID_OVERLAP`。
  *
  * `broad`、`cone` 是樹林田（整塊一個樹種、`TREE_SCALE`、每格一株）；`open` 是空地的林子
- * （`OPEN_TREE_SCALE`、接受率 `OPEN_WOOD_DENSITY`、樹種照 `OPEN_CONIFER_SHARE` 混）
+ * （`OPEN_TREE_SCALE`、接受率 `OPEN_WOOD_DENSITY`、樹種照 `OPEN_CONIFER_SHARE` 混，面積各乘
+ * `cover`：`ViewShade.cover`）
  */
-export function canopyGapDensity(kind: 'broad' | 'cone' | 'open'): number {
+export function canopyGapDensity(kind: 'broad' | 'cone' | 'open', cover: readonly number[] = [1, 1]): number {
   const area = (pool: 'broadPoint' | 'conePoint'): number => POINT_SIZE[pool] ** 2
   const cell = WOOD_GRID * WOOD_GRID
   if (kind === 'open') {
-    const mix = (1 - OPEN_CONIFER_SHARE) * area('broadPoint') + OPEN_CONIFER_SHARE * area('conePoint')
+    const mix = (1 - OPEN_CONIFER_SHARE) * area('broadPoint') * cover[0]! + OPEN_CONIFER_SHARE * area('conePoint') * cover[1]!
     return (mix * meanSquare(OPEN_TREE_SCALE) * OPEN_WOOD_DENSITY * GRID_OVERLAP.open) / cell
   }
   return (area(kind === 'broad' ? 'broadPoint' : 'conePoint') * meanSquare(TREE_SCALE) * GRID_OVERLAP.field) / cell
@@ -583,6 +585,8 @@ void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
   }
 
   // ── 地面的材質 ──
+  /** 烘進地面的林子的顆粒；沒有樹冠份量時不需要 */
+  const grain = shade === undefined ? null : createCanopyGrain(anisotropy)
   const U = {
     uNear: { value: near.rt.texture },
     uNearCentre: { value: near.centre },
@@ -624,7 +628,11 @@ void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
       ...(horizon === null ? {} : { uHorS: { value: horizon.rt.textures[1]! } }),
       ...(backdrop === null ? {} : { uBackS: { value: backdrop.rt.textures[1]! } }),
       ...shade.uniforms,
-      uCanopyGap: { value: new Vector3(canopyGapDensity('broad'), canopyGapDensity('cone'), canopyGapDensity('open')) },
+      uCanopyGrain: { value: grain!.texture },
+      uCanopyGap: { value: new Vector3(
+        canopyGapDensity('broad') * shade.cover[0], canopyGapDensity('cone') * shade.cover[1],
+        canopyGapDensity('open', shade.cover),
+      ) },
     }),
   }
   const horizonDecl = (horizon === null ? ''
@@ -786,7 +794,8 @@ vec3 horizonColourAt(vec2 qH, vec2 dHx, vec2 dHy, float eH, vec2 qB, vec2 dBx, v
   const treeDecl = (): string => !tree ? '' : `
 uniform sampler2D uFarS;
 uniform vec3 uCanopyBroad; uniform vec3 uCanopyCone; uniform vec3 uCanopyGap;
-${perPixel ? VIEW_SHADE_GLSL : 'varying vec3 vCanopyKB; varying vec3 vCanopyKC;'}
+${perPixel ? VIEW_SHADE_GLSL : 'uniform vec2 uViewSunH; varying vec3 vCanopyKB; varying vec3 vCanopyKC;'}
+${canopyGrainGlsl(grain!.mean)}
 vec3 canopyLight = vec3(0.0);
 float canopyMatte = 0.0;`
   const canopyK = (row: ViewShadeRow, varying: string): string =>
@@ -804,10 +813,11 @@ float canopyMatte = 0.0;`
     float openWood = clamp(min(share.x / ${(1 - OPEN_CONIFER_SHARE).toFixed(3)}, share.y / ${OPEN_CONIFER_SHARE.toFixed(3)}) / shareSum, 0.0, 1.0);
     float coverB = 1.0 - exp(-mix(uCanopyGap.x, uCanopyGap.z, openWood) / sinE);
     float coverC = 1.0 - exp(-mix(uCanopyGap.y, uCanopyGap.z, openWood) / sinE);
+    float grain = canopyGrain(w, dFx * uFarSpan, dFy * uFarSpan, dot(-toCam.xz, uViewSunH) / max(length(toCam.xz), 1.0e-5));
     c = max(c - share.x * BROAD_FAR_COLOR - share.y * CONE_FAR_COLOR, vec3(0.0))
       + (share.x * (1.0 - coverB) + share.y * (1.0 - coverC)) * WOOD_COLOR;
-    canopyLight = share.x * coverB * uCanopyBroad * ${canopyK(ViewShadeRow.Broad, 'vCanopyKB')}
-      + share.y * coverC * uCanopyCone * ${canopyK(ViewShadeRow.Cone, 'vCanopyKC')};
+    canopyLight = (share.x * coverB * uCanopyBroad * ${canopyK(ViewShadeRow.Broad, 'vCanopyKB')}
+      + share.y * coverC * uCanopyCone * ${canopyK(ViewShadeRow.Cone, 'vCanopyKC')}) * grain;
     canopyMatte = clamp(share.x * coverB + share.y * coverC, 0.0, 1.0);
   }`
   const material = new MeshStandardMaterial({ roughness: ROUGHNESS })
@@ -1032,6 +1042,7 @@ uniform vec2 uFarCentre; uniform float uFarSpan;`)
       far.rt.dispose()
       horizon?.rt.dispose()
       backdrop?.rt.dispose()
+      grain?.texture.dispose()
       bakeMat.dispose()
       overlayMat.dispose()
       for (const m of groundMats.values()) m.dispose()

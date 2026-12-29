@@ -62,6 +62,7 @@ export const LEUNA_SITE: SiteLayout = {
 
 /** 波爾塔瓦機場的墊面（草）、跑道／滑行道／停機位（水泥）、連外道路與鐵路 */
 export const POLTAVA_SITE: SiteLayout = {
+  climate: 'steppe',
   pivot: { x: FIELD_CENTER.x, z: FIELD_CENTER.z },
   pad: FIELD_PAD,
   padLobes: FIELD_LOBES,
@@ -76,6 +77,7 @@ export const POLTAVA_SITE: SiteLayout = {
 
 /** Y-29 的墊面（草，含作業區與營區）、跑道／滑行帶／停機墊（鋼板網）、連外道路 */
 export const ASCH_SITE: SiteLayout = {
+  climate: 'heath',
   pivot: { x: ASCH_CENTER.x, z: ASCH_CENTER.z },
   pad: ASCH_PAD,
   padLobes: ASCH_LOBES,

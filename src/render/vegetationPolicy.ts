@@ -16,42 +16,25 @@ export const FLORA_RADIUS = 6000
 export const POINT_NEAR = 3000
 
 /**
- * 高模畫到多遠，m。之內是 `broadHigh`／`coneHigh`，之外到 `LOD_NEAR` 是中模。
+ * 立體樹畫到多遠，m。之外到 `POINT_NEAR` 是照片板子。
  *
- * 換級以 250 m 的格心為準，所以實際是一格一格在約 120～480 m 之間換。高模與
- * 中模的枝、葉團、層的位置與大小相同，只差分段數。
+ * 換級以 250 m 的格心為準，所以實際是一格一格在約 120～480 m 之間換。
  */
 export const LOD_HIGH = 300
 
-/**
- * 樹幹畫到多遠，m。之內是近距離的模型（高模與中模），之外只有樹冠。
- *
- * 樹幹直徑在縮放 1.0 時是 2 m，最小的那一株（縮放 0.5）是 1 m。960 px 高、
- * 60° 垂直視角下，1 m 在 d 公尺外約占 917 / d 個像素 —— 900 m 對最小的那一株
- * 正好是 1 px。
- *
- * 【放遠的代價很小】一棵樹由中級升到近級只多 12 個三角形（20 對 8、19 對 6）。
- * 換到的是「看得到樹幹」的時間 6 秒（甲板速度 150 m/s）。
- */
+/** 照片板子分成 `Near`、`Mid` 兩個池，在這個距離分界，m。兩個池畫的東西相同 */
 export const LOD_NEAR = 900
 
 /** 換級的緩衝，m。只擋來回抖動 */
 export const LOD_HYSTERESIS = 40
 
-/**
- * 灌木的中模畫到多遠，m。之外到 `BUSH_RANGE` 是八面體。
- *
- * 灌木是數量最多的植被（樹籬連成一條），中模一叢的面數是八面體的七倍；
- * 畫滿 `BUSH_RANGE` 的話這一池的三角形比所有喬木加起來還多。
- */
+/** 灌木的照片板子兩個池的分界，m */
 export const BUSH_NEAR = 600
 
 /**
- * 灌木（八面體）畫到多遠，m。之外是點。
+ * 灌木的照片板子畫到多遠，m。之外是點。
  *
- * 【放遠過】500 m 時，再遠的樹籬只剩 12 m 一棵的喬木 —— 巡航高度看下去
- * 整片地的樹籬因此是稀疏的點列。灌木是 8 個三角形，比喬木便宜，放遠是
- * 划算的那一邊。1,200 m 是 8,314 叢，比 900 m 多 3,260 叢、26k 三角形。
+ * 太近的話巡航高度看下去，樹籬只剩 12 m 一棵的喬木，整片地是稀疏的點列。
  */
 export const BUSH_RANGE = 1200
 
@@ -228,11 +211,11 @@ export const CATCH_UP_TILES = 480
 
 /**
  * 級數照接下來多久會走到的地方算，秒。重建每 `REBUILD_MOVE` 一次、分幀寫、淡化期間不開始，
- * 加起來晚一秒上下；不提早的話前方的格要到腳下才換成高模，淡化就發生在眼前
+ * 加起來晚一秒上下；不提早的話前方的格要到腳下才換成立體樹，淡化就發生在眼前
  */
 export const LEAD_SECONDS = 1
 
-/** 最多往前看多遠，m。再遠的話高模那一池多出來的株數比換到的多 */
+/** 最多往前看多遠，m。再遠的話立體樹那一池多出來的株數比換到的多 */
 export const LEAD_MAX = 200
 
 /**
@@ -254,7 +237,7 @@ export const RUN_SPLIT_MIN = 2000
 export const SLOT_SPAN = 16384
 
 /**
- * 樹的各級外緣，m。級數 0 高模、1 中模、2 只有樹冠、3 點、4 不畫。最後一格是
+ * 樹的各級外緣，m。級數 0 立體樹、1 與 2 照片板子、3 點、4 不畫。最後一格是
  * 外圈半徑的位置 —— 實際用的是逐格抖過的 `outer`。
  */
 export const LOD_STEP = [LOD_HIGH, LOD_NEAR, POINT_NEAR, FLORA_RADIUS] as const
@@ -282,7 +265,7 @@ export function lodFor(dist: number, prev: number, outer: number = FLORA_RADIUS)
   return lod
 }
 
-/** 灌木的各級外緣，m。級數 0 高模、1 中模、2 八面體、3 點 */
+/** 灌木的各級外緣，m。級數 0 立體、1 與 2 照片板子、3 點 */
 export const BUSH_STEP = [LOD_HIGH, BUSH_NEAR, BUSH_RANGE] as const
 
 /** 灌木的級數上限（點）。出了外圈由樹的級數決定不畫 */
@@ -340,7 +323,7 @@ export function outerFor(i: number, j: number, radius: number = FLORA_RADIUS): n
  * 測試裡不另外寫死一份數字。
  */
 export const CAPACITY: Record<PoolName, number> = {
-  // 高模那兩池照洛伊納的實測（村鎮的果樹最密，747、586）留兩倍：高模的圈往飛行方向拉長
+  // 立體樹那兩池照洛伊納的實測（村鎮的果樹最密，747、586）留兩倍：立體樹的圈往飛行方向拉長
   // `LEAD_MAX`，面積多四成。池小，
   // 多配的不到 200 KB，沒有逐圖掃過的地圖共用這一份
   broadHigh: 1600,     // 掃描最大 379

@@ -123,6 +123,8 @@ describe('烘進地面的林子照點的算式畫', () => {
 
   it('樹冠那一份換成點的光、不反光', () => {
     const { frag } = compiled(true)
+    // 顆粒只乘樹冠的光；沒乘的話 6 km 外是一整片平色
+    expect(frag).toContain('uCanopyCone * vCanopyKC) * grain;')
     expect(frag).toContain('totalEmissiveRadiance += canopyLight;')
     expect(frag).toContain('reflectedLight.directSpecular *= 1.0 - canopyMatte;')
     expect(frag).toContain('reflectedLight.indirectSpecular *= 1.0 - canopyMatte;')

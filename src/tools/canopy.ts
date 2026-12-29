@@ -21,16 +21,16 @@ import { DEG } from '../core/math'
 /**
  * 林子遠近展示區 —— 純調校用的開發工具，不屬於遊戲。
  *
- * 【這一頁看什麼】同一片林子、同一批樹，並排畫成四種樣子：立體樹（高模）、簡易樹冠
- * （中級）、點、烘圖（植被圈外的地面）。四塊離鏡頭一樣遠、看的角度一樣，亮度該一樣；
+ * 【這一頁看什麼】同一片林子、同一批樹，並排畫成四種樣子：立體樹、照片
+ * 板子、點、烘圖（植被圈外的地面）。四塊離鏡頭一樣遠、看的角度一樣，亮度該一樣；
  * 標籤上是每一塊的平均亮度與它和立體樹的差。
  *
  * 【走遊戲的路徑】樹走 `createVegetationPools` ＋ `createVegetationRebuild`（矩陣、
- * 明度抖動、點的顏色與著色器都是遊戲那一份），燈走 `createScene`，換時段走與
+ * 明度抖動、照片與點的著色器都是遊戲那一份），燈走 `createScene`，換時段走與
  * `terrain.ts` 相同的三件事。烘圖那一塊是遠圖裡樹林田的顏色（`TREE_DOT_SHADE` 乘樹冠色），
  * 材質與光照同田色 clipmap（粗糙度 0.95、`matteGround`）。
  *
- * 點的表是遊戲那一份（`viewShade.ts`）；林子遮擋的滑桿用同一個算法重算表蓋上去。
+ * 烘圖查的表是遊戲那一份（`viewShade.ts`）；林子遮擋的滑桿用同一個算法重算表蓋上去。
  *
  * 【烘圖的「新」做法只在這一頁】林間的地照一般地面打光；樹冠那一份照點的算式（`pointBaseOf`
  * × 表）、不反光，佔的比例是點從這個仰角看過去蓋住地面的比例（`gapDensity`）。
@@ -90,7 +90,7 @@ const TREE_TINT = 0.5
 // ── 植被池 ────────────────────────────────────────────
 const shade = createViewShade(SEASON)
 const cap = Object.fromEntries(POOL_NAMES.map((n) => [n, TREES.length + 16])) as Record<PoolName, number>
-const pools = createVegetationPools(cap, SEASON, STRIP_LOD.length, shade)
+const pools = createVegetationPools(cap, SEASON, STRIP_LOD.length)
 ctx.scene.add(pools.group)
 const slotBuf: FloraBuffer[] = STRIP_LOD.map(() => createFloraBuffer(TREES.length))
 const tiles = {
@@ -232,7 +232,6 @@ function applyPalette(): void {
   ctx.setPalette(palette)
   shade.setPalette(palette)
   applyBlocking()
-  pools.setPointLight(palette.foliage, palette.foliageTint)
   ;(ctx.scene.fog as FogExp2).density = state.fog ? palette.fogDensity : 0
   // 樹冠那一份 = 點在表乘上去之前的顏色 × 表，與點同一條式子
   pointBaseOf(pointPool(), SEASON, palette, groundUniforms.uCanopyColor.value)

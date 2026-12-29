@@ -378,7 +378,7 @@ function createInlandTerrain(
   const horizon = createFarHorizon(season, open)
   const ground = createFarmGround(farm.field, season, site, open)
   // 【點照此刻的燈算亮度】植被的點與烘進地面的林子共用這一張表，換時段跟著燈重算
-  const viewShade = createViewShade(season)
+  const viewShade = createViewShade(season, site?.climate)
   // 【有畫樹的格】植被重建時記下、換上新的樹時發布；地面在那些格畫樹底下的地（中圖）
   const drawnTiles = gfx === undefined ? undefined : createDrawnTiles()
   // 【田色烘成貼圖】地面 25 塊與遠景環一起換材質 —— 兩者本來共用同一支算式，
@@ -520,7 +520,7 @@ function createInlandTerrain(
   /** 上一次 `update` 的中心：植被量距離的那一點 */
   const centre = { x: 0, z: 0 }
   const vegetation = createVegetation(fields, (x, z) => solid.sample(x, z), {
-    season, viewShade, ...(drawnTiles === undefined ? {} : { drawnTiles }),
+    season, ...(site?.climate === undefined ? {} : { climate: site.climate }), ...(drawnTiles === undefined ? {} : { drawnTiles }),
     ...(dressing !== undefined ? { capacity: dressing.capacity } : steppe ? { capacity: STEPPE_CAPACITY } : {}),
   })
   if (season === 'winterSteppe') {
@@ -568,7 +568,6 @@ function createInlandTerrain(
     waterAt: rivers === undefined ? () => -Infinity : (x, z) => rivers.index.waterAt(x, z),
     // 模型由燈光調色；另更新粒子植被與地表薄霧，切回白天時清除夜間薄霧。
     setPalette(p) {
-      vegetation.setPointLight(p.foliage, p.foliageTint)
       groundHaze.value = p.groundHaze ?? 0
       viewShade.setPalette(p)
       clipmap?.setPalette(p)

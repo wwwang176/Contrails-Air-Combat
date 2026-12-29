@@ -1,13 +1,17 @@
 import type { FloraBuffer } from '../core/floraBuffer'
 import { FLORA_STRIDE, SHAPE_ONE } from '../core/floraBuffer'
+import { POINT_TURNS } from './floraDetail'
 import { POINT_SIZE, POINT_Y, type PointPool, type PoolName } from './floraShapes'
 import type { createVegetationPools } from './vegetationPools'
 import {
   BUILDING_POOLS, IS_POINT, LUT_KIND_STRIDE, POOL_LUT, POOL_NAMES, SLOT_SPAN, TINT_RANGE, lutRow,
 } from './vegetationPolicy'
 
+/** 點的轉向一格是幾弧度 */
+const TURN_STEP = (Math.PI * 2) / POINT_TURNS
+
 type Pools = Pick<ReturnType<typeof createVegetationPools>,
-  'altPt' | 'pointBase' | 'altMat' | 'altCol' | 'side' | 'pointRuns' |
+  'altPt' | 'altMat' | 'altCol' | 'side' | 'pointRuns' |
   'poolCount' | 'entStart' | 'entEnd' | 'entBox' | 'entN' | 'entFadeIn' | 'entFadeOut' |
   'geoRx' | 'geoRz' | 'geoLo' | 'geoHi' | 'counts' | 'showAll'>
 
@@ -71,7 +75,7 @@ export function createVegetationRebuild(
   const { slotBuf, slotUsed, slotLod, slotBush, slotShownLod, slotShownBush, slotKey } = tiles
   const tileCache = slotUsed.length
   const {
-    altPt, pointBase, altMat, altCol, side, pointRuns,
+    altPt, altMat, altCol, side, pointRuns,
     poolCount, entStart, entEnd, entBox, entN, entFadeIn, entFadeOut, geoRx, geoRz,
     geoLo, geoHi, counts, showAll,
   } = pools
@@ -117,12 +121,9 @@ export function createVegetationRebuild(
     tintBaseOf[p] = r[0]
     tintSpanOf[p] = r[1] - r[0]
   }
-  /** 點池：樹冠垂直中心、點的邊長、`pointBase` 的三個分量，都是逐株乘上縮放前的常數 */
+  /** 點池：樹冠垂直中心、點的邊長，都是逐株乘上縮放前的常數。剔除的盒子用 */
   const pointYOf = new Float64Array(poolCount)
   const pointSizeOf = new Float64Array(poolCount)
-  const pointR = new Float64Array(poolCount)
-  const pointG = new Float64Array(poolCount)
-  const pointB = new Float64Array(poolCount)
   for (let p = 0; p < poolCount; p++) {
     const name = POOL_NAMES[p]!
     capOf[p] = cap[name]
@@ -130,16 +131,12 @@ export function createVegetationRebuild(
     isPointOf[p] = 1
     pointYOf[p] = POINT_Y[name as PointPool]
     pointSizeOf[p] = POINT_SIZE[name as PointPool]
-    pointR[p] = pointBase[name]!.r
-    pointG[p] = pointBase[name]!.g
-    pointB[p] = pointBase[name]!.b
   }
   /** 這一次寫進去的那一份（沒掛上的那一側）的陣列。開始時解析好 */
   const jobMatrix: (Float32Array | null)[] = new Array<Float32Array | null>(poolCount).fill(null)
   const jobTint: (Float32Array | null)[] = new Array<Float32Array | null>(poolCount).fill(null)
   const jobPosition: (Float32Array | null)[] = new Array<Float32Array | null>(poolCount).fill(null)
-  const jobColor: (Float32Array | null)[] = new Array<Float32Array | null>(poolCount).fill(null)
-  const jobSize: (Float32Array | null)[] = new Array<Float32Array | null>(poolCount).fill(null)
+  const jobPlant: (Float32Array | null)[] = new Array<Float32Array | null>(poolCount).fill(null)
 
   /**
    * 開始一次重建。
@@ -168,8 +165,7 @@ export function createVegetationRebuild(
       if (isPointOf[p] === 1) {
         const a = altPt[name]![next]!
         jobPosition[p] = a[0]!.array as Float32Array
-        jobColor[p] = a[1]!.array as Float32Array
-        jobSize[p] = a[2]!.array as Float32Array
+        jobPlant[p] = a[1]!.array as Float32Array
       } else {
         jobMatrix[p] = altMat[name]![next]!.array as Float32Array
         jobTint[p] = altCol[name]![next]!.array as Float32Array
@@ -242,18 +238,18 @@ export function createVegetationRebuild(
         const b = p * 6
         if (isPointOf[p] === 1) {
           const pos = jobPosition[p]!
-          const col = jobColor[p]!
+          const plant = jobPlant[p]!
           const a3 = at * 3
-          // 【點的中心放樹冠的垂直中心】見 `POINT_Y`
+          // 樹冠的垂直中心，盒子以它為準
           const cy = y + pointYOf[p]! * scale
           pos[a3] = x
-          pos[a3 + 1] = cy
+          pos[a3 + 1] = y
           pos[a3 + 2] = z
-          col[a3] = pointR[p]! * t
-          col[a3 + 1] = pointG[p]! * t
-          col[a3 + 2] = pointB[p]! * t
+          // 轉向分 `POINT_TURNS` 格，與縮放（小於 2）擠在同一個數裡
+          const turn = Math.round(data[o + 3]! / TURN_STEP)
+          plant[at * 2] = t
+          plant[at * 2 + 1] = scale + 2 * (turn - Math.floor(turn / POINT_TURNS) * POINT_TURNS)
           const size = pointSizeOf[p]! * scale
-          jobSize[p]![at] = size
           jobCounts[p] = at + 1
           // 【盒子取邊長】點是螢幕對齊的方塊，世界邊長 `size`，一個邊長的半徑綽綽有餘
           if (x - size < acc[b]!) acc[b] = x - size
@@ -349,21 +345,18 @@ export function createVegetationRebuild(
       const used = jobCounts[p]!
       counts[name] = used
       if (IS_POINT[name]) {
-        // 【三條要一起換到同一側】換一半的話位置與顏色會對不上株
+        // 【兩條要一起換到同一側】換一半的話位置與明度會對不上株
         const a = altPt[name]![side[name]!]!
         for (const pts of pointRuns[name]!) {
           const geo = pts.geometry
           geo.setAttribute('position', a[0]!)
-          geo.setAttribute('color', a[1]!)
-          geo.setAttribute('aSize', a[2]!)
+          geo.setAttribute('aPlant', a[1]!)
         }
         // 【逐條寫，不走 `[[attr, size], …]` 的迴圈】那種寫法每次重建都配一組臨時陣列
         a[0]!.addUpdateRange(0, used * 3)
         a[0]!.needsUpdate = true
-        a[1]!.addUpdateRange(0, used * 3)
+        a[1]!.addUpdateRange(0, used * 2)
         a[1]!.needsUpdate = true
-        a[2]!.addUpdateRange(0, used)
-        a[2]!.needsUpdate = true
       } else {
         // 【只上傳用到的那一段】容量是實測最大值的兩倍，整條傳等於白傳一倍
         const mat = altMat[name]![side[name]!]!
