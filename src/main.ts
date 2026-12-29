@@ -80,6 +80,7 @@ import {
 } from './render/blast'
 import { MORTAR_BLAST_SCALE } from './render/mortarBlast'
 import { createFireball } from './render/fireball'
+import { FIRE_CLOUD_TEXTURES, createFireClouds } from './render/fireClouds'
 import { createFlakBursts, emitFlakBursts, resetFlakBurstSeed } from './render/flakBursts'
 import { createFlareLights } from './render/flares'
 import { createShipModels } from './render/ships'
@@ -814,7 +815,15 @@ const blastSmokeLighting = addSmokeLighting(
   0,
   blastLights.smokeUniforms,
 )
+/** 油料燒起來的火球與黑煙：空中擊墜用。火與煙在同一張圖裡，不走上面那幾池 */
+const fireClouds = createFireClouds(
+  new TextureLoader().load(assetUrl(FIRE_CLOUD_TEXTURES[0])),
+  new TextureLoader().load(assetUrl(FIRE_CLOUD_TEXTURES[1])),
+  blastLights.smokeUniforms,
+)
+ctx.scene.add(fireClouds.object)
 const fireSmokeLighting = [
+  fireClouds.lighting,
   shipFireSmokeLighting,
   reelFireSmokeLighting,
   blastEmberLighting,
@@ -822,6 +831,7 @@ const fireSmokeLighting = [
 ]
 
 function syncFireSmokeLighting(): void {
+  fireClouds.lighting.setAmbient(ctx.lights.hemi.color, ctx.lights.hemi.intensity)
   for (const lighting of fireSmokeLighting) {
     lighting.setLight(
       ctx.lights.sun.position,
@@ -884,7 +894,7 @@ const BLAST_POOLS: BlastPools = {
 const battleAudioCues = createBattleAudioCues(audio, audioEar, CRASH_BLAST_HEIGHT, playerController)
 const blastPresentation = createBlastPresentation({
   BLAST_POOLS, cameraPosition: ctx.camera.position, cameraShake,
-  blastLights, muzzleBlast, blastSparks, debris, groundFires,
+  blastLights, muzzleBlast, blastSparks, debris, groundFires, fireClouds,
 })
 
 /**
@@ -964,6 +974,7 @@ const stepEffects = createEffectStepper({
   sparks, dirt, blastSparks, wrecks, debris, emitWreckFirePuff, smoke, spray, BLAST_POOLS,
   splashes, fireball, steam, shipFireSmoke, wreckFireSmoke, blastJets,
   blastChunks, blastGlow, muzzleBlast, blastEmber, blastSmoke, blastDust, blastMist, flakBursts, blastLights,
+  fireClouds,
 })
 
 /**
@@ -994,6 +1005,7 @@ const burnBalloon = (x: number, y: number, z: number): void => {
 const POOLS = [
   fireball, smoke, spray, sparks, dirt, blastSparks, splashes, debris, vortex, flakBursts, wakes,
   blastChunks, blastGlow, muzzleBlast, blastEmber, blastSmoke, blastDust, blastMist, blastJets, reelTrackDust,
+  fireClouds,
   // 【船火那兩份也在這裡】漏清煙池的話上一場的煙殘留 12 秒；漏清 `shipFires`
   // 更糟 —— 上一場的火點會用同一個船索引附到新一場的船上，燒滿 60 秒
   shipFireSmoke, wreckFireSmoke, shipFires, groundFires, steam, reelFireColumns,

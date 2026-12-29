@@ -37,13 +37,14 @@ export interface EffectStepPools {
   readonly blastMist: StepEffect
   readonly flakBursts: StepEffect
   readonly blastLights: StepEffect
+  readonly fireClouds: StepEffect
 }
 
 /** 管理共用特效的步進與事件傳遞順序。池與回呼只綁定一次，不持有戰局或地形。 */
 export function createEffectStepper({
   sparks, dirt, blastSparks, wrecks, debris, emitWreckFirePuff, smoke, spray, BLAST_POOLS,
   splashes, fireball, steam, shipFireSmoke, wreckFireSmoke, blastJets,
-  blastChunks, blastGlow, muzzleBlast, blastEmber, blastSmoke, blastDust, blastMist, flakBursts, blastLights,
+  blastChunks, blastGlow, muzzleBlast, blastEmber, blastSmoke, blastDust, blastMist, flakBursts, blastLights, fireClouds,
 }: EffectStepPools) {
   /**
    * 殘骸、零件與爆炸那一組池子的一幀。**戰鬥與選單的短片共用。**
@@ -110,6 +111,7 @@ export function createEffectStepper({
     blastSmoke.step(worldSeconds)
     blastDust.step(worldSeconds)
     blastMist.step(worldSeconds)
+    fireClouds.step(worldSeconds)
     flakBursts.step(worldSeconds)
     // 【畫面時間】閃光是純表現，與火花、火球同一條
     blastLights.step(worldSeconds)

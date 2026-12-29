@@ -40,6 +40,7 @@ function setup() {
     wreckFireSmoke: pool('wreckFireSmoke'), blastChunks: pool('blastChunks'),
     blastGlow: pool('blastGlow'), muzzleBlast: pool('muzzleBlast'), blastEmber: pool('blastEmber'), blastSmoke: pool('blastSmoke'),
     blastDust: pool('blastDust'), flakBursts: pool('flakBursts'), blastLights: pool('blastLights'),
+    fireClouds: pool('fireClouds'),
     blastJets: { step: () => { mistBorn = true } },
     blastMist: { step: () => { mistStepped = mistBorn } },
     BLAST_POOLS: {

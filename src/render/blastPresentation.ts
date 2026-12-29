@@ -19,6 +19,7 @@ import { BLAST_DEBRIS_COLOR, type createDebris } from './debris'
 import { lightGroundFire, type createGroundFires } from './groundFires'
 import type { createBlastLights } from './blastLights'
 import type { createBlastSparks } from './blastSparks'
+import { AIR_CLOUD_RADIUS, type FireClouds } from './fireClouds'
 import type { createTerrain } from './terrain'
 
 type BlastTerrain = Pick<ReturnType<typeof createTerrain>, 'collisionHeightAt' | 'waterAt'>
@@ -32,6 +33,7 @@ export interface BlastPresentationPools {
   readonly blastSparks: Pick<ReturnType<typeof createBlastSparks>, 'burst'>
   readonly debris: Pick<ReturnType<typeof createDebris>, 'burst'>
   readonly groundFires: ReturnType<typeof createGroundFires>
+  readonly fireClouds: Pick<FireClouds, 'burst'>
 }
 
 /**
@@ -76,7 +78,7 @@ const REEL_TORPEDO_SPLASH = 0.004
 /** 戰鬥與選單共用爆炸呈現。建立一次；配方暫存與種子跨換場保留。
  * 地形、時間與事件由呼叫端傳入，不持有戰局，也不在事件迴圈配置物件。 */
 export function createBlastPresentation({
-  BLAST_POOLS, cameraPosition, cameraShake, blastLights, muzzleBlast, blastSparks, debris, groundFires,
+  BLAST_POOLS, cameraPosition, cameraShake, blastLights, muzzleBlast, blastSparks, debris, groundFires, fireClouds,
 }: BlastPresentationPools) {
   let gunLostSeed = 0
 
@@ -154,10 +156,12 @@ export function createBlastPresentation({
       // 【墜地那一份的爆點壓到地面】事件的 y 是機身中心，火球生在半空的話
       // 揚塵會浮著
       // 【空中那一份繼承母機速度】墜地的不繼承 —— 它已經撞停了
-      const inherit = onLand ? 0 : KILL_BLAST_INHERIT
-      emitBlast(BLAST_POOLS, onLand ? LAND_BLAST : AIR_BLAST,
-        x, onLand ? ground : y, z, (e * 131 + Math.round(time * 60)) | 0,
-        d[o + 3]! * inherit, d[o + 4]! * inherit, d[o + 5]! * inherit)
+      const seed = (e * 131 + Math.round(time * 60)) | 0
+      if (onLand) emitBlast(BLAST_POOLS, LAND_BLAST, x, ground, z, seed)
+      else {
+        const k = KILL_BLAST_INHERIT
+        fireClouds.burst(x, y, z, d[o + 3]! * k, d[o + 4]! * k, d[o + 5]! * k, AIR_CLOUD_RADIUS, seed)
+      }
       addShake(cameraShake, x, onLand ? ground : y, z, KILL_SHAKE, cameraPosition)
       blastLights.flash(x, onLand ? ground : y, z, KILL_SHAKE, cameraPosition)
     }

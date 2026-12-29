@@ -3,7 +3,7 @@ import { Vector3 } from 'three'
 import { createCameraShake } from '../../src/camera/cameraShake'
 import { GUN_LOST_SHAKE } from '../../src/camera/cameraShake'
 import { createBlastPresentation } from '../../src/render/blastPresentation'
-import { AIR_BLAST, GUN_LOST_BLAST, LAND_BLAST, type BlastPools } from '../../src/render/blast'
+import { GUN_LOST_BLAST, LAND_BLAST, type BlastPools } from '../../src/render/blast'
 import { createGroundFires } from '../../src/render/groundFires'
 import { createImpacts, pushImpact } from '../../src/world/events'
 import { createKills, pushKill } from '../../src/world/kills'
@@ -22,12 +22,13 @@ function setup() {
   const blastSparks = { burst: vi.fn() }
   const blastLights = { flash: vi.fn(), flashMuzzle: vi.fn() }
   const muzzleBlast = { emit: vi.fn() }
+  const fireClouds = { burst: vi.fn() }
   const cameraShake = createCameraShake()
   const presentation = createBlastPresentation({
     BLAST_POOLS: pools, cameraPosition, cameraShake,
-    groundFires, blastSparks, blastLights, muzzleBlast, debris: { burst: vi.fn() },
+    groundFires, blastSparks, blastLights, muzzleBlast, debris: { burst: vi.fn() }, fireClouds,
   })
-  return { presentation, pools, fireball, blastSparks, blastLights, muzzleBlast, groundFires, cameraPosition, cameraShake }
+  return { presentation, pools, fireball, blastSparks, blastLights, muzzleBlast, fireClouds, groundFires, cameraPosition, cameraShake }
 }
 
 describe('爆炸呈現的事件邊界', () => {
@@ -107,16 +108,19 @@ describe('爆炸呈現的事件邊界', () => {
   })
 
   it('墜地壓到地面，撞海仍用空爆；呼叫者持有擊墜事件', () => {
-    const { presentation, fireball } = setup()
+    const { presentation, fireball, fireClouds } = setup()
     const events = createKills(1)
     pushKill(events, 10, 15, 20, 50, -20, 30, 0)
     presentation.emitKillBlasts(events, 7, { collisionHeightAt: () => 10, waterAt: () => -Infinity })
     expect(fireball.emit).toHaveBeenCalledTimes(LAND_BLAST.fireCount)
     expect(fireball.emit.mock.calls.every(c => c[1] === 10)).toBe(true)
+    expect(fireClouds.burst).not.toHaveBeenCalled()
     fireball.emit.mockClear()
     presentation.emitKillBlasts(events, 7, { collisionHeightAt: () => 0, waterAt: () => 0 })
-    expect(fireball.emit).toHaveBeenCalledTimes(AIR_BLAST.fireCount)
-    expect(fireball.emit.mock.calls.every(c => c[1] === 15)).toBe(true)
+    expect(fireball.emit).not.toHaveBeenCalled()
+    expect(fireClouds.burst).toHaveBeenCalledTimes(1)
+    // 位置照機身，速度繼承母機的一半
+    expect(fireClouds.burst.mock.calls[0]!.slice(0, 6)).toEqual([10, 15, 20, 25, -10, 15])
     expect(events.count).toBe(1)
   })
 
