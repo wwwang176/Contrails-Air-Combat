@@ -41,7 +41,7 @@ function setup() {
     observed.push(`audio:${w.killEvents.count}:${w.bombEvents.count}:${w.damageEvents.count}`)
   })
   const deps = {
-    camera, damageMarks, groundFires, shipFires: createShipFires(), BLAST_POOLS,
+    camera, damageMarks, nearMarks: createDamageMarks(), groundFires, shipFires: createShipFires(), BLAST_POOLS,
     battleAudioCues: { queueAudioCues: audio, noteWaterHits: vi.fn((e: ImpactEvents) => { observed.push(`water:${e.count}`) }) },
     sparks: { emit: record('sparks') }, splashes: { emit: record('splashes') }, dirt,
     blastPresentation: {
@@ -58,6 +58,27 @@ function setup() {
 }
 
 describe('物理子步的事件呈現', () => {
+  it('敵方子彈擦過亮在來彈那一邊，不碰受擊的那一組；陣亡後不亮', () => {
+    const { world, player, deps, present, terrain } = setup()
+    // 從右邊飛來，這一步剛好越過機身上方 10 m
+    player.aircraft.state.position.set(0, 0, 0)
+    player.aircraft.prevPosition.set(0, 0, 0)
+    const shoot = (): void => {
+      const i = world.projectiles.spawn(-2, 10, 0, -800, 0, 0, 1, 7, 1, 1, 12.7)
+      world.projectiles.sx[i] = 2
+    }
+    shoot()
+    present(world, player, terrain, 0, false)
+    const lit = deps.nearMarks.filter(m => m.intensity > 0)
+    expect(lit).toHaveLength(1)
+    expect(lit[0]!.x).toBeCloseTo(1, 6)
+    expect(deps.damageMarks.every(m => m.intensity === 0)).toBe(true)
+    lit[0]!.intensity = 0
+    player.alive = false
+    present(world, player, terrain, 0, false)
+    expect(deps.nearMarks.every(m => m.intensity === 0)).toBe(true)
+  })
+
   it('音效、特效與火災先讀事件，消費後排空，下一個子步不重播', () => {
     const { world, player, deps, present, terrain, observed } = setup()
     pushImpact(world.hitEvents, 1, 2, 3, 0, 1, 0)

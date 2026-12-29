@@ -38,7 +38,7 @@ function setup() {
     aimAssist: { step: vi.fn(), reset: vi.fn() },
     visuals: { get: () => ({ position: new Vector3(10, 20, 30) }) },
     godCam: createGodCameraState(), godBlend: createCameraBlend(),
-    godInput: { lookX: 0, lookY: 0 }, damageMarks: createDamageMarks(),
+    godInput: { lookX: 0, lookY: 0 }, damageMarks: createDamageMarks(), nearMarks: createDamageMarks(),
     touch: fakeTouch(),
   }
   const control = createPlayerControl(deps)
@@ -170,6 +170,25 @@ describe('玩家操控的切換', () => {
     step()
     expect(input.dead).toBe(false)
     expect(player.controller).toBe(deps.playerAi)
+  })
+
+  it('沒有僚機接手時也進死亡鏡頭，一直到重生', () => {
+    const { world, player, input, battle, step } = setup()
+    const killer = world.add(new Aircraft(P51D), { update() {} }, 'red', new Vector3())
+    killer.aircraft.state.position.set(1000, 20, 30)
+    battle.takeoverKiller = killer.index
+    player.alive = false
+    input.aimWorld.set(0, 0, -1)
+    input.zoom = true
+    expect(step()).toBe(true)
+    expect(input.dead).toBe(true)
+    expect(input.zoom).toBe(false)
+    for (let i = 0; i < 300; i++) step()
+    expect(input.dead).toBe(true)
+    expect(input.aimWorld.x).toBeGreaterThan(0.99)
+    player.alive = true
+    expect(step()).toBe(false)
+    expect(input.dead).toBe(false)
   })
 
   it('手動轉動準星之後才套瞄準輔助；投彈視角或 AI 飛時放掉輔助目標', () => {

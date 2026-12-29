@@ -356,6 +356,8 @@ export interface HudFrame {
    * （受擊方向指示器 spec §1）。
    */
   damageMarks: DamageMark[]
+  /** 子彈從旁邊擦過的方向痕跡（`world/nearMiss.ts`）。方向、合併、淡出都與 `damageMarks` 同一套 */
+  nearMarks: DamageMark[]
   /**
    * 自機血量與上限。
    *
@@ -545,6 +547,7 @@ export function createHudFrame(): HudFrame {
     reportTime: 0,
     reportTypedBefore: -1,
     damageMarks: createDamageMarks(),
+    nearMarks: createDamageMarks(),
     hp: 1000, hpMax: 1000,
     aiFlying: false,
     aiIntent: '',

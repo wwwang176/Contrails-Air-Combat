@@ -4,6 +4,7 @@ import type { Combatant } from '../world/combatant'
 import { clearImpacts, createImpacts, IMPACT_STRIDE } from '../world/events'
 import { clearKills } from '../world/kills'
 import { clearDamage, DAMAGE_STRIDE } from '../world/damage'
+import { eachNearMiss, NEAR_MISS_MARGIN } from '../world/nearMiss'
 import { burstDamageTo, clearBursts } from '../world/flak'
 import { pushDamageMark, type DamageMark } from '../hud/damageMarks'
 import type { createBattleAudioCues } from '../audio/battleAudioCues'
@@ -24,12 +25,13 @@ type EventWorld = Pick<World,
   'time' | 'killEvents' | 'groundKillEvents' | 'balloonKillEvents' | 'bombEvents'
   | 'torpedoEvents' | 'torpedoWakeEvents' | 'burstEvents' | 'hitEvents' | 'terrainHitEvents'
   | 'splashEvents'
-  | 'damageEvents' | 'materialHits' | 'groundTargets' | 'ships' | 'combatants'>
+  | 'damageEvents' | 'projectiles' | 'materialHits' | 'groundTargets' | 'ships' | 'combatants'>
 type EventTerrain = Pick<ReturnType<typeof createTerrain>, 'heightAt' | 'collisionHeightAt' | 'waterAt'>
 
 export interface BattleEventSinks {
   readonly camera: Pick<Camera, 'position' | 'quaternion'>
   readonly damageMarks: DamageMark[]
+  readonly nearMarks: DamageMark[]
   readonly battleAudioCues: Pick<ReturnType<typeof createBattleAudioCues>, 'queueAudioCues' | 'noteWaterHits'>
   readonly sparks: Pick<ReturnType<typeof createSparks>, 'emit'>
   readonly dirt: Pick<DirtImpacts, 'emit'>
@@ -60,11 +62,16 @@ export const HIT_CHIP_MATCH = 20
 
 /** 每個物理子步把事件交給音效、HUD 與特效，再依原順序排空來源。接收端與暫存只建一次。 */
 export function createBattleEventPresentation({
-  camera, damageMarks, battleAudioCues, sparks, dirt, splashes, blastPresentation,
+  camera, damageMarks, nearMarks, battleAudioCues, sparks, dirt, splashes, blastPresentation,
   debris, debrisColorOf, shipFires, groundFires, spray, flakBursts, BLAST_POOLS,
 }: BattleEventSinks) {
   const DAMAGE_DIR = new Vector3()
   const DAMAGE_VIEW = new Quaternion()
+  /** 掃描時才呼叫，`DAMAGE_VIEW` 已經是這一步的；只建一次，熱路徑不配置 */
+  const markNearMiss = (x: number, y: number, z: number): void => {
+    DAMAGE_DIR.set(x, y, z).applyQuaternion(DAMAGE_VIEW)
+    pushDamageMark(nearMarks, DAMAGE_DIR.x, DAMAGE_DIR.y, DAMAGE_DIR.z)
+  }
   /** 打進河床的子彈：土柱推到這裡、同一個子步交給水柱、同一個子步排空 */
   const riverSplashes = createImpacts()
   /** 命中噴屑的種子：每一筆受擊加一 */
@@ -145,6 +152,12 @@ export function createBattleEventPresentation({
       }
     }
     clearDamage(dmg)
+    if (player.alive) {
+      const { prevPosition, state } = player.aircraft
+      DAMAGE_VIEW.copy(camera.quaternion).invert()
+      eachNearMiss(world.projectiles, player.team === 'blue' ? 0 : 1, prevPosition, state.position,
+        player.hitRadius + NEAR_MISS_MARGIN, markNearMiss)
+    }
     // 【空爆的破片也亮紅邊】它的傷害由 `World.applyBursts` 直接扣，不走上面那條事件
     // （那一條音效也在讀，推進去會多一聲子彈受擊、別人被高砲打中還會播命中確認）。
     // 判準與扣血同一支 `burstDamageTo`；方向是玩家指向爆點 —— 破片從那團黑雲來

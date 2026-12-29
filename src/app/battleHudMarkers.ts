@@ -46,4 +46,5 @@ export function updateBattleHudMarkers(
   )
   hudFrame.hitFlash = nextHitFlash(hudFrame.hitFlash, hitsThisFrame, frameSeconds)
   stepDamageMarks(hudFrame.damageMarks, frameSeconds)
+  stepDamageMarks(hudFrame.nearMarks, frameSeconds)
 }

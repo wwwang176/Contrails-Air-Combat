@@ -1015,7 +1015,7 @@ const debrisColorOf = (index: number): number =>
   bodyColorOf(world.combatants[index]!.aircraft.spec)
 
 const presentBattleEvents = createBattleEventPresentation({
-  camera: ctx.camera, damageMarks: hudFrame.damageMarks, battleAudioCues,
+  camera: ctx.camera, damageMarks: hudFrame.damageMarks, nearMarks: hudFrame.nearMarks, battleAudioCues,
   sparks, dirt, splashes, blastPresentation, debris, debrisColorOf, shipFires, groundFires,
   spray, flakBursts, BLAST_POOLS,
 })
@@ -1043,7 +1043,7 @@ const godInput: GodCameraInput = {
 }
 const { stepPlayerControl, leaveGodView, resetDeathState } = createPlayerControl({
   input, bindings, camera: ctx.camera, rig, playerAi, playerController, aimAssist,
-  visuals, godCam, godBlend, godInput, damageMarks: hudFrame.damageMarks, touch,
+  visuals, godCam, godBlend, godInput, damageMarks: hudFrame.damageMarks, nearMarks: hudFrame.nearMarks, touch,
 })
 /** 上帝視角的注視點。重用，理由同上 */
 const godTarget = new Vector3()
@@ -1204,6 +1204,7 @@ function respawnPlayer() {
   resetGEffect()
   // 上一條命的紅邊不屬於這一條命
   resetDamageMarks(hudFrame.damageMarks)
+  resetDamageMarks(hudFrame.nearMarks)
 }
 
 /** 由顯示資源管理器與殘骸池各自釋放持有的模型。 */
@@ -1934,6 +1935,7 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
     resetGEffect()
     // 打死上一架的那些方向不屬於新的這一架
     resetDamageMarks(hudFrame.damageMarks)
+    resetDamageMarks(hudFrame.nearMarks)
     // 上一架的 HP、裝填狀態不屬於新的這一架
     resetAudioState()
   }

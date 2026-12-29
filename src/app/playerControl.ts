@@ -33,6 +33,7 @@ interface PlayerControlDependencies {
   godBlend: CameraBlend
   godInput: Pick<GodCameraInput, 'lookX' | 'lookY'>
   damageMarks: DamageMark[]
+  nearMarks: DamageMark[]
   /** 觸控層。顯示而且設定是滑鼠搖桿時，搖桿位置照抄它的 `stick` */
   touch: Pick<TouchControls, 'visible' | 'held' | 'stick' | 'recentre'>
 }
@@ -40,7 +41,7 @@ interface PlayerControlDependencies {
 /** 共用的操控只綁一次；戰鬥與玩家在接手之後重新傳入 */
 export function createPlayerControl({
   input, bindings, camera, rig, playerAi, playerController, aimAssist,
-  visuals, godCam, godBlend, godInput, damageMarks, touch,
+  visuals, godCam, godBlend, godInput, damageMarks, nearMarks, touch,
 }: PlayerControlDependencies) {
   let wasGodView = false
   let wasDying = false
@@ -107,15 +108,18 @@ export function createPlayerControl({
     if (stick !== input.stickActive || touch.visible !== wasTouch) centre()
     input.stickActive = stick
     wasTouch = touch.visible
-    // 【死亡鏡頭】玩家陣亡到接手之間的那 2 秒：位置定在死亡點（殘骸化之後
+    // 【死亡鏡頭】玩家陣亡到接手之間的那 2 秒，沒有僚機可接手時一直到重開：位置定在死亡點（殘骸化之後
     // `Visual.position` 就不再更新，而相機讀的正是它），視線平滑轉向擊殺者。
     // 這段期間滑鼠不該做任何事 —— 已經沒有飛機可以操縱了。
-    const dying = battle.takeoverSeat >= 0
+    //
+    // 【兩個條件都要】只看有沒有人等著接手的話，最後一架被打下來時畫面留在空的座艙裡
+    const dying = battle.takeoverSeat >= 0 || !player.alive
     // 【死掉的那一刻就把畫面擦乾淨】歸零過載只讓黑視「不再累積」，已經累積的
     // 那一份要 2.4 s 才退得掉（`RECOVERY_TIME`），比死亡鏡頭本身還長。
     if (dying && !wasDying) {
       resetGEffect()
       resetDamageMarks(damageMarks)
+      resetDamageMarks(nearMarks)
       // 視角退回機外、取消右鍵轉頭 —— 死亡鏡頭只在機外、只看擊殺者
       enterDeathCam(input)
       // 接手的僚機不該接著上一架壓著的桿量飛

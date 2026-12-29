@@ -1,5 +1,5 @@
 import {
-  angleDelta, damageWindow, markAngle, markOffAxis, DAMAGE_HALF_WIDTH,
+  angleDelta, damageWindow, markAngle, markOffAxis, DAMAGE_HALF_WIDTH, type DamageMark,
 } from '../damageMarks'
 import type { HudFrame, HudLayout } from '../types'
 
@@ -24,6 +24,10 @@ export const DAMAGE_PEAK_ALPHA = 0.55
  * 強調色；攤成一大片半透明會發粉。這裡刻意更飽和（spec §7）。
  */
 const DAMAGE_COLOR = '255, 42, 32'
+
+/** 子彈擦過的白光：最亮處的 alpha。比受擊淡，兩個同時亮的時候紅的蓋過它 */
+export const NEAR_PEAK_ALPHA = 0.3
+const NEAR_COLOR = '255, 255, 255'
 
 export interface BorderPoint {
   /** 邊界上的螢幕座標 */
@@ -65,7 +69,7 @@ const A: BorderPoint = { x: 0, y: 0, dx: 0, dy: 0 }
 const B: BorderPoint = { x: 0, y: 0, dx: 0, dy: 0 }
 
 /**
- * 受擊方向指示器：螢幕邊緣依來彈方向的紅色漸層。
+ * 受擊方向指示器：螢幕邊緣依來彈方向的漸層，受擊是紅的、擦過是淡白的。
  *
  * 【為什麼先把所有痕跡加總成一個 alpha(θ) 再畫】重疊的痕跡自然疊亮（夾在
  * 1 以內），而且每幀的填充次數固定 `DAMAGE_SEGMENTS` 次 —— 與同時有幾個
@@ -78,7 +82,13 @@ const B: BorderPoint = { x: 0, y: 0, dx: 0, dy: 0 }
 export function drawDamageEdge(
   ctx: CanvasRenderingContext2D, L: HudLayout, f: HudFrame,
 ): void {
-  const marks = f.damageMarks
+  drawEdge(ctx, L, f.nearMarks, NEAR_COLOR, NEAR_PEAK_ALPHA)
+  drawEdge(ctx, L, f.damageMarks, DAMAGE_COLOR, DAMAGE_PEAK_ALPHA)
+}
+
+function drawEdge(
+  ctx: CanvasRenderingContext2D, L: HudLayout, marks: readonly DamageMark[], color: string, peak: number,
+): void {
   let live = false
   for (let i = 0; i < marks.length; i++) {
     if (marks[i]!.intensity > 0) {
@@ -103,7 +113,7 @@ export function drawDamageEdge(
       a += m.intensity
         * damageWindow(angleDelta(mid, markAngle(m)), DAMAGE_HALF_WIDTH, markOffAxis(m))
     }
-    a = Math.min(1, a) * DAMAGE_PEAK_ALPHA
+    a = Math.min(1, a) * peak
     // 低於 1/255 的 alpha 在畫面上是看不見的，省下一次漸層與一次填充
     if (a <= 0.002) continue
 
@@ -117,8 +127,8 @@ export function drawDamageEdge(
     const grad = ctx.createLinearGradient(
       (A.x + B.x) / 2, (A.y + B.y) / 2, (ix0 + ix1) / 2, (iy0 + iy1) / 2,
     )
-    grad.addColorStop(0, `rgba(${DAMAGE_COLOR}, ${a.toFixed(3)})`)
-    grad.addColorStop(1, `rgba(${DAMAGE_COLOR}, 0)`)
+    grad.addColorStop(0, `rgba(${color}, ${a.toFixed(3)})`)
+    grad.addColorStop(1, `rgba(${color}, 0)`)
     ctx.fillStyle = grad
     ctx.beginPath()
     ctx.moveTo(A.x, A.y)

@@ -637,6 +637,21 @@ describe('玩家陣亡接手僚機（M9 spec §7）', () => {
     expect(b.takeoverKiller).toBe(killer.index)
   })
 
+  it('沒有人可以接手時也記得兇手；接手的人在等待中陣亡就不再等', () => {
+    const b = createBattle(new Idle(), DEFAULT_BATTLE, 3)
+    const killer = b.red[0]!, seat = b.player.index, wingSeat = wingmanSeat(b)
+    for (const c of b.blue) if (c.index !== seat && c.index !== wingSeat) b.world.applyDamage(c, 99999, 'fuselage', killer)
+    b.world.applyDamage(b.player, 99999, 'fuselage', killer)
+    stepBattle(b, DT)
+    expect(b.takeoverSeat).toBe(wingSeat)
+    b.world.applyDamage(b.world.combatants[wingSeat]!, 99999, 'fuselage', b.red[1]!)
+    stepBattle(b, DT)
+    expect(b.takeoverSeat).toBe(-1)
+    expect(b.player.index).toBe(seat)
+    for (let i = 0; i < Math.ceil(TAKEOVER_DELAY / DT) + 2; i++) stepBattle(b, DT)
+    expect(b.takeoverKiller).toBe(b.red[1]!.index)
+  })
+
   it('玩家墜海一樣觸發接手 —— 不記 K/D，但人要換', () => {
     // 【為什麼這條非有不可】「自摔什麼都不記」讀起來很像「自摔什麼都不做」。
     // 只要有人把 `killer < 0` 的判斷提到 `drainKills` 開頭，墜海就不再觸發

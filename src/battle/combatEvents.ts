@@ -65,8 +65,13 @@ export function drainKills(b: KillEventState): void {
         swapPilots(b.roster, victim, target)
         b.takeoverSeat = target
         b.takeoverTimer = TAKEOVER_DELAY
-        b.takeoverKiller = killer
+      } else {
+        // 等著接手的那一架也沒了：不清的話倒數完會把兇手一起清掉
+        b.takeoverSeat = -1
+        b.takeoverTimer = 0
       }
+      // 沒有人接手也要記：死亡鏡頭會一直看著他
+      b.takeoverKiller = killer
     }
 
     // 自摔仍須接手，但沒有擊墜與助攻歸屬。
