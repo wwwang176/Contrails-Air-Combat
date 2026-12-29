@@ -80,7 +80,7 @@ import {
 } from './render/blast'
 import { MORTAR_BLAST_SCALE } from './render/mortarBlast'
 import { createFireball } from './render/fireball'
-import { FIRE_CLOUD_TEXTURES, createFireClouds } from './render/fireClouds'
+import { DIRT_BURST_TEXTURES, DIRT_LOOK, FIRE_CLOUD_TEXTURES, createFireClouds } from './render/fireClouds'
 import { createFlakBursts, emitFlakBursts, resetFlakBurstSeed } from './render/flakBursts'
 import { createFlareLights } from './render/flares'
 import { createShipModels } from './render/ships'
@@ -824,8 +824,16 @@ const fireClouds = createFireClouds(
   blastLights.smokeUniforms,
 )
 ctx.scene.add(fireClouds.object)
+/** 炸彈落地掀起的土 */
+const dirtBursts = createFireClouds(
+  new TextureLoader().load(assetUrl(DIRT_BURST_TEXTURES[0])),
+  new TextureLoader().load(assetUrl(DIRT_BURST_TEXTURES[1])),
+  blastLights.smokeUniforms, DIRT_LOOK,
+)
+ctx.scene.add(dirtBursts.object)
 const fireSmokeLighting = [
   fireClouds.lighting,
+  dirtBursts.lighting,
   debrisTrails.lighting,
   shipFireSmokeLighting,
   reelFireSmokeLighting,
@@ -835,6 +843,7 @@ const fireSmokeLighting = [
 
 function syncFireSmokeLighting(): void {
   fireClouds.lighting.setAmbient(ctx.lights.hemi.color, ctx.lights.hemi.intensity)
+  dirtBursts.lighting.setAmbient(ctx.lights.hemi.color, ctx.lights.hemi.intensity)
   debrisTrails.lighting.setAmbient(ctx.lights.hemi.color, ctx.lights.hemi.intensity)
   for (const lighting of fireSmokeLighting) {
     lighting.setLight(
@@ -898,7 +907,7 @@ const BLAST_POOLS: BlastPools = {
 const battleAudioCues = createBattleAudioCues(audio, audioEar, CRASH_BLAST_HEIGHT, playerController)
 const blastPresentation = createBlastPresentation({
   BLAST_POOLS, cameraPosition: ctx.camera.position, cameraShake,
-  blastLights, muzzleBlast, blastSparks, debris, groundFires, fireClouds,
+  blastLights, muzzleBlast, blastSparks, debris, groundFires, fireClouds, dirtBursts,
 })
 
 /**
@@ -978,7 +987,7 @@ const stepEffects = createEffectStepper({
   sparks, dirt, blastSparks, wrecks, debris, emitWreckFirePuff, debrisTrails, spray, BLAST_POOLS,
   splashes, fireball, steam, shipFireSmoke, wreckFireSmoke, blastJets,
   blastChunks, blastGlow, muzzleBlast, blastEmber, blastSmoke, blastDust, blastMist, flakBursts, blastLights,
-  fireClouds,
+  fireClouds, dirtBursts,
 })
 
 /**
@@ -1009,7 +1018,7 @@ const burnBalloon = (x: number, y: number, z: number): void => {
 const POOLS = [
   fireball, spray, sparks, dirt, blastSparks, splashes, debris, vortex, flakBursts, wakes,
   blastChunks, blastGlow, muzzleBlast, blastEmber, blastSmoke, blastDust, blastMist, blastJets, reelTrackDust,
-  fireClouds, debrisTrails,
+  fireClouds, dirtBursts, debrisTrails,
   // 【船火那兩份也在這裡】漏清煙池的話上一場的煙殘留 12 秒；漏清 `shipFires`
   // 更糟 —— 上一場的火點會用同一個船索引附到新一場的船上，燒滿 60 秒
   shipFireSmoke, wreckFireSmoke, shipFires, groundFires, steam, reelFireColumns,

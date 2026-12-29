@@ -40,7 +40,7 @@ function setup() {
     wreckFireSmoke: pool('wreckFireSmoke'), blastChunks: pool('blastChunks'),
     blastGlow: pool('blastGlow'), muzzleBlast: pool('muzzleBlast'), blastEmber: pool('blastEmber'), blastSmoke: pool('blastSmoke'),
     blastDust: pool('blastDust'), flakBursts: pool('flakBursts'), blastLights: pool('blastLights'),
-    fireClouds: pool('fireClouds'),
+    fireClouds: pool('fireClouds'), dirtBursts: pool('dirtBursts'),
     debrisTrails: {
       advance: vi.fn(() => { order.push('trails.advance') }), step: vi.fn(() => { order.push('trails.step') }),
     },

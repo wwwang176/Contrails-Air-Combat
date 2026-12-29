@@ -34,6 +34,7 @@ export interface BlastPresentationPools {
   readonly debris: Pick<ReturnType<typeof createDebris>, 'burst'>
   readonly groundFires: ReturnType<typeof createGroundFires>
   readonly fireClouds: Pick<FireClouds, 'burst'>
+  readonly dirtBursts: Pick<FireClouds, 'burst'>
 }
 
 /**
@@ -62,6 +63,12 @@ const DEBRIS_REF_FIRE_RADIUS = blastFireRadius(LAND_BLAST)
 /** 短片的炸彈相對基準彈的尺度（`blastScaleOf` 的那個尺度）。一串十幾枚，太大會糊成一片 */
 const REEL_BOMB_SCALE = 0.8
 
+/** 炸彈打中船或建築的火球：未放大（倍率 1）時的半徑，m，見 `AIR_CLOUD_RADIUS` */
+const BOMB_CLOUD_RADIUS = 12
+
+/** 炸彈落在陸地掀起的土：未放大時的半徑，m。基準彈（500 lb）的土柱約五十公尺高 */
+const BOMB_DIRT_RADIUS = 14
+
 /** 導演指定的大爆炸，閃光最多放大到一枚炸彈的幾倍 */
 const REEL_FLASH_MAX = 1.5
 
@@ -78,7 +85,7 @@ const REEL_TORPEDO_SPLASH = 0.004
 /** 戰鬥與選單共用爆炸呈現。建立一次；配方暫存與種子跨換場保留。
  * 地形、時間與事件由呼叫端傳入，不持有戰局，也不在事件迴圈配置物件。 */
 export function createBlastPresentation({
-  BLAST_POOLS, cameraPosition, cameraShake, blastLights, muzzleBlast, blastSparks, debris, groundFires, fireClouds,
+  BLAST_POOLS, cameraPosition, cameraShake, blastLights, muzzleBlast, blastSparks, debris, groundFires, fireClouds, dirtBursts,
 }: BlastPresentationPools) {
   let gunLostSeed = 0
 
@@ -210,8 +217,10 @@ export function createBlastPresentation({
    * 炸彈落地。`nx` 是落點的種類：0 = 陸、1 = 水、2 = 船（見
    * `World.onBombImpact`）。
    *
-   * 【打中船用空爆那一份】甲板上炸不揚土、也不掀水冠 —— 剩下的正好是
-   * `AIR_BLAST` 的火球加煙。
+   * 【落在陸地是一柱土】火只有底下一瞬間，在同一組圖裡。
+   *
+   * 【打中船與建築用火球加黑煙】甲板上炸不揚土、也不掀水冠。`AIR_BLAST` 只用來
+   * 算碎片與火星噴多遠。
    */
   function emitBombBlasts(events: ImpactEvents, time: number, terrain: BlastTerrain, elapsed: number): void {
     const d = events.data
@@ -227,7 +236,9 @@ export function createBlastPresentation({
       const vis = scale * BOMB_BLAST_SIZE
       scaleBlast(recipe, vis * vis * vis, SCALED_BLAST)
       const seed = (e * 197 + Math.round(time * 60)) | 0
-      emitBlast(BLAST_POOLS, SCALED_BLAST, d[o]!, d[o + 1]!, d[o + 2]!, seed)
+      if (kind > 1.5) fireClouds.burst(d[o]!, d[o + 1]!, d[o + 2]!, 0, 0, 0, BOMB_CLOUD_RADIUS * vis, seed, true)
+      else if (kind < 0.5) dirtBursts.burst(d[o]!, d[o + 1]!, d[o + 2]!, 0, 0, 0, BOMB_DIRT_RADIUS * vis, seed)
+      else emitBlast(BLAST_POOLS, SCALED_BLAST, d[o]!, d[o + 1]!, d[o + 2]!, seed)
       addShake(cameraShake, d[o]!, d[o + 1]!, d[o + 2]!, ordnanceShakeScale(scale), cameraPosition)
       blastLights.flash(d[o]!, d[o + 1]!, d[o + 2]!, scale, cameraPosition)
       // 碎片與擊墜共用同一個池；散射速度跟著火球的大小走
@@ -301,7 +312,8 @@ export function createBlastPresentation({
     const vis = BOMB_BLAST_SIZE * REEL_BOMB_SCALE
     scaleBlast(water ? WATER_BLAST : LAND_BLAST, vis * vis * vis, SCALED_BLAST)
     const seed = (reelBlastSeed = (reelBlastSeed + 197) | 0)
-    emitBlast(BLAST_POOLS, SCALED_BLAST, x, y, z, seed)
+    if (water) emitBlast(BLAST_POOLS, SCALED_BLAST, x, y, z, seed)
+    else dirtBursts.burst(x, y, z, 0, 0, 0, BOMB_DIRT_RADIUS * vis, seed)
     blastLights.flash(x, y, z, REEL_BOMB_SCALE, cameraPosition)
     debris.burst(x, y, z, BLAST_DEBRIS_COLOR, seed, blastDebrisSpeed())
     if (!water) {
@@ -331,7 +343,7 @@ export function createBlastPresentation({
     const vis = BOMB_BLAST_SIZE * REEL_BOMB_SCALE
     scaleBlast(AIR_BLAST, vis * vis * vis, SCALED_BLAST)
     const seed = (reelBlastSeed = (reelBlastSeed + 199) | 0)
-    emitBlast(BLAST_POOLS, SCALED_BLAST, x, y, z, seed)
+    fireClouds.burst(x, y, z, 0, 0, 0, BOMB_CLOUD_RADIUS * vis, seed, true)
     blastLights.flash(x, y, z, REEL_BOMB_SCALE, cameraPosition)
     debris.burst(x, y, z, BLAST_DEBRIS_COLOR, seed, blastDebrisSpeed())
     burstSparks(x, y, z, terrain, elapsed)

@@ -22,13 +22,13 @@ function setup() {
   const blastSparks = { burst: vi.fn() }
   const blastLights = { flash: vi.fn(), flashMuzzle: vi.fn() }
   const muzzleBlast = { emit: vi.fn() }
-  const fireClouds = { burst: vi.fn() }
+  const fireClouds = { burst: vi.fn() }, dirtBursts = { burst: vi.fn() }
   const cameraShake = createCameraShake()
   const presentation = createBlastPresentation({
     BLAST_POOLS: pools, cameraPosition, cameraShake,
-    groundFires, blastSparks, blastLights, muzzleBlast, debris: { burst: vi.fn() }, fireClouds,
+    groundFires, blastSparks, blastLights, muzzleBlast, debris: { burst: vi.fn() }, fireClouds, dirtBursts,
   })
-  return { presentation, pools, fireball, blastSparks, blastLights, muzzleBlast, fireClouds, groundFires, cameraPosition, cameraShake }
+  return { presentation, pools, fireball, blastSparks, blastLights, muzzleBlast, fireClouds, dirtBursts, groundFires, cameraPosition, cameraShake }
 }
 
 describe('爆炸呈現的事件邊界', () => {
@@ -122,6 +122,28 @@ describe('爆炸呈現的事件邊界', () => {
     // 位置照機身，速度繼承母機的一半
     expect(fireClouds.burst.mock.calls[0]!.slice(0, 6)).toEqual([10, 15, 20, 25, -10, 15])
     expect(events.count).toBe(1)
+  })
+
+  it('炸彈落在地上是土柱，打中船或建築是火球加黑煙；威力越大越大團', () => {
+    const { presentation, fireball, fireClouds, dirtBursts } = setup()
+    const land = { collisionHeightAt: () => 0, waterAt: () => -Infinity }
+    const drop = (kind: number, damage: number): void => {
+      const events = createImpacts()
+      pushImpact(events, 10, 8, 20, kind, damage, -1)
+      presentation.emitBombBlasts(events, 7, land, 7)
+    }
+    drop(0, 9000); drop(1, 9000)
+    expect(fireClouds.burst).not.toHaveBeenCalled()
+    expect(dirtBursts.burst).toHaveBeenCalledTimes(1)
+    expect(dirtBursts.burst.mock.calls[0]!.slice(0, 3)).toEqual([10, 8, 20])
+    fireball.emit.mockClear()
+    drop(2, 9000); drop(3, 1000)
+    expect(fireball.emit).not.toHaveBeenCalled()
+    const [big, small] = fireClouds.burst.mock.calls
+    expect(big!.slice(0, 6)).toEqual([10, 8, 20, 0, 0, 0])
+    expect(big![6]).toBeGreaterThan(small![6] * 5)
+    // 只往上半邊甩
+    expect(big![8]).toBe(true)
   })
 
   it('人員不爆炸，炸彈擊毀油桶只點火；處理後排空地面擊毀事件', () => {

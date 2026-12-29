@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Matrix4, ShaderLib, Texture, Vector3, type MeshBasicMaterial, type WebGLRenderer } from 'three'
-import { FIRE_CLOUD_LIFE, FIRE_CLOUD_PLAY, createFireClouds, fireCloudFrame, fireCloudReach } from '../../src/render/fireClouds'
+import { DIRT_LOOK, FIRE_CLOUD_LIFE, FIRE_CLOUD_PLAY, createFireClouds, fireCloudFrame, fireCloudReach } from '../../src/render/fireClouds'
 
 const make = (): ReturnType<typeof createFireClouds> => createFireClouds(new Texture(), new Texture())
 
@@ -31,6 +31,20 @@ describe('火球與黑煙', () => {
     expect(p.live).toBe(0)
     p.object.getMatrixAt(0, m)
     expect(m.elements[0]).toBe(0)
+  })
+
+  it('土柱站在原地不飄起來，也不跟著往外甩', () => {
+    const p = createFireClouds(new Texture(), new Texture(), undefined, DIRT_LOOK), m = new Matrix4(), at = new Vector3()
+    p.burst(0, 30, 0, 80, 0, 0, 28, 3)
+    for (let i = 0; i < 300; i++) p.step(1 / 60)
+    expect(p.live).toBe(2)
+    p.object.getMatrixAt(0, m)
+    at.setFromMatrixPosition(m)
+    expect(at.y).toBe(30)
+    expect(Math.hypot(at.x, at.z)).toBeLessThan(20)
+    const s = { uniforms: {}, vertexShader: ShaderLib.basic.vertexShader, fragmentShader: ShaderLib.basic.fragmentShader }
+    ;(p.object.material as MeshBasicMaterial).onBeforeCompile(s as never, null as unknown as WebGLRenderer)
+    expect(s.vertexShader).toContain('float tilt = asin(above)')
   })
 
   it('換一場時清乾淨', () => {
