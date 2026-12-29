@@ -39,6 +39,12 @@ function glsl(c: Color): string {
 }
 
 const ROCK = new Color(ROCK_HEX)
+/** 空草地上乾枯與低濕的草。一片一片，寬幾十到兩三百公尺；沒有的話從空中看整座島是同一種綠 */
+const STRAW = new Color(0x707a4a)
+const DAMP = new Color(0x2f4a30)
+/** 斑塊最濃的地方蓋掉幾成的底色 */
+const STRAW_SHARE = 0.7
+const DAMP_SHARE = 0.75
 /** 高過這裡的地面浪打不到，不算泡沫，m：浪峰加上沖上岸的高度 */
 const FOAM_REACH = 6
 /** 被海水打濕的範圍：`WET_BASE` + 沙灘頂高度的幾成以上全乾，m。沙灘越長濕的一帶越寬 */
@@ -98,6 +104,17 @@ if (vLandWorld.y < vShore.x + 1.6 * shoreEdge) {
   landWet = landSand * (1.0 - smoothstep(0.2 * dryAt, dryAt, vLandWorld.y + (0.7 * n2 + 0.25 * n1) * dryAt));
 }
 if (uDetailOn > 0.5) {
+  // 【林地不畫】地色在草與樹冠之間漸變，越靠近樹冠色斑塊越淡
+  vec3 landSpan = ${glsl(o.open)} - ${glsl(o.wood)};
+  float meadow = clamp(dot(diffuseColor.rgb - ${glsl(o.wood)}, landSpan) / dot(landSpan, landSpan), 0.0, 1.0) * (1.0 - landSand)${o.road === undefined ? '' : ` * (1.0 - ${o.road})`};
+  if (meadow > 0.0) {
+    float m1 = detailTap(w, px, 0.0, 1730.0, 0.8829, 0.4695).z;
+    float m2 = detailTap(w, px, 0.0, 610.0, 0.6157, 0.7880).z;
+    float m3 = detailTap(w, px, 0.0, 97.0, -0.2588, 0.9659).z;
+    float patchy = m1 * 0.85 + m2 * 0.6 + m3 * 0.16;
+    diffuseColor.rgb = mix(diffuseColor.rgb, ${glsl(STRAW)}, smoothstep(0.0, 0.6, patchy) * ${STRAW_SHARE.toFixed(2)} * meadow);
+    diffuseColor.rgb = mix(diffuseColor.rgb, ${glsl(DAMP)}, smoothstep(0.0, 0.6, -patchy) * ${DAMP_SHARE.toFixed(2)} * meadow);
+  }
   fieldKind = landSand > 0.5 ? (landRock > 0.5 ? ${gravel.toFixed(1)} : ${snow.toFixed(1)}) : ${o.road === undefined ? grass.toFixed(1) : `(${o.road} > 0.5 ? ${gravel.toFixed(1)} : ${grass.toFixed(1)})`};
   diffuseColor.rgb = detailCoarse(diffuseColor.rgb, w, px);
   float fine = 1.0 - smoothstep(${(FINE_RADIUS - FINE_BAND).toFixed(1)}, ${FINE_RADIUS.toFixed(1)}, distance(w, cameraPosition.xz));
