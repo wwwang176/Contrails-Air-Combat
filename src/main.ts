@@ -99,7 +99,7 @@ import { balloonHills, syncBalloonHills, type BalloonHillSet } from './world/bal
 import { createBalloonModels } from './render/balloons'
 import type { TerrainSource } from './ai/terrainSense'
 import { clearBursts, createBursts, pushBurst } from './world/flak'
-import { createShipFireSmoke, createSmoke, createSteam } from './render/smoke'
+import { createShipFireSmoke, createSteam } from './render/smoke'
 import { addSmokeLighting } from './render/smokeLighting'
 import { createBlastLights } from './render/blastLights'
 import { battleLights } from './battle/battleLights'
@@ -112,7 +112,8 @@ import { hash01 } from './core/hash'
 import { createSpray, WATER_COLOR } from './render/spray'
 import { createVortex } from './render/vortex'
 import { createOrderMarkers } from './render/orderMarkers'
-import { createDebris } from './render/debris'
+import { DEBRIS_CAPACITY, createDebris } from './render/debris'
+import { createSmokeTrails } from './render/smokeTrails'
 import {
   createWrecks, WRECK_FIRE_SCALE, WRECK_FIRE_SMOKE_COLOR, WRECK_FIRE_SMOKE_COLOR_2,
   WRECK_FIRE_SMOKE_SCALE,
@@ -715,8 +716,6 @@ ctx.scene.add(blastLights.object)
 
 const fireball = createFireball()
 ctx.scene.add(fireball.object)
-const smoke = createSmoke()
-ctx.scene.add(smoke.object)
 /**
  * 船火的煙柱。**與通用煙池分開** —— 這一份壽命 20 秒、上升約 10 m/s，
  * 柱高 200 m；通用的那一份是 2.5 秒、3 m/s，柱高 7.5 m，在 1,000 m 的
@@ -815,6 +814,9 @@ const blastSmokeLighting = addSmokeLighting(
   0,
   blastLights.smokeUniforms,
 )
+/** 碎片拖的煙帶。加進場景要早於 `fireClouds`：火球蓋在煙帶的起點上 */
+const debrisTrails = createSmokeTrails(DEBRIS_CAPACITY, blastLights.smokeUniforms)
+ctx.scene.add(debrisTrails.object)
 /** 油料燒起來的火球與黑煙：空中擊墜用。火與煙在同一張圖裡，不走上面那幾池 */
 const fireClouds = createFireClouds(
   new TextureLoader().load(assetUrl(FIRE_CLOUD_TEXTURES[0])),
@@ -824,6 +826,7 @@ const fireClouds = createFireClouds(
 ctx.scene.add(fireClouds.object)
 const fireSmokeLighting = [
   fireClouds.lighting,
+  debrisTrails.lighting,
   shipFireSmokeLighting,
   reelFireSmokeLighting,
   blastEmberLighting,
@@ -832,6 +835,7 @@ const fireSmokeLighting = [
 
 function syncFireSmokeLighting(): void {
   fireClouds.lighting.setAmbient(ctx.lights.hemi.color, ctx.lights.hemi.intensity)
+  debrisTrails.lighting.setAmbient(ctx.lights.hemi.color, ctx.lights.hemi.intensity)
   for (const lighting of fireSmokeLighting) {
     lighting.setLight(
       ctx.lights.sun.position,
@@ -971,7 +975,7 @@ const emitWreckFirePuff = createFirePuff(
 )
 
 const stepEffects = createEffectStepper({
-  sparks, dirt, blastSparks, wrecks, debris, emitWreckFirePuff, smoke, spray, BLAST_POOLS,
+  sparks, dirt, blastSparks, wrecks, debris, emitWreckFirePuff, debrisTrails, spray, BLAST_POOLS,
   splashes, fireball, steam, shipFireSmoke, wreckFireSmoke, blastJets,
   blastChunks, blastGlow, muzzleBlast, blastEmber, blastSmoke, blastDust, blastMist, flakBursts, blastLights,
   fireClouds,
@@ -1003,9 +1007,9 @@ const burnBalloon = (x: number, y: number, z: number): void => {
  * 那是 `releaseVisuals()` 的責任、順序也不同（見 `enterBattle` 的註解）。
  */
 const POOLS = [
-  fireball, smoke, spray, sparks, dirt, blastSparks, splashes, debris, vortex, flakBursts, wakes,
+  fireball, spray, sparks, dirt, blastSparks, splashes, debris, vortex, flakBursts, wakes,
   blastChunks, blastGlow, muzzleBlast, blastEmber, blastSmoke, blastDust, blastMist, blastJets, reelTrackDust,
-  fireClouds,
+  fireClouds, debrisTrails,
   // 【船火那兩份也在這裡】漏清煙池的話上一場的煙殘留 12 秒；漏清 `shipFires`
   // 更糟 —— 上一場的火點會用同一個船索引附到新一場的船上，燒滿 60 秒
   shipFireSmoke, wreckFireSmoke, shipFires, groundFires, steam, reelFireColumns,
@@ -2956,7 +2960,7 @@ Object.assign(window, createGraphicsDiagnostics({
   renderer: ctx.renderer,
   terrain: () => terrain,
   groups: {
-    particles: () => [smoke.object, fireball.object, spray.object, splashes.object, sparks.object],
+    particles: () => [debrisTrails.object, fireball.object, spray.object, splashes.object, sparks.object],
     blastSparks: () => [blastSparks.object],
     tracers: () => [tracers.object, muzzles.object, turretMuzzles.object],
     vortex: () => [vortex.object],

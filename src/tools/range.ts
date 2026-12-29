@@ -9,7 +9,7 @@ import { createSparks } from '../render/sparks'
 import { createSplashes } from '../render/splash'
 import { createFireball } from '../render/fireball'
 import {
-  createShipFireSmoke, createSmoke, emitKillSmoke, emitSmoke, DEBRIS_SMOKE_SIZE,
+  createShipFireSmoke, createSmoke, emitKillSmoke,
 } from '../render/smoke'
 import {
   AIR_BLAST, BLAST_PACE, createBlastSmoke, createDust, createEmberSmoke,
@@ -20,7 +20,8 @@ import { createFirePuff } from '../render/firePuff'
 import {
   createSpray, emitSpray, DEBRIS_SPRAY_COUNT, WATER_COLOR, WRECK_SPRAY_COUNT,
 } from '../render/spray'
-import { createDebris } from '../render/debris'
+import { DEBRIS_CAPACITY, createDebris } from '../render/debris'
+import { createSmokeTrails } from '../render/smokeTrails'
 import {
   createWrecks, WRECK_FIRE_SCALE, WRECK_FIRE_SMOKE_COLOR, WRECK_FIRE_SMOKE_COLOR_2,
   WRECK_FIRE_SMOKE_SCALE,
@@ -163,6 +164,8 @@ const emitWreckFirePuff = createFirePuff(
 const BLAST_STEPPED = [blastChunks, blastGlow, blastEmber, blastSmoke, blastDust, shipFireSmoke, wreckFireSmoke]
 const debris = createDebris()
 ctx.scene.add(debris.object)
+const debrisTrails = createSmokeTrails(DEBRIS_CAPACITY)
+ctx.scene.add(debrisTrails.object)
 
 let world: World
 let subject: Combatant
@@ -339,7 +342,14 @@ function frame(now: number): void {
       emitWreckFirePuff(d[o]!, d[o + 1]!, d[o + 2]!, d[o + 3]!)
     }
   }
-  emitSmoke(smoke, debris.smokeEvents, DEBRIS_SMOKE_SIZE)
+  {
+    const d = debris.smokeEvents.data
+    for (let e = 0; e < debris.smokeEvents.count; e++) {
+      const o = e * IMPACT_STRIDE
+      debrisTrails.advance(d[o + 3]!, d[o]!, d[o + 1]!, d[o + 2]!, d[o + 4]!)
+    }
+  }
+  debrisTrails.step(dt)
   emitSpray(spray, wrecks.sprayEvents, WRECK_SPRAY_COUNT)
   emitSpray(spray, debris.sprayEvents, DEBRIS_SPRAY_COUNT)
   splashes.emit(wrecks.splashEvents, ocean.heightAt, elapsed)

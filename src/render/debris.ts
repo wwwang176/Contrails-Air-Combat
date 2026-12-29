@@ -6,9 +6,7 @@ import { coneDirection } from './scatter'
 import { hash01 } from '../core/hash'
 import { tumble } from './tumble'
 import {
-  DEBRIS_SMOKE_COUNT, DEBRIS_SMOKE_INTERVAL,
-  DEBRIS_SMOKE_SECONDS_MAX, DEBRIS_SMOKE_SECONDS_MIN,
-  smokePuffs, smokeTimer,
+  DEBRIS_SMOKE_COUNT, DEBRIS_SMOKE_SECONDS_MAX, DEBRIS_SMOKE_SECONDS_MIN,
 } from './smoke'
 import { KILL_STRIDE, type KillEvents } from '../world/kills'
 import { clearImpacts, createImpacts, pushImpact, type ImpactEvents } from '../world/events'
@@ -127,8 +125,9 @@ export interface Debris {
   /** 目前還活著幾片。測試與 telemetry 用 */
   readonly live: number
   /**
-   * 這一次 `step` 產生的冒煙位置。**每次 `step` 開頭排空** —— 呼叫端在
-   * `step` 之後讀，不必自己清。
+   * 還在冒煙的零件這一幀在哪裡，一片一筆。**每次 `step` 開頭排空** —— 呼叫端在
+   * `step` 之後讀，不必自己清。法線那三格帶的是格號、冒得多濃（1 → 0）、0，
+   * 直接餵給 `SmokeTrails.advance`。
    */
   readonly smokeEvents: ImpactEvents
   /**
@@ -206,7 +205,6 @@ export function createDebris(capacity: number = DEBRIS_CAPACITY): Debris {
   const ry = new Float32Array(capacity)
   const rz = new Float32Array(capacity)
   const size = new Float32Array(capacity)
-  const timer = new Float32Array(capacity)
   const smokes = new Uint8Array(capacity)
   /** 這一片的壽命，s。逐片隨機（`DEBRIS_LIFE_MIN`~`MAX`）。 */
   const lifeOf = new Float32Array(capacity).fill(DEBRIS_LIFE_MAX)
@@ -303,7 +301,6 @@ export function createDebris(capacity: number = DEBRIS_CAPACITY): Debris {
         + (DEBRIS_LIFE_MAX - DEBRIS_LIFE_MIN) * hash01(seed * 7 + 5)
       smokeUntil[i] = DEBRIS_SMOKE_SECONDS_MIN
         + (DEBRIS_SMOKE_SECONDS_MAX - DEBRIS_SMOKE_SECONDS_MIN) * hash01(seed * 11 + 3)
-      timer[i] = 0
       age[i] = 0
       object.setColorAt(i, TINT)
     }
@@ -405,10 +402,7 @@ export function createDebris(capacity: number = DEBRIS_CAPACITY): Debris {
         live++
         // 【煙不晚於零件收】見 `DEBRIS_SMOKE_SECONDS_MIN/MAX`
         if (smokes[i] === 1 && na < smokeUntil[i]!) {
-          const t = timer[i]!
-          const puffs = smokePuffs(t, dt, DEBRIS_SMOKE_INTERVAL)
-          timer[i] = smokeTimer(t, dt, DEBRIS_SMOKE_INTERVAL)
-          for (let k = 0; k < puffs; k++) pushImpact(smokeEvents, nx, ny, nz, 0, 1, 0)
+          pushImpact(smokeEvents, nx, ny, nz, i, 1 - na / smokeUntil[i]!, 0)
         }
 
         tumble(rx[i]!, ry[i]!, rz[i]!, na, IDENTITY, ROT)

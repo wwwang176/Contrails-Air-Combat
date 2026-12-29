@@ -2,7 +2,6 @@ import { Color, NormalBlending, Vector3, type Texture } from 'three'
 import { createParticles, type Particles } from './particles'
 import { coneDirection } from './scatter'
 import { hash01 } from '../core/hash'
-import { IMPACT_STRIDE, type ImpactEvents } from '../world/events'
 import { KILL_STRIDE, type KillEvents } from '../world/kills'
 
 /** 壽命，s。60 fps 下 150 幀 —— 拖得出一條讀得到的煙帶。 */
@@ -50,14 +49,6 @@ export const SMOKE_DRAG = 1.5
 export const SMOKE_GRAVITY = SMOKE_RISE * SMOKE_DRAG
 
 /**
- * 殘骸每隔多久冒一團，s。
- *
- * 【為什麼要這麼密】150 m/s 下相鄰兩團相距 6 m，而煙團一出生就有 2 m 直徑、
- * 很快長到 9 m —— 間距小於直徑，煙帶才是連的而不是一串珠子。
- */
-export const WRECK_SMOKE_INTERVAL = 0.04
-
-/**
  * 殘骸最多冒多久的煙，s。
  *
  * 【為什麼只有 4 秒】殘骸的壽命是 120 s（`WRECK_MAX_LIFE`），而從
@@ -70,15 +61,6 @@ export const WRECK_SMOKE_INTERVAL = 0.04
  * 的壽命，不是整條煙帶的長度。
  */
 export const WRECK_SMOKE_SECONDS = 4
-
-/**
- * 冒煙的零件每隔多久冒一團，s。
- *
- * 【為什麼比殘骸那一條還要密】零件的散射初速 40 m/s 疊在母機的 150 m/s
- * 上，一個間隔內會走 `速度 × 間隔` 那麼遠。0.15 s 下那是二十幾公尺，
- * 遠大於煙團的出生直徑，煙帶因此有斷點。
- */
-export const DEBRIS_SMOKE_INTERVAL = 0.075
 
 /**
  * 一片零件冒多久的煙，s。**逐片隨機**，上界必須不超過 `DEBRIS_LIFE_MIN`。
@@ -96,36 +78,13 @@ export const DEBRIS_SMOKE_SECONDS_MAX = 1.5
 /**
  * 三十六片零件裡有幾片冒煙。
  *
- * 【看不見細煙時要調的是粗細，不是片數】「部分零件冒煙」讀得出來靠的是
- * 每一條夠粗（`DEBRIS_SMOKE_SIZE` 0.9），不是條數夠多。
- *
  * 【為什麼不是全部 36 片】畫面上會糊成一片，讀不出「零件在散開」
- * （M8 spec §6.1），而且發射量會從 20×4 變成 20×36。
+ * （M8 spec §6.1）。煙帶的樣子在 `smokeTrails.ts`。
  */
 export const DEBRIS_SMOKE_COUNT = 4
 
 /**
- * 零件冒的煙相對殘骸的尺寸倍率。
- *
- * 【為什麼需要它】煙必須比殘骸拖的那條細，兩種煙才分得出來 —— 一條是
- * 「主體在燒」，另一條是「碎片在燒」。
- *
- * 【為什麼是 0.9】0.35 那個量級在遠方非常不明顯。上限是「略小於機身的
- * 煙」，所以取 0.9（2.6 倍）而不是三倍的 1.05。
- *
- * 【煙團遠大於碎片本身是刻意的】1.8 → 8.1 m 的煙黏在 0.4 m 的碎片上，
- * 鏡頭貼著看確實會讀成「煙球在飛」；但空戰的實際視距下，讀不讀得到才是
- * 先決條件。
- */
-export const DEBRIS_SMOKE_SIZE = 0.9
-
-/**
- * 池子大小。
- *
- * 【6144 怎麼來】20 具殘骸各 `2.5 / 0.04 = 63` 團 ≈ 1,260；80 片冒煙的零件
- * 各冒平均 1.125 s、`1.125 / 0.075 = 15` 團 ≈ 1,200（煙團的壽命長過零件的
- * 冒煙時間，所以每一片的存量就是它總共冒過的量）。合計約 2,500 團，
- * 餘裕 2.4 倍。零件的壽命由 5 s 縮到 2 s 之後這一邊少了很多。
+ * 池子大小。試驗場一次擊墜 `KILL_SMOKE_COUNT` 團，這個數遠遠用不完。
  *
  * 【為什麼容量變大不會讓每幀變貴】`step` 對**已經歸零的死格子跳過寫入**
  * （見 `createParticles`），所以每幀的矩陣寫入量跟著存活數走而不是容量。
@@ -159,24 +118,6 @@ export function smokeColor(_t: number, out: Color): void {
  */
 export function smokeTone(slot: number): boolean {
   return hash01(slot * 0x2545f491) < 0.5
-}
-
-/**
- * 這一幀該生幾團。`timer` 是上一幀留下的餘數。
- *
- * 【為什麼低幀率要一次補足】0.5 s 的長幀若只生一團，150 m/s 的殘骸會在煙帶
- * 上留下一段 75 m 的空隙。補足的代價是那幾團生在同一個位置（沒有做位置
- * 內插）—— 一個只在掉幀時出現、而且比空隙輕微得多的瑕疵。
- */
-export function smokePuffs(timer: number, dt: number, interval: number): number {
-  if (interval <= 0) return 0
-  return Math.floor((timer + dt) / interval)
-}
-
-/** 這一幀之後計時器該留下多少。與 `smokePuffs` 成對使用。 */
-export function smokeTimer(timer: number, dt: number, interval: number): number {
-  if (interval <= 0) return 0
-  return (timer + dt) % interval
 }
 
 /**
@@ -398,13 +339,6 @@ export function createSmoke(capacity: number = SMOKE_CAPACITY): Particles {
 }
 
 /**
- * 依位置事件生煙。**初速恆為零** —— 一團煙生出來就與發射體脫鉤。
- *
- * 【為什麼重用 `ImpactEvents`】煙只需要「一個位置」，而那個型別就是
- * `x,y,z` 加三個這裡用不到的法線欄位。M7 spec §2.2 已經為「命中與入海共用
- * 一個型別」寫過同樣的理由 —— 為了省三個 float 再發明一個結構才是壞的。
- */
-/**
  * 擊墜當下的煙球噴幾團。
  *
  * 【為什麼火球之外還要這個】火焰要轉成黑色之後才可以消失。
@@ -453,15 +387,5 @@ export function emitKillSmoke(pool: Particles, events: KillEvents): void {
         KILL_SMOKE_SIZE,
       )
     }
-  }
-}
-
-export function emitSmoke(
-  pool: Pick<Particles, 'emit'>, events: ImpactEvents, sizeScale = 1,
-): void {
-  const d = events.data
-  for (let e = 0; e < events.count; e++) {
-    const o = e * IMPACT_STRIDE
-    pool.emit(d[o]!, d[o + 1]!, d[o + 2]!, 0, 0, 0, sizeScale)
   }
 }

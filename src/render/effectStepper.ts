@@ -1,10 +1,10 @@
 import { IMPACT_STRIDE } from '../world/events'
 import { emitBlast, WRECK_WATER_BLAST, type BlastPools } from './blast'
-import { emitSmoke, DEBRIS_SMOKE_SIZE } from './smoke'
 import { emitSpray, DEBRIS_SPRAY_COUNT, WRECK_SPRAY_COUNT } from './spray'
 import type { Particles } from './particles'
 import type { createWrecks } from './wrecks'
 import type { createDebris } from './debris'
+import type { SmokeTrails } from './smokeTrails'
 import type { createFirePuff } from './firePuff'
 import type { createSplashes } from './splash'
 import type { createTerrain } from './terrain'
@@ -19,7 +19,7 @@ export interface EffectStepPools {
   readonly wrecks: Pick<ReturnType<typeof createWrecks>, 'step' | 'fireEvents' | 'sprayEvents' | 'splashEvents' | 'anchors'>
   readonly debris: Pick<ReturnType<typeof createDebris>, 'step' | 'smokeEvents' | 'sprayEvents'>
   readonly emitWreckFirePuff: ReturnType<typeof createFirePuff>
-  readonly smoke: Pick<Particles, 'emit' | 'step'>
+  readonly debrisTrails: Pick<SmokeTrails, 'advance' | 'step'>
   readonly spray: Pick<Particles, 'emit'>
   readonly BLAST_POOLS: BlastPools
   readonly splashes: Pick<ReturnType<typeof createSplashes>, 'step' | 'emit'>
@@ -42,7 +42,7 @@ export interface EffectStepPools {
 
 /** 管理共用特效的步進與事件傳遞順序。池與回呼只綁定一次，不持有戰局或地形。 */
 export function createEffectStepper({
-  sparks, dirt, blastSparks, wrecks, debris, emitWreckFirePuff, smoke, spray, BLAST_POOLS,
+  sparks, dirt, blastSparks, wrecks, debris, emitWreckFirePuff, debrisTrails, spray, BLAST_POOLS,
   splashes, fireball, steam, shipFireSmoke, wreckFireSmoke, blastJets,
   blastChunks, blastGlow, muzzleBlast, blastEmber, blastSmoke, blastDust, blastMist, flakBursts, blastLights, fireClouds,
 }: EffectStepPools) {
@@ -76,7 +76,14 @@ export function createEffectStepper({
         emitWreckFirePuff(d[o]!, d[o + 1]!, d[o + 2]!, d[o + 3]!)
       }
     }
-    emitSmoke(smoke, debris.smokeEvents, DEBRIS_SMOKE_SIZE)
+    {
+      const d = debris.smokeEvents.data
+      for (let e = 0; e < debris.smokeEvents.count; e++) {
+        const o = e * IMPACT_STRIDE
+        debrisTrails.advance(d[o + 3]!, d[o]!, d[o + 1]!, d[o + 2]!, d[o + 4]!)
+      }
+    }
+    debrisTrails.step(worldSeconds)
     emitSpray(spray, wrecks.sprayEvents, WRECK_SPRAY_COUNT)
     // 【殘骸落水掀一個水冠】粗水柱塌下留水霧、柱腳噴水花 —— 與魚雷、炸彈落水同一套池
     {
@@ -95,7 +102,6 @@ export function createEffectStepper({
     splashes.emit(debris.sprayEvents, terrain.heightAt, elapsed)
     splashes.step(worldSeconds)
     fireball.step(worldSeconds)
-    smoke.step(worldSeconds)
     steam.step(worldSeconds)
     shipFireSmoke.step(worldSeconds)
     wreckFireSmoke.step(worldSeconds)

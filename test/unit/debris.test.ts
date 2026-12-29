@@ -8,7 +8,7 @@ import {
   DEBRIS_SPEED, HIT_CHIP_CHANCE, HIT_CHIP_CONE, HIT_CHIP_COUNT, HIT_CHIP_SPEED,
 } from '../../src/render/debris'
 import {
-  DEBRIS_SMOKE_COUNT, DEBRIS_SMOKE_INTERVAL, DEBRIS_SMOKE_SECONDS_MAX,
+  DEBRIS_SMOKE_COUNT, DEBRIS_SMOKE_SECONDS_MAX,
 } from '../../src/render/smoke'
 import { createKills, pushKill } from '../../src/world/kills'
 import { bodyColorOf } from '../../src/render/geometry/buildAircraft'
@@ -186,24 +186,22 @@ describe('零件的發射（M8 spec §7）', () => {
     const e = createKills(4)
     pushKill(e, 0, 1000, 0, 0, 0, 0, 0)
     d.emit(e, WHITE)
-    d.step(DEBRIS_SMOKE_INTERVAL, DEEP, WET, 0)
+    d.step(0.075, DEEP, WET, 0)
     expect(d.smokeEvents.count).toBe(DEBRIS_SMOKE_COUNT)
     d.dispose()
   })
 
   it('停煙的時間逐片不同 —— 不是整批同時收', () => {
-    // 【為什麼一次走一個間隔】這樣每一片還在冒煙的正好生一團，
-    // `smokeEvents.count` 就等於「這一刻還有幾片在冒」。那個數字必須是
+    // 每一步、每一片還在冒煙的各一筆，`smokeEvents.count` 就是「這一刻還有幾片在冒」。那個數字必須是
     // 一級一級掉下來的；整批同時停的話它會由滿額直接掉到 0。
     const d = createDebris(64)
     const e = createKills(4)
     pushKill(e, 0, 100000, 0, 0, 0, 0, 0)
     d.emit(e, WHITE)
     const counts: number[] = []
-    const steps = Math.ceil((DEBRIS_SMOKE_SECONDS_MAX + DEBRIS_SMOKE_INTERVAL)
-      / DEBRIS_SMOKE_INTERVAL)
+    const steps = Math.ceil((DEBRIS_SMOKE_SECONDS_MAX + 0.075) / 0.075)
     for (let i = 0; i < steps; i++) {
-      d.step(DEBRIS_SMOKE_INTERVAL, DEEP, WET, 0)
+      d.step(0.075, DEEP, WET, 0)
       counts.push(d.smokeEvents.count)
     }
     expect(counts[0]).toBe(DEBRIS_SMOKE_COUNT)

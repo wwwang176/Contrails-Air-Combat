@@ -26,7 +26,7 @@ function setup() {
     step: vi.fn(() => {
       order.push('debris.step')
       smokeEvents.count = 0
-      pushImpact(smokeEvents, 40, 50, 60, 0, 1, 0)
+      pushImpact(smokeEvents, 40, 50, 60, 7, 0.5, 0)
     }),
   }
   let mistBorn = false
@@ -35,12 +35,15 @@ function setup() {
     wrecks, debris,
     emitWreckFirePuff: vi.fn(() => { order.push('wreckFire') }),
     sparks: pool('sparks'), dirt: pool('dirt'), blastSparks: pool('blastSparks'),
-    smoke: pool('smoke'), spray: pool('spray'), splashes: pool('splashes'),
+    spray: pool('spray'), splashes: pool('splashes'),
     fireball: pool('fireball'), steam: pool('steam'), shipFireSmoke: pool('shipFireSmoke'),
     wreckFireSmoke: pool('wreckFireSmoke'), blastChunks: pool('blastChunks'),
     blastGlow: pool('blastGlow'), muzzleBlast: pool('muzzleBlast'), blastEmber: pool('blastEmber'), blastSmoke: pool('blastSmoke'),
     blastDust: pool('blastDust'), flakBursts: pool('flakBursts'), blastLights: pool('blastLights'),
     fireClouds: pool('fireClouds'),
+    debrisTrails: {
+      advance: vi.fn(() => { order.push('trails.advance') }), step: vi.fn(() => { order.push('trails.step') }),
+    },
     blastJets: { step: () => { mistBorn = true } },
     blastMist: { step: () => { mistStepped = mistBorn } },
     BLAST_POOLS: {
@@ -60,8 +63,9 @@ describe('共用特效步進', () => {
     step(0.1, 3, terrain, 20)
     expect(deps.emitWreckFirePuff).toHaveBeenCalledWith(10, 20, 30, 4)
     expect(order.indexOf('wrecks.step')).toBeLessThan(order.indexOf('wreckFire'))
-    expect(order.indexOf('debris.step')).toBeLessThan(order.indexOf('smoke.emit'))
-    expect(order.indexOf('smoke.emit')).toBeLessThan(order.indexOf('smoke.step'))
+    expect(deps.debrisTrails.advance).toHaveBeenCalledWith(7, 40, 50, 60, 0.5)
+    expect(order.indexOf('debris.step')).toBeLessThan(order.indexOf('trails.advance'))
+    expect(order.indexOf('trails.advance')).toBeLessThan(order.indexOf('trails.step'))
     expect(deps.blastChunks.step).toHaveBeenCalledWith(0.1, deps.wrecks.anchors)
     expect(deps.blastGlow.step).toHaveBeenCalledWith(0.1, deps.wrecks.anchors)
     expect(deps.muzzleBlast.step).toHaveBeenCalledWith(0.1)
@@ -79,7 +83,7 @@ describe('共用特效步進', () => {
     expect(deps.debris.step).toHaveBeenLastCalledWith(0, newTerrain.heightAt, newTerrain.waterAt, 200)
     expect(deps.blastSparks.step).toHaveBeenLastCalledWith(200)
     expect(deps.splashes.emit).toHaveBeenLastCalledWith(deps.debris.sprayEvents, newTerrain.heightAt, 200)
-    expect(deps.smoke.step).toHaveBeenLastCalledWith(0)
+    expect(deps.debrisTrails.step).toHaveBeenLastCalledWith(0)
     expect(deps.muzzleBlast.step).toHaveBeenLastCalledWith(0)
   })
 })
