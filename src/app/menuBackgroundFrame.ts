@@ -74,6 +74,7 @@ export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
       sceneWeather.rain?.setSky(ctx.sky)
     }
     if (sceneWeather.rain !== null) {
+      sceneWeather.rain.roofs.gather(ctx.camera.position, menuReel.props, menuReel.ships)
       sceneWeather.rain.update(ctx.camera.position, fx, frameSeconds, false, rainGroundAt)
     }
     // 短片換段在 `update` 裡：要在它之後才收，不然收到的是已經拆掉的演員

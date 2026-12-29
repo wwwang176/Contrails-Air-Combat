@@ -131,6 +131,8 @@ export interface MenuReel {
   update(dt: number, time: number): void
   /** 這一段地上的物件（活著的與炸毀的都在）。冒白煙的是 `main.ts` 的事 */
   readonly props: readonly GroundTarget[]
+  /** 這一段的船 */
+  readonly ships: readonly Ship[]
   /** 停下：拆演員、清特效、相機視角還原。下一次 `update` 從暗場重新開始 */
   stop(): void
   /** 版面變了（換頁、視窗縮放）：重量主角該落在哪 */
@@ -726,6 +728,8 @@ export function createMenuReel(stage: ReelStage): MenuReel {
     hold: false,
 
     get props() { return props },
+
+    get ships() { return ships },
 
     get rate() { return rate },
 

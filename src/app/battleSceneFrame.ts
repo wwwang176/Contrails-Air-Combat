@@ -158,6 +158,7 @@ export function updateBattleSceneFrame(
   // 【雨跟著這一幀的鏡頭】雨絲的方向由雨自己算：雨滴這一幀在鏡頭眼裡移動了多少。
   // 上帝視角與開場導覽不轉，照停著的方向畫
   if (sceneWeather.rain !== null) {
+    sceneWeather.rain.roofs.gather(ctx.camera.position, world.groundTargets, world.ships)
     sceneWeather.rain.update(ctx.camera.position, worldSeconds, frameSeconds, isStillCamera(), rainGroundAt)
   }
 }

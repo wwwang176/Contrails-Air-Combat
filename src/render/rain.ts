@@ -3,6 +3,8 @@ import {
   Points, ShaderMaterial, Vector2, Vector3, type Object3D,
 } from 'three'
 
+import { createRainRoofs, type RainRoofs, type RoofSpot } from './rainRoofs'
+
 /**
  * # 雨
  *
@@ -145,6 +147,8 @@ export interface Rain {
   update(
     camPos: Readonly<Vector3>, worldDt: number, frameDt: number, stillView?: boolean, heightAt?: GroundHeightAt,
   ): void
+  /** 附近的車與船。不呼叫 `gather` 的話水花只落在地面 */
+  readonly roofs: RainRoofs
   /** 照天空現在的顏色上色。閃電改了天空之後呼叫 */
   setSky(sky: Mesh): void
   /** 地上的水花。**鏡頭離地 `SPLASH_CEILING` 以上是隱藏的**。給測試讀 */
@@ -159,6 +163,8 @@ export interface Rain {
 /** 同時存在的水花數，與一朵濺出幾顆水珠 */
 const SPLASHES = 2600
 const BURST = 6
+/** 幾成的水花先試著落在車頂與甲板上；附近沒有就照樣落在地面 */
+const SPLASH_ROOF_SHARE = 0.4
 /** 水花撒在鏡頭下方這麼大的圓裡，m */
 export const SPLASH_RADIUS = 200
 /**
@@ -198,12 +204,14 @@ const SPLASH_VERTEX = /* glsl */ `
 uniform float uHeight, uClock;
 attribute vec3 aBase;
 attribute vec3 aLife;   // 出生的時刻、壽命、亂數
+attribute vec2 aDrift;  // 落在開動的車、船上時跟著它走，m/s
 varying float vAlpha;
 void main() {
   float u = clamp((uClock - aLife.x) / aLife.y, 0.0, 1.0);
   float c = cos(aLife.z * 6.2831853), s = sin(aLife.z * 6.2831853);
   vec3 run = position * mix(0.65, 1.0, fract(aLife.z * 37.0));
   vec3 p = aBase + vec3(c * run.x - s * run.z, 0.0, s * run.x + c * run.z) * u;
+  p.xz += aDrift * aLife.y * u;
   p.y += run.y * 4.0 * u * (1.0 - u);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   float real = ${SPLASH_DROP.toFixed(4)} * projectionMatrix[1][1] * uHeight * 0.5 / max(gl_Position.w, 0.1);
@@ -233,7 +241,8 @@ export type GroundHeightAt = (x: number, z: number) => number
 
 /**
  * 雨打在地上彈起來的水花：一朵是同一點濺出的幾顆水珠，各往向上的錐裡隨機一個方向
- * 飛出去、落下，壽命到了整朵換到圓裡的另一個地方。**與雨滴無關**，只是隨機撒。
+ * 飛出去、落下，壽命到了整朵換到圓裡的另一個地方。一部分落在附近的車頂與甲板上
+ * （`rainRoofs.ts`）。**與雨滴無關**，只是隨機撒。
  * **只在鏡頭離地 `SPLASH_CEILING` 以內**。
  *
  * 【落點在 CPU 上算】每一朵要知道那一點的地面高度（山坡、海浪），shader 拿
@@ -241,14 +250,16 @@ export type GroundHeightAt = (x: number, z: number) => number
  *
  * @param color 與雨絲同一個顏色物件
  */
-function createSplash(rand: () => number, color: Color, height: { value: number }): {
+function createSplash(rand: () => number, color: Color, height: { value: number }, roofs: RainRoofs): {
   readonly points: Points
   update(camPos: Readonly<Vector3>, worldDt: number, heightAt: GroundHeightAt): void
   dispose(): void
 } {
   const base = new Float32Array(SPLASHES * 3)
   const life = new Float32Array(SPLASHES * 3)
+  const drift = new Float32Array(SPLASHES * 2)
   const end = new Float64Array(SPLASHES)
+  const spot: RoofSpot = { x: 0, y: 0, z: 0, vx: 0, vz: 0 }
   // 【一開始就錯開】全部同一刻出生的話，會一起彈、一起換位置。頭一次全部重生
   for (let i = 0; i < SPLASHES; i++) end[i] = -rand() * SPLASH_LIFE[0]
   const drops = new Float32Array(BURST * 3)
@@ -266,6 +277,8 @@ function createSplash(rand: () => number, color: Color, height: { value: number 
   const lifeAttr = new InstancedBufferAttribute(life, 3).setUsage(DynamicDrawUsage)
   geometry.setAttribute('aBase', baseAttr)
   geometry.setAttribute('aLife', lifeAttr)
+  const driftAttr = new InstancedBufferAttribute(drift, 2).setUsage(DynamicDrawUsage)
+  geometry.setAttribute('aDrift', driftAttr)
   const uniforms = {
     uColor: { value: color }, uHeight: height, uOpacity: { value: SPLASH_OPACITY }, uClock: { value: 0 },
   }
@@ -298,25 +311,32 @@ function createSplash(rand: () => number, color: Color, height: { value: number 
       for (let i = 0; i < SPLASHES; i++) {
         const over = clock - end[i]!
         if (over < 0) continue
-        // 【重生到鏡頭下方的圓裡】半徑取平方根才是按面積均勻
-        const r = Math.sqrt(rand()) * (i < SPLASHES * SPLASH_NEAR_SHARE ? close : SPLASH_RADIUS)
-        const th = rand() * Math.PI * 2
-        const x = camPos.x + r * Math.cos(th)
-        const z = camPos.z + r * Math.sin(th)
+        if (i >= SPLASHES * SPLASH_ROOF_SHARE || !roofs.pick(rand, SPLASHES * SPLASH_ROOF_SHARE, spot)) {
+          // 【重生到鏡頭下方的圓裡】半徑取平方根才是按面積均勻
+          const r = Math.sqrt(rand()) * (i < SPLASHES * SPLASH_NEAR_SHARE ? close : SPLASH_RADIUS)
+          const th = rand() * Math.PI * 2
+          spot.x = camPos.x + r * Math.cos(th)
+          spot.z = camPos.z + r * Math.sin(th)
+          spot.y = heightAt(spot.x, spot.z)
+          spot.vx = spot.vz = 0
+        }
         const lasts = SPLASH_LIFE[0] + rand() * (SPLASH_LIFE[1] - SPLASH_LIFE[0])
         // 【超出的那一段帶進新的一朵】開場是錯開的，這樣第一次重生後仍然錯開，
         // 不會整片同一刻一起彈
         const born = clock - over % lasts
         end[i] = born + lasts
-        base[i * 3] = x
-        base[i * 3 + 1] = heightAt(x, z)
-        base[i * 3 + 2] = z
+        base[i * 3] = spot.x
+        base[i * 3 + 1] = spot.y
+        base[i * 3 + 2] = spot.z
+        drift[i * 2] = spot.vx
+        drift[i * 2 + 1] = spot.vz
         life[i * 3] = born
         life[i * 3 + 1] = lasts
         life[i * 3 + 2] = rand()
       }
       baseAttr.needsUpdate = true
       lifeAttr.needsUpdate = true
+      driftAttr.needsUpdate = true
     },
     dispose() {
       geometry.dispose()
@@ -369,7 +389,8 @@ export function createRain(): Rain {
   const size = new Vector2()
   // 【不裁】位置在 shader 裡算，包圍球是假的
   lines.frustumCulled = false
-  const splash = createSplash(rand, uniforms.uColor.value, uniforms.uHeight)
+  const roofs = createRainRoofs()
+  const splash = createSplash(rand, uniforms.uColor.value, uniforms.uHeight, roofs)
   lines.onBeforeRender = splash.points.onBeforeRender = (renderer) => {
     uniforms.uHeight.value = renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(size).y
   }
@@ -390,6 +411,7 @@ export function createRain(): Rain {
   return {
     object: group,
     uniforms,
+    roofs,
     splash: splash.points,
     setSky(sky) {
       const u = (sky.material as ShaderMaterial).uniforms
