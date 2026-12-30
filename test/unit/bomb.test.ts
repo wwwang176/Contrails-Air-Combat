@@ -66,6 +66,21 @@ describe('solveImpact', () => {
     expect(out.seconds).toBeGreaterThan(10)
   })
 
+  /** 【上界以上不查地面】落點要與每一步都查的逐位元相同，山頂剛好等於上界也一樣 */
+  it('給了地面上界：落點不變，只有上界以下才查地面', () => {
+    const plain = impact()
+    const capped = impact()
+    let asked = 0
+    const hill = (_x: number, z: number): number => (z < -1000 ? 600 : 0)
+    const counted = (x: number, z: number): number => { asked++; return hill(x, z) }
+    expect(solveImpact(state({ y: 4000, vz: -90 }), 0, counted, DT, plain)).toBe(true)
+    const all = asked
+    asked = 0
+    expect(solveImpact(state({ y: 4000, vz: -90 }), 0, counted, DT, capped, 600)).toBe(true)
+    expect(capped).toEqual(plain)
+    expect(asked).toBeLessThan(all / 10)
+  })
+
   it('落點取的是地形高度，不是海平面', () => {
     const out = impact()
     const hill = (_x: number, z: number): number => (z < -1000 ? 600 : 0)

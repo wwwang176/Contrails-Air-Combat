@@ -239,6 +239,27 @@ describe('頭端', () => {
     w.dispose()
   })
 
+  it('還沒長出來的那幾排全部塌在頭端上、而且透明', () => {
+    const w = createWakes(2)
+    // 先讓上一枚留下比較長的一條，縮短之後那幾排要跟著收掉
+    w.emit(1, 0, 0, 9)
+    w.emit(1, 0, -WAKE_NODE_SPACING * 7, 9)
+    w.step(0, 0, () => 0)
+    w.emit(1, 40, 0, 1)
+    w.emit(1, 40, -WAKE_NODE_SPACING * 3, 1)
+    w.step(0, 0, () => 0)
+    const pos = w.object.geometry.getAttribute('position')
+    const alpha = w.object.geometry.getAttribute('aAlpha')
+    // 三個正式節點加頭端 = 四排，一排兩個頂點
+    const first = WAKE_NODES * 2
+    for (let v = first + 4 * 2; v < first * 2; v++) {
+      const head = first + 3 * 2 + (v % 2)
+      expect([pos.getX(v), pos.getY(v), pos.getZ(v)]).toEqual([pos.getX(head), pos.getY(head), pos.getZ(head)])
+      expect(alpha.getX(v)).toBe(0)
+    }
+    expect(alpha.getX(first)).toBeGreaterThan(0)
+  })
+
   it('只有頭端、還沒有正式節點時什麼都不畫', () => {
     const w = createWakes(2)
     w.emit(0, 0, 0, 1)

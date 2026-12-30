@@ -462,11 +462,22 @@ ${ocean !== null ? '        float churn = 0.45;' : /* glsl */`
     odo[slot] = 0
   }
 
-  /** 有效節點的座標。`j < count` 是正式節點，`j === count` 是頭端 */
-  const ringX = (slot: number, j: number): number =>
-    j < count[slot]! ? nx[slotOf(slot, j)]! : hx[slot]!
-  const ringZ = (slot: number, j: number): number =>
-    j < count[slot]! ? nz[slotOf(slot, j)]! : hz[slot]!
+  /** 每一欄的橫向位置。與 `aAcross` 同一個值 */
+  const acrossAt = Float64Array.from({ length: COLS }, (_, c) => acrossOf(c))
+  /** 每個矩形的外接圓半徑，m。一步算一次：逐節點算的話開根號是整支的大半成本 */
+  const sinkReach = new Float64Array(sink === null ? 0 : sink.x.length)
+
+  /**
+   * 把從第 `from` 格起的 `len` 格重複填到 `end`（不含）。每次複製的長度加倍
+   */
+  const smear = (arr: Float32Array, from: number, len: number, end: number): void => {
+    let done = len
+    while (from + done < end) {
+      const m = Math.min(done, end - from - done)
+      arr.copyWithin(from + done, from, from + m)
+      done += m
+    }
+  }
 
   /**
    * 把一格寫成頂點。**節點不足兩個時整格塌到原點且 alpha 為 0** ——
@@ -489,34 +500,42 @@ ${ocean !== null ? '        float churn = 0.45;' : /* glsl */`
       return
     }
     const gpuHeight = ocean !== null
-    for (let j = 0; j < NODES; j++) {
-      // 【超出節點數的那幾格塌到最後一個上】它們之間的四邊形因此是零面積
-      const jj = j < n ? j : n - 1
-      const x = ringX(slot, jj)
-      const z = ringZ(slot, jj)
+    const real = count[slot]!
+    const wide = widthK[slot]!
+    const tile = style.foamTile ?? 1
+    // 沿著環形緩衝走：`i` 是第 j 舊的節點在資料陣列裡的索引，走到這一格的尾巴繞回開頭
+    const ringEnd = (slot + 1) * NODES
+    let i = slotOf(slot, 0)
+    // 前一個、這一個、後一個節點的座標。兩端沒有鄰居時用自己
+    let x = real > 0 ? nx[i]! : hx[slot]!
+    let z = real > 0 ? nz[i]! : hz[slot]!
+    let ax = x
+    let az = z
+    for (let j = 0; j < n; j++) {
+      const next = i + 1 === ringEnd ? ringEnd - NODES : i + 1
+      // `j < real` 是正式節點，`j === real` 是頭端
+      const bx = j === n - 1 ? x : j + 1 < real ? nx[next]! : hx[slot]!
+      const bz = j === n - 1 ? z : j + 1 < real ? nz[next]! : hz[slot]!
       // 【橫向是水平的】帶子是平的，所以垂直於航向、且留在水平面上
-      const a = jj === 0 ? 0 : jj - 1
-      const b = jj === n - 1 ? n - 1 : jj + 1
-      const dx = ringX(slot, b) - ringX(slot, a)
-      const dz = ringZ(slot, b) - ringZ(slot, a)
+      const dx = bx - ax
+      const dz = bz - az
       const len = Math.sqrt(dx * dx + dz * dz)
       // 退化（兩個節點同位置）時任取一個方向 —— 帶子在那裡寬度為零，看不到
       const sx = len > 1e-9 ? -dz / len : 1
       const sz = len > 1e-9 ? dx / len : 0
       // 【頭端的年齡是 0】它就是這一幀的位置
-      const age = jj < count[slot]! ? nAge[slotOf(slot, jj)]! : 0
-      const w = wakeHalfWidth(age, style) * widthK[slot]!
+      const age = j < real ? nAge[i]! : 0
+      const w = wakeHalfWidth(age, style) * wide
       const ramp = style.fadeIn ? Math.min(1, age / style.fadeIn) : 1
-      const al = j < n ? wakeAlpha(age, style) * ramp : 0
+      const al = wakeAlpha(age, style) * ramp
       const f = Math.min(1, age / style.life)
-      const tile = style.foamTile ?? 1
-      const v = (jj < count[slot]! ? nOdo[slotOf(slot, jj)]! : odo[slot]!) / tile
+      const v = (j < real ? nOdo[i]! : odo[slot]!) / tile
       // 【先用外接圓篩】整條帶子只有船身附近那幾個節點會碰到矩形，逐頂點逐艘測的話
       // 一幀是幾十萬次
       let near = false
       if (sink !== null) {
         for (let k = 0; k < sink.count; k++) {
-          const r = Math.hypot(sink.halfLength[k]!, sink.halfBeam[k]!) + w
+          const r = sinkReach[k]! + w
           const ex = x - sink.x[k]!
           const ez = z - sink.z[k]!
           if (ex * ex + ez * ez <= r * r) { near = true; break }
@@ -525,7 +544,7 @@ ${ocean !== null ? '        float churn = 0.45;' : /* glsl */`
       for (let c = 0; c < COLS; c++) {
         const vi = base + j * COLS + c
         // 左緣（across = −1）在 +s 那一側
-        const across = acrossOf(c)
+        const across = acrossAt[c]!
         const vx = x - sx * w * across
         const vz = z - sz * w * across
         let sunk = false
@@ -550,7 +569,22 @@ ${ocean !== null ? '        float churn = 0.45;' : /* glsl */`
           uvs[vi * 2 + 1] = v
         }
       }
+      ax = x
+      az = z
+      x = bx
+      z = bz
+      i = next
     }
+    if (n >= NODES) return
+    // 【還沒長出來的那幾排塌到最後一個節點上】它們之間的四邊形因此是零面積。整排一模
+    // 一樣，只差不透明度是 0
+    const last = base + (n - 1) * COLS
+    const end = base + NODES * COLS
+    alp.fill(0, last + COLS, end)
+    smear(pos, last * 3, COLS * 3, end * 3)
+    if (sinkArr !== null) smear(sinkArr, last, COLS, end)
+    if (ages !== null) smear(ages, last, COLS, end)
+    if (uvs !== null) smear(uvs, last * 2, COLS * 2, end * 2)
   }
 
   return {
@@ -610,6 +644,9 @@ ${ocean !== null ? '        float churn = 0.45;' : /* glsl */`
 
     step(dt, time, heightAt) {
       liveNodes = 0
+      if (sink !== null) {
+        for (let k = 0; k < sink.count; k++) sinkReach[k] = Math.hypot(sink.halfLength[k]!, sink.halfBeam[k]!)
+      }
       for (let slot = 0; slot < slots; slot++) {
         const n = count[slot]!
         if (n > 0) {

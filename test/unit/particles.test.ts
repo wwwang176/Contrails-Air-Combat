@@ -435,3 +435,25 @@ describe('上傳範圍只涵蓋這一輪動過的格子', () => {
     expect(p.object.instanceMatrix.version).toBeGreaterThan(before)
   })
 })
+
+describe('整段空的跳過', () => {
+  /** 【分散在好幾段】漏掉一段的話，那裡的粒子會停在半空中不動、也永遠不消失 */
+  it('散在各段的粒子每一顆都推進、到壽命都收掉，格子重用之後照樣走', () => {
+    const p = createParticles({ ...CFG, capacity: 300, lifeJitter: 0.5 })
+    for (let round = 0; round < 3; round++) {
+      for (let i = 0; i < 300; i++) p.emit(i, 0, 0, 0, 1, 0)
+      p.step(0.1)
+      expect(p.live).toBe(300)
+      for (let i = 0; i < 300; i++) expect(instance(p.object, i).position.y).toBeCloseTo(0.1, 5)
+      for (let k = 0; k < 30; k++) p.step(0.1)
+      expect(p.live).toBe(0)
+      for (let i = 0; i < 300; i++) expect(instance(p.object, i).scale.x).toBe(0)
+    }
+    // 蓋掉還活著的格子之後重置，也要能再用
+    for (let i = 0; i < 400; i++) p.emit(0, 0, 0, 0, 1, 0)
+    p.reset()
+    p.emit(0, 0, 0, 0, 1, 0)
+    p.step(0.1)
+    expect(p.live).toBe(1)
+  })
+})

@@ -70,7 +70,7 @@ export function updateBattleCameraFrame(
   frameSeconds: number,
   worldSeconds: number,
   input: InputState,
-  world: Pick<World, 'bombDrag' | 'groundAt'>,
+  world: Pick<World, 'bombDrag' | 'groundAt' | 'land'>,
   terrain: Terrain,
   loopStepSeconds: number,
   player: Pick<Combatant, 'aircraft' | 'muzzleFlash'>,
@@ -146,7 +146,9 @@ export function updateBattleCameraFrame(
       bombStart.vx = v.x; bombStart.vy = v.y; bombStart.vz = v.z
       // 【dt 用物理步長 `loopStepSeconds` 而不是 `frameSeconds`】預測必須與
       // 空中的炸彈同一個步長，那條護欄的整個重點就在這裡
-      if (solveImpact(bombStart, world.bombDrag, world.groundAt, loopStepSeconds, bombImpact)) {
+      if (solveImpact(
+        bombStart, world.bombDrag, world.groundAt, loopStepSeconds, bombImpact, world.land?.ceiling,
+      )) {
         impactPoint.set(bombImpact.x, bombImpact.y, bombImpact.z)
         bombState = 'solved'
         // 【只有投彈模式把落點交給相機】一般飛行時鏡頭跟的是瞄準點

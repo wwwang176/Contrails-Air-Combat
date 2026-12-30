@@ -178,15 +178,16 @@ const SIM: BombState = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }
  * 「現在投會落在哪」。**跑的是與空中的炸彈完全相同的 `stepBomb` 與 `dt`。**
  *
  * 【為什麼不省步數】最壞情況（8,000 m）是 11,498 步，60 fps 下約 69 萬步/秒，
- * 相對於 40 架 × 240 Hz 的飛行物理可以忽略。粗步長也量過（`dt` 放寬到 1/4
- * 只差 3 m）—— 便宜到不必省，所以不省：省下來換到的是準星與水柱分家，而且
+ * 相對於 40 架 × 240 Hz 的飛行物理可以忽略。放寬步長的話準星與水柱會分家，而且
  * 分家的程度會**隨畫面更新率變動**。
  *
- * 【為什麼每一步都問 `groundAt`，不在高空早退】早退要在這裡與 `Bombs.step`
- * 各放一個必須保持一致的分支，而它省下的是可以忽略的取樣。一致性比較值錢。
+ * 【高過 `ceiling` 的那幾步不問地面】有河的地圖問一次地面要查河道，從高空投彈時那是
+ * 這一支的大半成本。`ceiling` 是全場地面的上界，高於它一定還沒落地，所以落點與
+ * 逐步都問的 `Bombs.step` 逐位元相同 —— **給得比真正的地面低，準星會穿過山頭**。
  *
  * @param s        起始狀態。**不會被修改**
  * @param groundAt 該點的地面高度。出界請回 `-Infinity`（呼叫端的既有慣例）
+ * @param ceiling  全場地面（含水面）的上界，m。不知道就省略，每一步都問
  * @returns 落地為 true；`BOMB_MAX_SECONDS` 內落不下來為 false
  */
 export function solveImpact(
@@ -195,6 +196,7 @@ export function solveImpact(
   groundAt: (x: number, z: number) => number,
   dt: number,
   out: Impact,
+  ceiling = Infinity,
 ): boolean {
   SIM.x = s.x; SIM.y = s.y; SIM.z = s.z
   SIM.vx = s.vx; SIM.vy = s.vy; SIM.vz = s.vz
@@ -205,6 +207,7 @@ export function solveImpact(
     const py = SIM.y
     const pz = SIM.z
     stepBomb(SIM, k, dt)
+    if (SIM.y > ceiling) continue
     const g = groundAt(SIM.x, SIM.z)
     // 【寫成否定式】`groundAt` 出界回 −Infinity，兩者在那裡等價；但這樣寫
     // 時 NaN 也會走 continue 而不是被誤判成落地

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { Quaternion, Vector3 } from 'three'
 import { SHIP_CLASSES, createShip, type Ship } from '../../src/world/ships'
 import {
+  countGunLocks,
   FLAK_FUSE_ERROR, GUN_RECREW_SECONDS, SHIP_GUN_SPECS, SHIP_OWNER_BASE, createShipGuns, ownerShipIndex, shipOwner,
   stepGunPlatform,
 } from '../../src/world/shipGuns'
@@ -417,6 +418,24 @@ describe('艦隊的砲位分攤目標', () => {
     const f = createFlak()
     for (let i = 0; i < 240; i++) step(ships, all, p, f, from + i / 240)
   }
+
+  /** 【一步只數一次】`World` 走這一條。途中打掉一架，逼砲位放手重挑 */
+  it('先數一次再逐艘傳 null：每一步的鎖定都與逐艘從頭數相同', () => {
+    const [once, each] = [fleet(), fleet()]
+    const [a, b] = [stack(), stack()]
+    const [pa, pb, fa, fb] = [new Projectiles(64), new Projectiles(64), createFlak(), createFlak()]
+    const seen = new Set<string>()
+    for (let i = 0; i < 720; i++) {
+      if (i === 300) { (a[1] as { alive: boolean }).alive = false; (b[1] as { alive: boolean }).alive = false }
+      countGunLocks(once, a)
+      for (const s of once) stepGunPlatform(s, a, pa, fa, i / 240, 1 / 240, null)
+      step(each, b, pb, fb, i / 240)
+      expect(locksOf(once, 4)).toEqual(locksOf(each, 4))
+      seen.add(locksOf(once, 4).join())
+    }
+    expect(locksOf(once, 4)[1]).toBe(0)
+    expect(seen.size).toBeGreaterThan(4)
+  })
 
   /**
    * 【一架不會被整個艦隊的砲一起打】每門砲各挑最近的話，一支四機小隊壓

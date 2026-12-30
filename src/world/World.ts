@@ -40,7 +40,7 @@ import { stepGroundMotion } from './groundMotion'
 import { stepGroundTaxi } from './groundTakeoff'
 import { stepTakeoff } from '../control/takeoffRoll'
 import { createFlares, stepFlares } from './flares'
-import { stepGunPlatform } from './shipGuns'
+import { countGunLocks, stepGunPlatform } from './shipGuns'
 import {
   burstDamageTo, createBursts, createFlak, clearBursts, pushBurst, stepFlak, FLAK_CAPACITY,
 } from './flak'
@@ -574,6 +574,8 @@ export class World {
     // 【船排在飛機砲塔之後、彈丸推進之前】三者都往同一個彈丸池寫，
     // 順序固定才可重現。
     stepShips(this.ships, dt)
+    // 【數整個艦隊】目標分攤看的是全艦隊的鎖定，不是一艘的
+    countGunLocks(this.ships, this.combatants)
     for (const s of this.ships) {
       // 砲位槍焰的遞減放在這裡而不是 stepShipGuns 裡面 —— 與飛機砲塔同一個
       // 理由：寫在「死掉就 continue」之後的話，被打掉那一瞬間亮著的槍焰會
@@ -582,9 +584,8 @@ export class World {
         const v = g.flash - dt
         g.flash = v > 0 ? v : 0
       }
-      // 【傳整個艦隊】目標分攤數的是全艦隊的鎖定，不是這一艘的
       stepGunPlatform(
-        s, this.combatants, this.projectiles, this.flak, this.time, dt, this.ships,
+        s, this.combatants, this.projectiles, this.flak, this.time, dt, null,
         this.holdFire[teamSlot(s.team)] === 1,
       )
     }
@@ -596,8 +597,9 @@ export class World {
       stepScriptedKill(t, this.time, this.groundKillEvents)
     }
     // 【陸上的高砲位走同一支】掛了砲的地面目標（洛伊納那八個）就是一座砲台。
-    // **傳整組地面目標當「艦隊」** —— 目標分攤要跨全部砲位數，各自只數自己
+    // **整組地面目標當一支「艦隊」數** —— 目標分攤要跨全部砲位，各自只數自己
     // 的話八門砲會一起咬同一架
+    countGunLocks(this.groundTargets, this.combatants)
     for (const t of this.groundTargets) {
       if (t.guns.length === 0) continue
       for (const g of t.guns) {
@@ -605,7 +607,7 @@ export class World {
         g.flash = v > 0 ? v : 0
       }
       stepGunPlatform(
-        t, this.combatants, this.projectiles, this.flak, this.time, dt, this.groundTargets,
+        t, this.combatants, this.projectiles, this.flak, this.time, dt, null,
         this.holdFire[teamSlot(t.team)] === 1,
       )
     }

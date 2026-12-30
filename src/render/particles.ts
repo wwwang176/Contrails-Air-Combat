@@ -184,6 +184,9 @@ export function particleAlpha(age: number, life: number, alphaFrom: number, fade
   return alpha * t * t * (3 - 2 * t)
 }
 
+/** 粒子池一段幾格，見 `busy` */
+const BLOCK = 64
+
 /** 模組私有的暫存。熱路徑：不配置。 */
 const M = new Matrix4()
 const POS = new Vector3()
@@ -247,6 +250,14 @@ export function createParticles(cfg: ParticleConfig): Particles {
    * 容量，加大池子才不用付代價。
    */
   const zeroed = new Uint8Array(capacity).fill(1)
+  /**
+   * 每 `BLOCK` 格裡還沒歸零的有幾格。`step` 逐段走，整段都歸零的跳過 —— 池子照最忙的
+   * 時候開，平常九成以上是空的，逐格看一遍的成本跟著容量走。
+   *
+   * 【`zeroed` 改哪裡，這裡就要跟著改】少減一次只是白看一段；少加一次那一段的粒子會停在
+   * 半空中不動
+   */
+  const busy = new Uint16Array(Math.ceil(capacity / BLOCK))
   /**
    * 這一格吸附在哪一個錨點上，−1 = 自由飛（見 `anchors.ts`）。
    *
@@ -388,7 +399,10 @@ export function createParticles(cfg: ParticleConfig): Particles {
       // 有機會被新壽命誤判成死的而重複計數
       if (age[i]! >= lifeOf[i]!) live++
       lifeOf[i] = particleLife(life, jitter, i) * lifeScale
-      zeroed[i] = 0
+      if (zeroed[i] === 1) {
+        zeroed[i] = 0
+        busy[(i / BLOCK) | 0]!++
+      }
       px[i] = x
       py[i] = y
       pz[i] = z
@@ -414,6 +428,10 @@ export function createParticles(cfg: ParticleConfig): Particles {
       runSecond = -1
       runBreaks = 0
       for (let i = 0; i < capacity; i++) {
+        if (i % BLOCK === 0 && busy[i / BLOCK] === 0) {
+          i += BLOCK - 1
+          continue
+        }
         let old = age[i]!
         const lf = lifeOf[i]!
         const at = anchor[i]!
@@ -435,6 +453,7 @@ export function createParticles(cfg: ParticleConfig): Particles {
           object.setColorAt(i, TINT.setRGB(0, 0, 0))
           a[i] = 0
           zeroed[i] = 1
+          busy[(i / BLOCK) | 0]!--
           mark(i)
           continue
         }
@@ -446,6 +465,7 @@ export function createParticles(cfg: ParticleConfig): Particles {
           object.setColorAt(i, TINT.setRGB(0, 0, 0))
           a[i] = 0
           zeroed[i] = 1
+          busy[(i / BLOCK) | 0]!--
           mark(i)
           continue
         }
@@ -514,6 +534,7 @@ export function createParticles(cfg: ParticleConfig): Particles {
       age.fill(Infinity)
       live = 0
       next = 0
+      busy.fill(0)
       const a = alphas.array as Float32Array
       M.compose(ZERO, ROT.identity(), ZERO)
       for (let i = 0; i < capacity; i++) {

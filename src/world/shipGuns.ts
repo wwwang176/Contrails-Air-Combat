@@ -530,9 +530,10 @@ const INV_Q = /* @__PURE__ */ new Quaternion()
  * 【槍焰的遞減不在這裡】與飛機砲塔同一個約定：由 `World.step` 那個掃過
  * 所有船的迴圈做，這樣「被打掉那一瞬間亮著的槍焰」不會永遠停在那裡。
  *
- * @param fleet 目標分攤要數的全部砲台。**`World` 一定要傳整組** —— 艦隊傳
- *   整支艦隊、陸上砲位傳全部砲位。省略時只數這一座，那是單台呼叫端（測試、
- *   探針）的退路；各自只數自己就回到「全部咬同一架」。
+ * @param fleet 目標分攤要數的全部砲台，進來時從頭數一次。省略時只數這一座，那是
+ *   單台呼叫端（測試、探針）的退路；各自只數自己就回到「全部咬同一架」。
+ *   **傳 `null` = 呼叫端已經用 `countGunLocks` 數過整組** —— 逐座推進整支艦隊時每步
+ *   數一次就好，這一支會就地增減。
  *
  *   【陸上與海上分開數】兩者不會同場，而且混在一起要先把兩種砲台併成一個
  *   陣列 —— 那是每步一次配置。
@@ -544,7 +545,7 @@ export function stepGunPlatform(
   flak: FlakShells,
   time: number,
   dt: number,
-  fleet: readonly GunPlatform[] = (SOLO[0] = ship, SOLO),
+  fleet: readonly GunPlatform[] | null = (SOLO[0] = ship, SOLO),
   holdFire = false,
 ): void {
   const guns = ship.guns
@@ -555,17 +556,7 @@ export function stepGunPlatform(
   // 【一艘只算一次逆姿態】每個砲位各算一次就是 8 倍的四元數共軛
   INV_Q.copy(q).conjugate()
 
-  // 【鎖定數每艘每步從整個艦隊重數】維護增減要求每一條退場路徑都配一次
-  // 更新，漏掉一條就留下永遠不消失的幽靈鎖定；重數是 O(艦隊砲位數)，
-  // 九艘船不到一百門，而且自我修復
-  if (LOCKS.length < all.length) LOCKS = new Int32Array(all.length)
-  LOCKS.fill(0, 0, all.length)
-  for (const s of fleet) {
-    if (!s.alive) continue
-    for (const g of s.guns) {
-      if (g.alive && g.targetIndex >= 0 && g.targetIndex < all.length) LOCKS[g.targetIndex]!++
-    }
-  }
+  if (fleet !== null) countGunLocks(fleet, all)
 
   for (let i = 0; i < guns.length; i++) {
     const g = guns[i]!
@@ -597,7 +588,10 @@ export function stepGunPlatform(
       g.searchCooldown += SEARCH_INTERVAL
     } else if (g.targetIndex >= 0) {
       const o = all[g.targetIndex]
-      if (o === undefined || !o.alive) g.targetIndex = -1
+      if (o === undefined || !o.alive) {
+        if (o !== undefined) LOCKS[g.targetIndex]!--
+        g.targetIndex = -1
+      }
     }
 
     let trigger = false
@@ -729,13 +723,31 @@ function rangeSeconds(g: ShipGun, spec: ShipGunSpec): number {
 }
 
 /**
- * 整個艦隊此刻每一架敵機被幾門砲鎖定，依 combatant 索引。`stepShipGuns`
- * 每艘每步從整個艦隊重數，搜尋當步就地增減。長度跟著參戰架數走，只在
+ * 整個艦隊此刻每一架敵機被幾門砲鎖定，依 combatant 索引。`countGunLocks`
+ * 每步從整個艦隊重數，搜尋當步就地增減。長度跟著參戰架數走，只在
  * 架數超過時重配 —— 那發生在場景組裝期。
  */
 let LOCKS = new Int32Array(64)
 
-/** `stepShipGuns` 沒給艦隊時的單艦清單。不配置 */
+/**
+ * 從頭數一遍這組砲台的鎖定。**每個物理步、推進第一座之前呼叫一次**，之後逐座
+ * `stepGunPlatform(…, null)`。
+ *
+ * 【每步重數，不跨步維護】跨步維護要求每一條退場路徑都配一次更新，漏掉一條就留下
+ * 永遠不消失的幽靈鎖定。同一步之內砲位只在 `stepGunPlatform` 裡換目標，就地增減才成立
+ */
+export function countGunLocks(fleet: readonly GunPlatform[], all: readonly TurretCombatant[]): void {
+  if (LOCKS.length < all.length) LOCKS = new Int32Array(all.length)
+  LOCKS.fill(0, 0, all.length)
+  for (const s of fleet) {
+    if (!s.alive) continue
+    for (const g of s.guns) {
+      if (g.alive && g.targetIndex >= 0 && g.targetIndex < all.length) LOCKS[g.targetIndex]!++
+    }
+  }
+}
+
+/** `stepGunPlatform` 沒給艦隊時的單艦清單。不配置 */
 const SOLO: GunPlatform[] = []
 
 /**

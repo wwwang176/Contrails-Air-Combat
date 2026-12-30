@@ -25,7 +25,7 @@ function fixture() {
   const input = createInputState()
   const aircraft = new Aircraft(P51D)
   const player = { aircraft, muzzleFlash: new Float32Array(2) }
-  const world = { bombDrag: 0, groundAt: () => 0 }
+  const world = { bombDrag: 0, groundAt: () => 0, land: null }
   const terrain = { collisionHeightAt: () => 20 }
   const position = new Vector3(10, 1000, 20)
   const quaternion = new Quaternion()
