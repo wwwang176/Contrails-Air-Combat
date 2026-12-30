@@ -68,7 +68,7 @@ describe('人死不爆炸', () => {
     const fn = body('function emitGroundKills', '\n}\n')
     const skip = fn.indexOf('personnel === true) continue')
     expect(skip).toBeGreaterThan(-1)
-    expect(skip).toBeLessThan(fn.indexOf('emitBlast('))
+    expect(skip).toBeLessThan(fn.indexOf('landKill('))
     expect(skip).toBeLessThan(fn.indexOf('lightGroundFire('))
   })
 })

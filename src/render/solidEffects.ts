@@ -169,16 +169,17 @@ export function createSolidEffects(d: SolidEffectsDeps) {
     },
     /** 下載並備好。只做一次；失敗就一直用平面版 */
     load(): Promise<void> { return wanted ? loading ??= start() : Promise.resolve() },
-    /** 載入畫面後面先畫一次：貼圖上傳與著色器都在這裡做完。畫完呼叫 `reset` */
-    rehearse(camera: Camera): void {
+    /** 載入畫面後面先畫一次：貼圖上傳與著色器都在這裡做完。回傳收拾的函式，畫完呼叫 */
+    rehearse(camera: Camera): () => void {
       const p = on()
-      if (p === null) return
+      if (p === null) return reset
       camera.updateMatrixWorld(true)
       camera.getWorldDirection(along).multiplyScalar(80).add(camera.position)
       p.volume.fire(along.x, along.y, along.z, 0, 0, 0, 14, 1)
       p.volume.burn(along.x, along.y - 20, along.z, 0.5, 10, 1)
       p.volume.step(0.5)
       p.volume.prepare(d.renderer, d.scene, camera)
+      return reset
     },
     /** 主畫面之前每幀一次 */
     prepare(camera: Camera): void {

@@ -57,7 +57,8 @@ describe('地面砲口開火事件', () => {
       battle.scriptShot(targets, 0, 1, 10, 0, () => 0)
       expect(fire).toHaveBeenCalledTimes(1)
       expect(fire).toHaveBeenCalledWith(position.x, position.y, position.z,
-        direction.x, direction.y, direction.z, id === 'tiger' ? 1 : 0.85)
+        direction.x, direction.y, direction.z, id === 'tiger' ? 1 : 0.85,
+        id === 'atGun' || id === 'panzer4' || id === 'tiger' ? 'braked' : 'plain')
       expect(fired).toHaveBeenCalledWith(id, position.x, position.y, position.z, 0)
       expect(battle.shots).toBe(1)
       target.dormant = true

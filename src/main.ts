@@ -1539,11 +1539,11 @@ async function loadBattle(): Promise<void> {
     battleScenery.groundModels?.update(world.groundTargets, spawn, 0, null, battleScenery.searchlights)
     ctx.camera.position.copy(spawn)
     ctx.camera.quaternion.copy(player.aircraft.state.orientation)
-    solid.rehearse(ctx.camera)
+    const endRehearsal = solid.rehearse(ctx.camera)
     await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation, cameraSmoke,
       () => battleLoadStep('loading.view'), (f) => battleLoadWithin('loading.view', f),
       () => drawCockpitOnce(spawn, player.aircraft.state.orientation))
-    solid.reset()
+    endRehearsal()
     const planned = BATTLE_LOAD_STEPS.reduce((n, s) => n + loadPlan[s].ms, 0)
     loadPace = Math.min(8, Math.max(0.5, (performance.now() - started) / planned))
     await loading.finish('brief.go')

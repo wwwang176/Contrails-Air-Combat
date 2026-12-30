@@ -31,6 +31,7 @@ describe('戰鬥場景換場', () => {
       wakes: { bindOcean() {}, step() {} }, vortex: { step() {} }, spray: { step() {} },
       orderMarkers: { setVisible() {} }, getObjectiveRing: () => ring,
       sceneWeather: { rain: null }, emitFirePuff() {}, burnBalloon() {}, rainGroundAt() { return 0 }, isStillCamera() { return false },
+      solid: { fires: () => undefined, steam: () => false },
       renderPositions: [], renderQuaternions: [],
     } as unknown as BattleSceneFrameDependencies
     const terrain = { oceanHeight: null, heightAt: () => 0 } as unknown as Terrain
