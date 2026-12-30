@@ -2,7 +2,6 @@ import type { Object3D } from 'three'
 import type { SceneContext } from '../render/scene'
 import type { Terrain, TerrainKind } from '../render/terrain'
 import type { MenuReel } from './menuReel'
-import type { Ship } from '../world/ships'
 import type { createEffectStepper } from '../render/effectStepper'
 import type { createSceneWeather } from '../render/sceneWeather'
 import type { createSpray } from '../render/spray'
@@ -10,7 +9,7 @@ import type { createVortex } from '../render/vortex'
 import type { createSteamEmission } from '../render/steamEmission'
 import type { createWakes } from '../render/wake'
 import type { createGroundFires } from '../render/groundFires'
-import type { createShipFires } from '../render/shipFires'
+import { stepShipFires, type createShipFires } from '../render/shipFires'
 import type { createFireCrowd } from '../render/fireCrowd'
 import type { SolidEffects } from '../render/solidEffects'
 import { DAY_PALETTES } from '../render/timeOfDay'
@@ -30,9 +29,8 @@ export interface MenuBackgroundFrameDeps {
   readonly groundFires: ReturnType<typeof createGroundFires>
   readonly shipFires: ReturnType<typeof createShipFires>
   readonly wakes: ReturnType<typeof createWakes>
-  readonly noShips: readonly Ship[]
   /** 立體的爆炸與火。省略 = 一律平面的 */
-  readonly solid?: Pick<SolidEffects, 'fires' | 'prepare'>
+  readonly solid?: Pick<SolidEffects, 'fires' | 'prepare' | 'steam'>
   readonly emitFirePuff: (x: number, y: number, z: number) => void
   readonly rainGroundAt: (x: number, z: number) => number
   readonly updateFireCrowd: typeof import('../render/fireCrowd').updateFireCrowd
@@ -48,7 +46,7 @@ export interface MenuBackgroundFrameDeps {
 export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
   const {
     ctx, menuReel, getTerrain, getTerrainKind, sceneWeather, stepEffects, spray, vortex,
-    steamEmission, fireCrowd, groundFires, shipFires, wakes, noShips, emitFirePuff,
+    steamEmission, fireCrowd, groundFires, shipFires, wakes, emitFirePuff,
     rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, updateLensRain, motionMovers, solid,
   } = deps
 
@@ -64,11 +62,14 @@ export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
     spray.step(fx)
     vortex.step(fx)
     // 短片地上的煙囪與冷卻塔冒白煙（炸毀的就停）
-    steamEmission.emitPlantSteam(fx, menuReel.props, terrainKind)
+    // 【備東西時不點立體的】地形還是上一段的，廠區的煙囪會留到下一段
+    if (menuReel.preparing || solid?.steam(menuReel.props, terrainKind) !== true) steamEmission.emitPlantSteam(fx, menuReel.props, terrainKind)
     // 短片投下的炸彈點的地面火、魚雷的航跡。【擠在一起的火少冒煙】短片的地面火也要
-    // 照密度節流，不然一串炸彈的火全速冒煙；戰鬥的船火池在選單裡是空的
-    updateFireCrowd(fireCrowd, groundFires, shipFires, noShips, fx)
-    stepGroundFires(groundFires, fx, emitFirePuff, fireCrowd.ground, solid?.fires(noShips, fx)?.ground)
+    // 照密度節流，不然一串炸彈的火全速冒煙。船火只有立體的走這個池，平面的由短片自己冒
+    updateFireCrowd(fireCrowd, groundFires, shipFires, menuReel.ships, fx)
+    const covered = solid?.fires(menuReel.ships, fx)
+    stepShipFires(shipFires, menuReel.ships, fx, emitFirePuff, fireCrowd.ship, covered?.ship)
+    stepGroundFires(groundFires, fx, emitFirePuff, fireCrowd.ground, covered?.ground)
     wakes.bindOcean(terrain.oceanHeight)
     wakes.step(fx, elapsed, terrain.heightAt)
     terrain.update(elapsed, ctx.camera.position.x, ctx.camera.position.z)

@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import type { Ship } from '../world/ships'
 import type { GroundFires } from './groundFires'
-import type { ShipFires } from './shipFires'
+import { FIRE_SECONDS, type ShipFires } from './shipFires'
 import type { SmokeVolume } from './smokeVolume'
 
 /**
@@ -46,11 +46,11 @@ export function createVolumeFires(volume: Columns, ground: GroundFires, ship: Sh
     return best
   }
 
-  /** (x, y, z) 是這處火自己的座標，(at) 是世界座標 */
-  function assign(who: number, x: number, y: number, z: number, at: Vector3): number {
+  /** (x, y, z) 是這處火自己的座標，(at) 是世界座標，`age` 是已經燒了幾秒 */
+  function assign(who: number, x: number, y: number, z: number, at: Vector3, age: number): number {
     const near = nearest(who, x, z, JOIN)
     if (near !== NONE) return near
-    const base = who < 0 ? GROUND_SIZE : SHIP_SIZE, i = volume.burn(at.x, at.y, at.z, base, 1, ++born)
+    const base = who < 0 ? GROUND_SIZE : SHIP_SIZE, i = volume.burn(at.x, at.y, at.z, base, 1, ++born, age)
     if (i < 0) {
       const far = nearest(who, x, z, JOIN_FAR)
       return far === NONE ? FLAT : far
@@ -79,7 +79,7 @@ export function createVolumeFires(volume: Columns, ground: GroundFires, ship: Sh
         const now = ground.left[k]!
         if (groundOf[k] === NONE || now > groundLeft[k]!) {
           P.set(ground.x[k]!, ground.y[k]!, ground.z[k]!)
-          groundOf[k] = assign(-1, P.x, P.y, P.z, P)
+          groundOf[k] = assign(-1, P.x, P.y, P.z, P, FIRE_SECONDS - now)
         }
         groundLeft[k] = now
         const i = groundOf[k]!
@@ -92,7 +92,7 @@ export function createVolumeFires(volume: Columns, ground: GroundFires, ship: Sh
         const now = ship.left[k]!
         if (shipOf[k] === NONE || now > shipLeft[k]!) {
           P.set(ship.x[k]!, ship.y[k]!, ship.z[k]!).applyQuaternion(s.orientation).add(s.position)
-          shipOf[k] = assign(ship.ship[k]!, ship.x[k]!, ship.y[k]!, ship.z[k]!, P)
+          shipOf[k] = assign(ship.ship[k]!, ship.x[k]!, ship.y[k]!, ship.z[k]!, P, FIRE_SECONDS - now)
         }
         shipLeft[k] = now
         const i = shipOf[k]!

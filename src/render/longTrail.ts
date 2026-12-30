@@ -17,7 +17,7 @@ const RISE = 0.8, WANDER = 0.8
 export function createLongTrail(noise: Data3DTexture) {
   const size = TRAILS * NODES
   const p = new Float32Array(size * 3), age = new Float32Array(size), strong = new Float32Array(size), along = new Float32Array(size)
-  const count = new Uint16Array(TRAILS), head = new Uint16Array(TRAILS), seed = new Float32Array(TRAILS), open = new Uint8Array(TRAILS)
+  const count = new Uint16Array(TRAILS), head = new Uint16Array(TRAILS), seed = new Float32Array(TRAILS), girth = new Float32Array(TRAILS), open = new Uint8Array(TRAILS)
   const names = ['aFrom', 'aTo', 'aIn', 'aOut'] as const
   const parts = names.map(() => { const a = new InstancedBufferAttribute(new Float32Array(SEGMENTS * 4), 4); a.setUsage(DynamicDrawUsage); return a })
   const [from, to, enter, leave] = parts as [InstancedBufferAttribute, InstancedBufferAttribute, InstancedBufferAttribute, InstancedBufferAttribute]
@@ -32,7 +32,7 @@ export function createLongTrail(noise: Data3DTexture) {
   material.onBeforeCompile = (s): void => {
     Object.assign(s.uniforms, uniforms)
     const shared = 'varying vec3 vAt; flat varying vec4 vFrom; flat varying vec4 vTo; flat varying vec4 vIn; flat varying vec4 vOut;'
-    // aFrom、aTo：位置與半徑。aIn、aOut：那一端的走向與老化比例（整數部分是濃度 0～100）
+    // aFrom、aTo：位置與半徑。aIn、aOut：那一端的走向與老化比例（整數部分是濃度 0～100，沒有火苗的加 1000）
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute vec4 aFrom; attribute vec4 aTo; attribute vec4 aIn; attribute vec4 aOut; ${shared}`)
       .replace('#include <project_vertex>', `
@@ -46,6 +46,7 @@ export function createLongTrail(noise: Data3DTexture) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       precision highp sampler3D;
       uniform sampler3D uNoise; uniform vec3 uSun; uniform vec3 uSunColor; uniform vec3 uSky; uniform vec3 uDrift; uniform float uGlowFire; uniform mat4 projectionMatrix; ${shared}
+      float richOf(float w) { float k = floor(w); return (k - 1000.0 * step(500.0, k)) * 0.01; }
       float lumps(vec3 x) { return 0.6 * textureLod(uNoise, x * 0.035, 0.0).a + 0.4 * textureLod(uNoise, x.zxy * 0.11, 0.0).a; }`)
       .replace('#include <color_fragment>', `
         vec3 ray = normalize(vAt - cameraPosition), way = normalize(vTo.xyz - vFrom.xyz), o = cameraPosition - vFrom.xyz;
@@ -64,7 +65,7 @@ export function createLongTrail(noise: Data3DTexture) {
           float t = lo + part * (float(i) + 0.5);
           vec3 x = cameraPosition + ray * t;
           float da = dot(x - vFrom.xyz, vIn.xyz), db = dot(vTo.xyz - x, vOut.xyz), at = clamp(da / max(da + db, 1e-4), 0.0, 1.0);
-          float r = mix(vFrom.w, vTo.w, at), old = mix(fract(vIn.w), fract(vOut.w), at), rich = mix(floor(vIn.w), floor(vOut.w), at) * 0.01;
+          float r = mix(vFrom.w, vTo.w, at), old = mix(fract(vIn.w), fract(vOut.w), at), rich = mix(richOf(vIn.w), richOf(vOut.w), at), fire = 1.0 - mix(step(500.0, vIn.w), step(500.0, vOut.w), at);
           vec3 out_ = (x - mix(vFrom.xyz, vTo.xyz, at)) / r, y = x - uDrift;
           float n = lumps(y), body = 1.0 - dot(out_, out_);
           float d = smoothstep(0.0, 0.55, body * 1.15 + (n - 0.5) * mix(2.6, 4.6, min(1.0, 2.0 * old)) - 0.2 - 0.6 * old) * rich * pow(1.0 - old, 1.2);
@@ -73,7 +74,7 @@ export function createLongTrail(noise: Data3DTexture) {
           float lit = clamp(0.42 + 0.5 * dot(out_, uSun) + (n - lumps(y + uSun * 0.35 * r)) * 1.8, 0.0, 1.0);
           sum += left * a * vec3(0.024, 0.022, 0.0205) * (uSunColor * lit + uSky * (0.55 + 0.45 * out_.y));
           float young = max(0.0, 1.0 - old * ${(LIFE / 0.24).toFixed(1)});
-          heat += left * a * rich * young * young * smoothstep(0.42, 0.66, n + 0.12 * young) * smoothstep(1.0, 0.8, young) * 1.5;
+          heat += fire * left * a * rich * young * young * smoothstep(0.42, 0.66, n + 0.12 * young) * smoothstep(1.0, 0.8, young) * 1.5;
           far += left * a * t; seen += left * a;
           left *= 1.0 - a;
         }
@@ -100,17 +101,17 @@ export function createLongTrail(noise: Data3DTexture) {
       setLight(d: Vector3, c: Color, k: number): void { uniforms.uSun.value.copy(d).normalize(); uniforms.uSunColor.value.set(c.r, c.g, c.b).multiplyScalar(k) },
       setAmbient(c: Color, k: number): void { uniforms.uSky.value.set(c.r, c.g, c.b).multiplyScalar(k) },
     },
-    /** 開一條新的，回傳編號 */
-    start(): number { const t = next; next = (next + 1) % TRAILS; count[t] = 0; head[t] = 0; open[t] = 1; seed[t] = hash01(++born * 5 + 1) * 40; return t },
+    /** 開一條新的，回傳編號。`width` 是粗細的倍率 */
+    start(width = 1): number { const t = next; next = (next + 1) % TRAILS; count[t] = 0; head[t] = 0; open[t] = 1; girth[t] = width; seed[t] = hash01(++born * 5 + 1) * 40; return t },
     stop(t: number): void { open[t] = 0 },
-    /** 冒煙的地方這一幀在哪 */
-    advance(t: number, x: number, y: number, z: number, strength: number): void {
+    /** 冒煙的地方這一幀在哪。`burning` = 出口有火苗 */
+    advance(t: number, x: number, y: number, z: number, strength: number, burning = true): void {
       if (open[t] === 0) return
       const n = count[t]!
       // 最後一個節點貼著飛機走；與前一個隔夠久了才留在原地、另接一個
       if (n < 2 || age[cellOf(t, n - 2)]! >= INTERVAL) { head[t] = (head[t]! + 1) % NODES; count[t] = Math.min(NODES, n + 1) }
       const m = count[t]!, i = cellOf(t, m - 1)
-      p.set([x, y, z], i * 3); age[i] = 0; strong[i] = strength
+      p.set([x, y, z], i * 3); age[i] = 0; strong[i] = burning ? strength : strength + 10
       const b = m > 1 ? cellOf(t, m - 2) : i
       along[i] = m > 1 ? along[b]! + Math.hypot(x - p[b * 3]!, y - p[b * 3 + 1]!, z - p[b * 3 + 2]!) : 0
     },
@@ -139,7 +140,7 @@ export function createLongTrail(noise: Data3DTexture) {
           const old = (i: number): number => Math.min(0.999, age[i]! / LIFE), wide = (i: number): number => {
             // 一陣一陣地冒：粗細沿路有起伏
             const s = along[i]! * 0.06 + seed[t]!, puff = 1 + 0.28 * Math.sin(s) * Math.sin(s * 0.37 + 1) + 0.16 * Math.sin(s * 2.3)
-            return (FROM + (TO - FROM) * Math.sqrt(old(i))) * puff
+            return (FROM + (TO - FROM) * Math.sqrt(old(i))) * puff * girth[t]!
           }
           from.setXYZW(k, p[a * 3]!, p[a * 3 + 1]!, p[a * 3 + 2]!, wide(a)); to.setXYZW(k, p[b * 3]!, p[b * 3 + 1]!, p[b * 3 + 2]!, wide(b))
           enter.setXYZW(k, T[0].x, T[0].y, T[0].z, Math.round(strong[a]! * 100) + old(a)); leave.setXYZW(k++, T[1].x, T[1].y, T[1].z, Math.round(strong[b]! * 100) + old(b))

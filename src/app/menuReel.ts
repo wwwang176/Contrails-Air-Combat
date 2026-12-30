@@ -61,6 +61,8 @@ export interface ReelFx extends ReelBombardmentFx {
   hits(events: ImpactEvents): void
   /** 一朵高砲黑雲 */
   flak(x: number, y: number, z: number): void
+  /** 受損的第 `seat` 架在拖煙，(x, y, z) 是引擎。回 true 表示立體的長煙接手，`smoke` 與 `fire` 都不必再放 */
+  plume(seat: number, x: number, y: number, z: number, burning: boolean): boolean
   /** 受損飛機拖煙。 */
   smoke(x: number, y: number, z: number, vx: number, vy: number, vz: number): void
   /** 地面火災佈景，世界座標；預先發展的煙柱與逐幀燃燒共用遊戲配方。 */
@@ -583,14 +585,15 @@ export function createMenuReel(stage: ReelStage): MenuReel {
 
       const engine = a.model.enginePoints[a.smokeEngine] ?? a.model.enginePoints[0]
       V1.copy(engine ?? V2.set(0, 0, 0)).applyQuaternion(a.quaternion).add(a.position)
-      if (a.smoking && a.burning) {
+      const solid = a.smoking && fx.plume(i, V1.x, V1.y, V1.z, a.burning)
+      if (!solid && a.smoking && a.burning) {
         a.fireTimer -= dt
         if (a.fireTimer <= 0) {
           a.fireTimer += FIRE_INTERVAL
           fx.fire(V1.x, V1.y, V1.z)
         }
       }
-      if (a.smoking) {
+      if (!solid && a.smoking) {
         // 【一幀裡的幾團沿著這一幀走過的路排開】全放在這一幀的位置的話，幀率低時
         // 一條煙會斷成一團一團
         a.smokeTimer -= dt

@@ -194,7 +194,7 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
       varying vec3 vRay;
       uniform vec4 uRect;`)
       .replace('#include <project_vertex>', `
-        vec4 mvPosition = vec4(mix(uRect.x, uRect.z, uv.x) / projectionMatrix[0][0], mix(uRect.y, uRect.w, uv.y) / projectionMatrix[1][1], -1.0, 1.0);
+        vec4 mvPosition = vec4((mix(uRect.x, uRect.z, uv.x) + projectionMatrix[2][0]) / projectionMatrix[0][0], (mix(uRect.y, uRect.w, uv.y) + projectionMatrix[2][1]) / projectionMatrix[1][1], -1.0, 1.0);
         gl_Position = vec4(mix(uRect.xy, uRect.zw, uv), 0.0, 1.0);
         vRay = transpose(mat3(viewMatrix)) * mvPosition.xyz;`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
@@ -768,9 +768,10 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   function light(kind: number, x: number, y: number, z: number, size: number, burn: number, seed: number, age = 0): number {
     const i = columns.findIndex((c) => c.age === Infinity), c = columns[i]
     if (c === undefined) return -1
-    c.kind = kind; c.at.set(x, y, z); c.size = size; c.burn = age + burn; c.age = c.flow = age; c.wait = 0
+    c.kind = kind; c.at.set(x, y, z); c.size = size; c.burn = age + burn; c.age = age; c.wait = 0
     c.leanX = SMOKE_WIND.x / COLUMN_RISE; c.leanZ = SMOKE_WIND.z / COLUMN_RISE
     c.yaw = hash01(seed * 5 + 1) * Math.PI * 2; c.seed = hash01(seed * 5 + 2); c.pace = 1 + UNEVEN * (2 * hash01(seed * 5 + 3) - 1)
+    c.flow = age * longer(c)
     return i
   }
   return {
@@ -819,7 +820,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     /** 水柱。`height` 是柱子最高多高，m；`late` 是晚幾秒才衝上來 */
     splash(x: number, y: number, z: number, height: number, seed: number, late = 0): void { emit(WATER, x, y, z, 0, 0, 0, height * 1.1, late, seed) },
     /** 一處火，燒 `burn` 秒。`size` 1 = 煙柱約 270 m 高（頂端的一截已經散光） */
-    burn(x: number, y: number, z: number, size: number, burn: number, seed: number): number { return light(COLUMN, x, y, z, size, burn, seed) },
+    burn(x: number, y: number, z: number, size: number, burn: number, seed: number, age = 0): number { return light(COLUMN, x, y, z, size, burn, seed, age) },
     /** 火源移到這裡，(vx, vz) 是它的速度，m/s：煙往後拖 */
     carry(i: number, x: number, y: number, z: number, vx: number, vz: number): void {
       const c = columns[i]!

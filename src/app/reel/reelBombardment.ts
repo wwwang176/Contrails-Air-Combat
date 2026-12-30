@@ -23,6 +23,8 @@ export interface ReelBombardmentFx {
   blast(x: number, y: number, z: number, size: number): void
   /** 炸彈落在船上：甲板高度的一團火（不掀水冠） */
   shipHit(x: number, y: number, z: number): void
+  /** 船上起火，(x, y, z) 是世界座標。回 true 表示之後由立體煙柱負責，不必再逐朵冒 */
+  burnShip?(ship: Ship, x: number, y: number, z: number): boolean
   /** 船上的火點冒一朵火與黑煙（船火那一套煙柱） */
   shipFire(x: number, y: number, z: number): void
 }
@@ -59,6 +61,8 @@ interface ShipFire {
   readonly ship: number
   readonly local: Vector3
   timer: number
+  /** 煙由立體煙柱負責，不逐朵冒 */
+  readonly covered: boolean
 }
 /** 殉爆的火球相對一枚炸彈的線性倍率 */
 const SECONDARY_SIZE = 2.5
@@ -141,12 +145,13 @@ export function createReelBombardment(
     if (n >= SHIP_FIRES_PER_SHIP) return
     const s = ships[k]!
     const local = p.clone().sub(s.position).applyQuaternion(INV_Q.copy(s.orientation).invert())
-    shipFires.push({ ship: k, local, timer: 0 })
+    shipFires.push({ ship: k, local, timer: 0, covered: fx.burnShip?.(s, p.x, p.y, p.z) === true })
   }
 
   /** 船上的火點：每 `SHIP_FIRE_INTERVAL` 秒在它現在的位置冒一朵 */
   function stepShipFires(ships: readonly Ship[], dt: number): void {
     for (const f of shipFires) {
+      if (f.covered) continue
       f.timer -= dt
       if (f.timer > 0) continue
       f.timer += SHIP_FIRE_INTERVAL

@@ -117,7 +117,6 @@ const INV = /* @__PURE__ */ new Quaternion()
 export function lightShipFires(
   fires: ShipFires, events: ImpactEvents, ships: readonly Ship[],
 ): void {
-  const f = fires as Mutable
   const d = events.data
   for (let e = 0; e < events.count; e++) {
     const o = e * IMPACT_STRIDE
@@ -131,22 +130,28 @@ export function lightShipFires(
     // 【找不到就不起火】索引對不上時寧可不畫，也不要讀到 undefined
     if (s === undefined || s.index !== index) continue
 
-    const i = f.cursor
-    f.cursor = (i + 1) % f.capacity
-    if (f.ship[i] === -1) f.live++
-
-    // 世界 → 艦體：先扣掉船的位置，再套艏向的反轉
-    P.set(d[o]! - s.position.x, d[o + 1]! - s.position.y, d[o + 2]! - s.position.z)
-    P.applyQuaternion(INV.copy(s.orientation).invert())
-    // 【不沉到水線以下】艦體座標的原點就在水線上（`world/ships.ts`），所以
-    // 夾在 0 等於夾在水面。魚雷的引爆事件帶的是**雷體自己的高度**
-    // （定深 −1 m），不夾的話那根煙柱從水面底下長出來
-    f.x[i] = P.x; f.y[i] = P.y > 0 ? P.y : 0; f.z[i] = P.z
-    f.ship[i] = index
-    f.left[i] = FIRE_SECONDS
-    // 【第一朵立刻放】歸零的話玩家要等 0.3 秒才看得到命中處起火
-    f.puff[i] = 0
+    lightShipFire(fires, s, d[o]!, d[o + 1]!, d[o + 2]!)
   }
+}
+
+/** 在這艘船的這個世界座標點一處火，燒 `FIRE_SECONDS`，之後跟著船走 */
+export function lightShipFire(fires: ShipFires, s: Ship, x: number, y: number, z: number): void {
+  const f = fires as Mutable
+  const i = f.cursor
+  f.cursor = (i + 1) % f.capacity
+  if (f.ship[i] === -1) f.live++
+
+  // 世界 → 艦體：先扣掉船的位置，再套艏向的反轉
+  P.set(x - s.position.x, y - s.position.y, z - s.position.z)
+  P.applyQuaternion(INV.copy(s.orientation).invert())
+  // 【不沉到水線以下】艦體座標的原點就在水線上（`world/ships.ts`），所以
+  // 夾在 0 等於夾在水面。魚雷的引爆事件帶的是**雷體自己的高度**
+  // （定深 −1 m），不夾的話那根煙柱從水面底下長出來
+  f.x[i] = P.x; f.y[i] = P.y > 0 ? P.y : 0; f.z[i] = P.z
+  f.ship[i] = s.index
+  f.left[i] = FIRE_SECONDS
+  // 【第一朵立刻放】歸零的話玩家要等 0.3 秒才看得到命中處起火
+  f.puff[i] = 0
 }
 
 /**

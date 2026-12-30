@@ -42,6 +42,8 @@ const GUN_SIZE = 11, GUN_SHADE = -0.1, NAVAL_SIZE = 14, NAVAL_SHADE = -0.45
 const BRAKED_AHEAD = 0.8, BRAKED_ASIDE = 0.5
 /** 殘骸多久沒有再冒火就收掉長煙，s；慢於這個速度（躺在地上燒）改用往上飄的煙，m/s */
 const TRAIL_HOLD = 0.4, TRAIL_SLOW = 12
+/** 還在飛的受損飛機：同時幾架、拖的煙是殘骸的幾倍粗、多濃 */
+const PLUMES = 64, PLUME_WIDTH = 0.35, PLUME_STRENGTH = 0.6
 /** 煙囪與冷卻塔的白煙柱大小 */
 const CHIMNEY = 0.6, TOWER = 0.9
 
@@ -145,12 +147,24 @@ export function createSolidEffects(d: SolidEffectsDeps) {
     }
   }
 
+  // 還在飛的受損飛機：每一架用哪一條、這一幀有沒有報位置
+  const plumeOf = new Int16Array(PLUMES).fill(-1), fed = new Uint8Array(PLUMES)
+
+  /** 沒再報位置的就收掉，已經拖出來的留在原地慢慢散 */
+  function stepPlumes(p: Parts, dt: number): void {
+    if (dt <= 0) return
+    for (let i = 0; i < PLUMES; i++) {
+      if (plumeOf[i]! >= 0 && fed[i] === 0) { p.trails.stop(plumeOf[i]!); plumeOf[i] = -1 }
+      fed[i] = 0
+    }
+  }
+
   // 白煙柱：廠區的煙囪開場就在冒，不必從頭長起來。`steamOf` 是每個地面目標的那一根
   let stacks = false
   const steamOf: number[] = []
 
   function reset(): void {
-    trailOf.fill(-1); held.fill(0); slow.fill(0)
+    trailOf.fill(-1); held.fill(0); slow.fill(0); plumeOf.fill(-1); fed.fill(0)
     stacks = false
     steamOf.length = 0
     if (parts === null) return
@@ -192,7 +206,7 @@ export function createSolidEffects(d: SolidEffectsDeps) {
     step(dt: number): void {
       const p = on()
       if (p === null) return
-      stepTrails(p, dt)
+      stepTrails(p, dt); stepPlumes(p, dt)
       p.volume.step(dt); p.bullets.step(dt); p.trails.step(dt)
     },
     reset,
@@ -270,6 +284,16 @@ export function createSolidEffects(d: SolidEffectsDeps) {
       local[i]!.set(x, y, z)
       held[i] = TRAIL_HOLD
       return slow[i] === 0
+    },
+
+    /** 還在飛的第 `i` 架在拖煙，每幀報一次引擎的世界座標。回 false 時呼叫端放平面的 */
+    plume(i: number, x: number, y: number, z: number, burning: boolean): boolean {
+      const p = on()
+      if (p === null || i < 0 || i >= PLUMES) return false
+      if (plumeOf[i]! < 0) plumeOf[i] = p.trails.start(PLUME_WIDTH)
+      fed[i] = 1
+      p.trails.advance(plumeOf[i]!, x, y, z, PLUME_STRENGTH, burning)
+      return true
     },
 
     /** 每幀一次，排在兩支火點的 step 之前。回傳哪些火點不必再冒平面的煙 */

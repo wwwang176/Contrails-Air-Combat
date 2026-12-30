@@ -57,8 +57,8 @@ export function createGroundFires(capacity: number = GROUND_FIRE_CAPACITY): Grou
   return f
 }
 
-/** 在這個世界座標點一個火，燒 `FIRE_SECONDS`。第一朵立刻放 */
-export function lightGroundFire(fires: GroundFires, x: number, y: number, z: number): void {
+/** 在這個世界座標點一個火，燒 `FIRE_SECONDS`。第一朵立刻放。`age` = 已經燒了幾秒：立體煙柱一出現就有那麼高 */
+export function lightGroundFire(fires: GroundFires, x: number, y: number, z: number, age = 0): void {
   const f = fires as Mutable
   const i = f.cursor
   f.cursor = (i + 1) % f.capacity
@@ -66,7 +66,7 @@ export function lightGroundFire(fires: GroundFires, x: number, y: number, z: num
   f.y[i] = y
   f.z[i] = z
   f.live[i] = 1
-  f.left[i] = FIRE_SECONDS
+  f.left[i] = FIRE_SECONDS - age
   f.puff[i] = 0
 }
 

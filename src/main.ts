@@ -12,7 +12,7 @@ import type { BattleConfig } from './battle/battleConfig'
 import type { Battle } from './battle/battleState'
 import { createEffectStepper } from './render/effectStepper'
 import { createSteamEmission } from './render/steamEmission'
-import { createBlastPresentation, CRASH_BLAST_HEIGHT, KILL_BLAST_INHERIT } from './render/blastPresentation'
+import { createBlastPresentation, CRASH_BLAST_HEIGHT } from './render/blastPresentation'
 import { createBattleScenery } from './render/battleScenery'
 import { createSceneWeather } from './render/sceneWeather'
 import { Color, Euler, Quaternion, Vector3, Vector4, type Object3D, type ShaderMaterial } from 'three'
@@ -73,7 +73,7 @@ import { createMuzzleBlast } from './render/muzzleBlast'
 import { createFirePuff } from './render/firePuff'
 import { JET_RISE, createWaterJets } from './render/waterJets'
 import {
-  AIR_BLAST, BLAST_PACE, LAND_BLAST, WATER_BLAST,
+  BLAST_PACE, LAND_BLAST, WATER_BLAST,
   createBlastSmoke, createDust, createEmberSmoke, createFireGlow, createWaterMist,
   emitBlast, emitEmber, emitFlakBlasts, emitMist, resetFlakBlastSeed,
   type BlastPools,
@@ -94,7 +94,6 @@ import { spawnFlare } from './world/flares'
 import { createGroundBattle } from './render/groundBattle'
 import { BATTLE_FOG } from './render/heightFog'
 import { settleGroundTargets } from './world/groundTargets'
-import type { Ship } from './world/ships'
 import { settleBalloons } from './world/balloons'
 import { balloonHills, syncBalloonHills, type BalloonHillSet } from './world/balloonHills'
 import { createBalloonModels } from './render/balloons'
@@ -104,7 +103,7 @@ import { createShipFireSmoke, createSteam } from './render/smoke'
 import { addSmokeLighting } from './render/smokeLighting'
 import { createBlastLights } from './render/blastLights'
 import { battleLights } from './battle/battleLights'
-import { createShipFires } from './render/shipFires'
+import { createShipFires, lightShipFire, stepShipFires } from './render/shipFires'
 import {
   createGroundFires, lightGroundFire, stepGroundFires,
 } from './render/groundFires'
@@ -155,7 +154,7 @@ import {
   type GodCameraInput,
 } from './camera/godCamera'
 import { createCameraBlend } from './camera/cameraBlend'
-import { KILL_SHAKE, addCannonShake, applyCameraShake, createCameraShake } from './camera/cameraShake'
+import { addCannonShake, applyCameraShake, createCameraShake } from './camera/cameraShake'
 import { createInputState } from './input/InputState'
 import { attachInput } from './input/bindings'
 import { attachTouch } from './input/touch'
@@ -2278,23 +2277,27 @@ const menuReel: MenuReel = createMenuReel({
       ctx.scene.attach(model.group)
       if (blast) {
         const p = model.group.position
-        emitBlast(BLAST_POOLS, AIR_BLAST, p.x, p.y, p.z, seed,
-          vx * KILL_BLAST_INHERIT, vy * KILL_BLAST_INHERIT, vz * KILL_BLAST_INHERIT)
-        blastLights.flash(p.x, p.y, p.z, KILL_SHAKE, ctx.camera.position)
+        blastPresentation.reelKill(p.x, p.y, p.z, vx, vy, vz, seed)
       }
       wrecks.adopt(model, spec, vx, vy, vz, seed)
     },
     flak(x, y, z) {
       // 雲的大小、閃光的尺度都用艦砲的預設值
       pushBurst(REEL_BURSTS, x, y, z, 1)
-      emitFlakBursts(flakBursts, REEL_BURSTS)
-      emitFlakBlasts(BLAST_POOLS, REEL_BURSTS)
+      const flat = solid.flak(REEL_BURSTS)
+      emitFlakBursts(flakBursts, flat)
+      emitFlakBlasts(BLAST_POOLS, flat)
       blastLights.flash(x, y, z, REEL_BURSTS.shake[0]!, ctx.camera.position, false)
       clearBursts(REEL_BURSTS)
     },
     smoke: createReelSmoke(wreckFireSmoke),
-    fireColumns: reelFireColumns.start,
-    stepFireColumns: reelFireColumns.step,
+    plume: (seat, x, y, z, burning) => solid.plume(seat, x, y, z, burning),
+    fireColumns(points) {
+      if (!solid.active) { reelFireColumns.start(points); return }
+      reelFireColumns.reset()
+      for (const p of points) lightGroundFire(groundFires, p.x, p.y, p.z, p.age)
+    },
+    stepFireColumns: (dt) => reelFireColumns.step(dt),
     fire(x, y, z) {
       emitWreckFirePuff(x, y, z)
     },
@@ -2320,6 +2323,11 @@ const menuReel: MenuReel = createMenuReel({
       const c = ctx.camera.position
       sparks.emit(events, c.x, c.y, c.z)
     },
+    burnShip(ship, x, y, z) {
+      if (!solid.active) return false
+      lightShipFire(shipFires, ship, x, y, z)
+      return true
+    },
     shipFire(x, y, z) {
       emitFirePuff(x, y, z)
     },
@@ -2341,8 +2349,6 @@ const menuReel: MenuReel = createMenuReel({
     },
   },
 })
-/** 選單裡沒有戰鬥的船。模組層建一次 —— 每幀傳一個新的空陣列就是每幀配置 */
-const NO_SHIPS: readonly Ship[] = []
 
 /**
  * 選單期間的時段與天氣。雷雨的段要有雨與閃電；換到別的時段就收掉 ——
@@ -2364,7 +2370,7 @@ window.addEventListener('resize', () => menuReel.relayout())
 const drawMenuBackground = createMenuBackgroundFrame({
   ctx, menuReel, getTerrain: () => terrain, getTerrainKind: () => terrainKind,
   sceneWeather, stepEffects, spray, vortex,
-  steamEmission, fireCrowd, groundFires, shipFires, wakes, noShips: NO_SHIPS, emitFirePuff, solid,
+  steamEmission, fireCrowd, groundFires, shipFires, wakes, emitFirePuff, solid,
   rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, updateLensRain: updateReelLensRain, motionMovers,
 })
 
@@ -2992,6 +2998,9 @@ if (initialRecoveryFailure !== null) {
     menuReel.hold = hold
     menuReel.seek(shot, at, (dt) => {
       elapsed += dt
+      const covered = solid.fires(menuReel.ships, dt)
+      stepShipFires(shipFires, menuReel.ships, dt, emitFirePuff, undefined, covered?.ship)
+      stepGroundFires(groundFires, dt, emitFirePuff, undefined, covered?.ground)
       stepEffects(dt, elapsed, terrain, elapsed)
       spray.step(dt)
       vortex.step(dt)

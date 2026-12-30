@@ -88,8 +88,13 @@ const REEL_BLAST_LUMPS = 24
 
 const REEL_BLAST_SPREAD = 9
 
+/** 立體的大爆炸：`size` 超過多少改成幾團併在一起、每一團與撒開的距離各是整團半徑的幾倍 */
+const REEL_CLOUD_SPLIT = 1.5, REEL_CLOUDS = 4, REEL_CLOUD_LUMP = 0.65, REEL_CLOUD_SPREAD = 0.5
+
 /** 魚雷入水的水花：水面爆炸配方的當量倍率 —— 只是一個小水柱，不是爆炸 */
 const REEL_TORPEDO_SPLASH = 0.004
+/** 同一處的立體水柱是基準彈的幾倍高 */
+const REEL_TORPEDO_COLUMN = 0.22
 
 /** 戰鬥與選單共用爆炸呈現。建立一次；配方暫存與種子跨換場保留。
  * 地形、時間與事件由呼叫端傳入，不持有戰局，也不在事件迴圈配置物件。 */
@@ -352,9 +357,18 @@ export function createBlastPresentation({
     }
   }
 
+  /** 空中擊墜的火球與閃光，與 `emitKillBlasts` 的空中那一份同一套 */
+  function reelKill(x: number, y: number, z: number, vx: number, vy: number, vz: number, seed: number): void {
+    const k = KILL_BLAST_INHERIT
+    fireClouds.burst(x, y, z, vx * k, vy * k, vz * k, AIR_CLOUD_RADIUS, seed)
+    blastLights.flash(x, y, z, KILL_SHAKE, cameraPosition)
+  }
+
   function reelTorpedoSplash(x: number, z: number): void {
+    const seed = (reelBlastSeed = (reelBlastSeed + 211) | 0)
+    if (solid?.splash(x, 0, z, REEL_TORPEDO_COLUMN, false, seed) === true) return
     scaleBlast(WATER_BLAST, REEL_TORPEDO_SPLASH, SCALED_BLAST)
-    emitBlast(BLAST_POOLS, SCALED_BLAST, x, 0, z, (reelBlastSeed = (reelBlastSeed + 211) | 0))
+    emitBlast(BLAST_POOLS, SCALED_BLAST, x, 0, z, seed)
   }
 
   function reelTorpedoHit(x: number, z: number, terrain: BlastTerrain, elapsed: number): void {
@@ -384,8 +398,17 @@ export function createBlastPresentation({
     // 也跟著放大，火球外圍會畫出一圈彩虹似的色帶，整團讀成一片橘色的煙塵罩。
     // 團數 ∝ 體積（size³，上限 `REEL_BLAST_LUMPS`），撒在半徑 ∝ size 的半球裡
     const vis = BOMB_BLAST_SIZE * REEL_BOMB_SCALE * REEL_BLAST_LUMP
+    const flat = solid?.active !== true
+    if (!flat) {
+      const whole = BOMB_CLOUD_RADIUS * vis * size, n = size < REEL_CLOUD_SPLIT ? 1 : REEL_CLOUDS
+      for (let k = 0; k < n; k++) {
+        const seed = (reelBlastSeed = (reelBlastSeed + 229) | 0)
+        const a = k * 2.39996 + hash01(seed), r = k === 0 ? 0 : whole * REEL_CLOUD_SPREAD
+        fireClouds.burst(x + Math.cos(a) * r, y, z + Math.sin(a) * r, 0, 0, 0, n === 1 ? whole : whole * REEL_CLOUD_LUMP, seed, true)
+      }
+    }
     scaleBlast(LAND_BLAST, vis * vis * vis, SCALED_BLAST)
-    const lumps = Math.min(REEL_BLAST_LUMPS, Math.max(1, Math.round(size * size * size)))
+    const lumps = !flat ? 0 : Math.min(REEL_BLAST_LUMPS, Math.max(1, Math.round(size * size * size)))
     const reach = REEL_BLAST_SPREAD * (size - 1)
     for (let k = 0; k < lumps; k++) {
       const seed = (reelBlastSeed = (reelBlastSeed + 229) | 0)
@@ -429,6 +452,7 @@ export function createBlastPresentation({
     emitTorpedoBlasts,
     shakeFlakBursts,
     reelBomb,
+    reelKill,
     reelTorpedoSplash,
     reelTorpedoHit,
     reelShipHit,
