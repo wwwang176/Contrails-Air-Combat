@@ -1,7 +1,7 @@
 import {
   type FogExp2,
   GLSL3, Matrix3, Matrix4, Color, Data3DTexture, DataTexture, FloatType, LinearFilter, NearestFilter,
-  HalfFloatType, Group, Mesh, MeshBasicMaterial, NoBlending, PlaneGeometry, Scene, ShaderChunk, ShaderMaterial, RGBAFormat, RGFormat, RepeatWrapping, UnsignedByteType, Vector2, Vector3, Vector4, WebGLRenderTarget,
+  HalfFloatType, Group, Mesh, MeshBasicMaterial, NoBlending, PlaneGeometry, Scene, ShaderChunk, ShaderMaterial, RedFormat, RGBAFormat, RGFormat, RepeatWrapping, UnsignedByteType, Vector2, Vector3, Vector4, WebGLRenderTarget,
   type Camera, type TextureDataType, type WebGLRenderer,
 } from 'three'
 import { hash01 } from '../core/hash'
@@ -12,7 +12,7 @@ import { AIR_CLOUD_RADIUS, DIRT_LOOK, FIRE_LOOK } from './fireClouds'
 import { GLOW_GAIN } from './glowGain'
 import { BLAST_SMOKE_FALLOFF, BLAST_SMOKE_GAIN } from './smokeLighting'
 import { SMOKE_WIND } from './wind'
-import { CUBES, NOISE_SIZE, type VolumeData, type VolumeMeta } from './smokeVolumeData'
+import { BOUND, CUBES, NOISE_SIZE, type VolumeData, type VolumeMeta } from './smokeVolumeData'
 
 /**
  * 立體的火、煙、土與水：煙存成一格一格的立體資料，著色器沿視線穿過去累加，所以從任何角度看都是對的。
@@ -24,11 +24,17 @@ import { CUBES, NOISE_SIZE, type VolumeData, type VolumeMeta } from './smokeVolu
 /** 一種煙：顏色、散開時變大多少、往上飄多快 */
 interface Kind { tint: readonly number[]; spread: number; rise: number }
 
-const PLAY = 6, CURVE = 1.7, CAPACITY = 320, COLUMNS = 48
+const PLAY = 6, CURVE = 1.7, CAPACITY = 960, COLUMNS = 48
+/** 畫面切成幾欄幾列的小區，每一區先列好看得到哪幾團，視線只問自己那一區的 */
+const TILES_X = 24, TILES_Y = 14
+/** 各區的名單接成一串，一列幾個、最多幾列。放不下時每條視線改問全部 */
+const ROLL = 512, ROLLS = 64
 /** 沿視線最多取幾次樣 */
 const MAX_STEPS = 112
+/** 煙的範圍往外留多少，盒子邊長的幾分之幾：雜訊最多把取樣點推歪這麼遠 */
+const LOOSE = 0.045
 /** 每一團在 `uList` 佔幾格 */
-const TEXELS = 6
+const TEXELS = 8
 /** 一條視線同時算幾團；算完一團就換下一團，總數不限 */
 const HITS = 6
 /** 火球往外甩的小團：幾團、初速 m/s、空氣煞住的快慢 */
@@ -60,6 +66,9 @@ const MOST_LEAN = 1.1
 const PUFFS = [{ from: 0, play: 5, thin: 1.8, life: 6.5, curve: 1.45 }, { from: 20, play: 3.5, thin: 0.4, life: 3.4, curve: 1.45 }] as const
 /** 持續燃燒的火：火源一顆接一顆冒出空中爆炸那種火球，燒黑之後併進煙柱。每隔幾秒一顆、幾秒開始散、幾秒散完、從第幾秒的樣子開始（更早是一片白光）、火球大小的倍率 */
 const FLAME = { wide: 0.7, every: 0.95, thin: 1.5, life: 2.7, from: 0.32 } as const
+/** 黑煙柱：火源一朵接一朵吐出已經燒黑的爆炸雲，往上飄、越飄越大。每隔幾秒一朵、剛冒出來多寬（大小 1）、每升高 1 m 寬多少、
+ *  從資料的哪裡播到哪裡、活到幾成開始散、輪流活多久（短的先散，柱子越往上越稀，也省掉疊在一起的） */
+const CLOUD = { every: 1.05, wide: 27, grow: 0.34, from: 0.42, to: 0.97, thin: 0.4, lives: [1, 0.6, 0.82, 0.46] } as const
 const PUFF_FRAMES = 20
 /** 黑煙柱的寬度是資料的幾倍；高度不變。底部是 SLIM，越高越往外散，頂端再乘 SPREAD */
 const SLIM = 0.55, SPREAD = 1.9
@@ -125,12 +134,20 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
   /** 每一格時間的取景半寬與中心高度，照種類接起來 */
   const reaches = metas.flatMap((m) => m.radius), middles = metas.flatMap((m) => m.centre ?? new Array<number>(F).fill(0))
   const fours = (v: number[]): Vector4[] => Array.from({ length: v.length / 4 }, (_, i) => new Vector4(...v.slice(i * 4, i * 4 + 4)))
-  /** 每一團六格：底部中心與寬、轉角與高寬比與種子、第幾格與散掉多少與不透明度與年齡、閃光與種類、煙柱長到哪或小團朝哪、煙柱每升高 1 m 往旁邊偏幾公尺與現在有多寬 */
+  /** 每一團八格：底部中心與寬、轉角與高寬比與種子、第幾格與散掉多少與不透明度與年齡、閃光與種類、煙柱長到哪或小團朝哪、煙柱每升高 1 m 往旁邊偏幾公尺與現在有多寬。
+   *  最後一格是包住煙的球：球心與半徑，沒碰到球的視線只讀這一格就換下一團。
+   *  不是煙柱的，倒數第二、三格是煙真正佔的範圍：最小的 x、y、z、最大的 x、y、z、離中心最遠多遠 */
   const ALL = CAPACITY + COLUMNS
   const plume = metas[COLUMN]!, wideTop = plume.base! + plume.flare!
   const data = new Float32Array(ALL * TEXELS * 4)
   const list = new DataTexture(data, TEXELS, ALL, RGBAFormat, FloatType)
+  /** 每一區的名單從第幾個到第幾個、以及接成一串的名單 */
+  const tiles = new Float32Array(TILES_X * TILES_Y * 2), roll = new Float32Array(ROLL * ROLLS)
+  const tileMap = new DataTexture(tiles, TILES_X, TILES_Y, RGFormat, FloatType), rollMap = new DataTexture(roll, ROLL, ROLLS, RedFormat, FloatType)
+  /** 每一團在畫面上佔哪幾區：左、下、右、上 */
+  const areas = new Int16Array(ALL * 4)
   const uniforms = {
+    uTiles: { value: tileMap }, uNames: { value: rollMap },
     // 土、火、水的格子一樣大，疊成一張：每次取樣就不必先挑貼圖
     uDensity: { value: volume(source.density, one.density, { ...one, frames: F * CUBES }, RGFormat) },
     uLight: { value: volume(source.light, one.light, { ...one, frames: F * CUBES }, RGBAFormat) },
@@ -205,11 +222,12 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
     Object.assign(s.uniforms, uniforms)
     // 頂點放在鏡頭前 1 m 的平面上：內插出來的視線乘上深度就是世界位置，霧也照同一個比例
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-      varying vec3 vRay;
+      varying vec3 vRay; varying vec2 vTile;
       uniform vec4 uRect;`)
       .replace('#include <project_vertex>', `
         vec4 mvPosition = vec4((mix(uRect.x, uRect.z, uv.x) + projectionMatrix[2][0]) / projectionMatrix[0][0], (mix(uRect.y, uRect.w, uv.y) + projectionMatrix[2][1]) / projectionMatrix[1][1], -1.0, 1.0);
         gl_Position = vec4(mix(uRect.xy, uRect.zw, uv), 0.0, 1.0);
+        vTile = (gl_Position.xy * 0.5 + 0.5) * vec2(${TILES_X}.0, ${TILES_Y}.0);
         vRay = transpose(mat3(viewMatrix)) * mvPosition.xyz;`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp sampler3D uFilled;
@@ -220,7 +238,8 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
       uniform highp sampler2D uList;
       uniform vec3 uSun; uniform vec3 uSunColor; uniform vec3 uSky; uniform vec3 uTint[6];
       uniform float uStride; uniform float uDark; uniform float uContrast; uniform float uGlowFire; uniform float uRelief[6]; uniform float uSolid[6]; uniform float uDepth[6]; uniform float uBlaze; uniform float uVein; uniform float uEnough; uniform float uRoll; uniform float uThrift; uniform int uOdd; uniform vec3 uAside;
-      varying vec3 vRay;
+      varying vec3 vRay; varying vec2 vTile;
+      uniform highp sampler2D uTiles; uniform highp sampler2D uNames;
       #define tap(s, c) textureLod(s, c, 0.0)
       layout(location = 1) out highp vec4 gFar;
       #define VOXEL ${(1 / one.density).toFixed(5)}
@@ -270,7 +289,8 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         float unit[HITS], ratio[HITS], wake[HITS];
         vec2 bows[HITS];
         for (int h = 0; h < HITS; h++) path[h] = vec4(0.0);
-        int waiting = 0, taken = 0;
+        vec2 mine = texelFetch(uTiles, clamp(ivec2(vTile), ivec2(0), ivec2(${TILES_X - 1}, ${TILES_Y - 1})), 0).rg;
+        int waiting = int(mine.x), until = int(mine.y), taken = 0;
         ivec2 spot = ivec2(gl_FragCoord.xy);
         vec3 sight = vRay;
         if (uOdd >= 0) { int side = (spot.y + uOdd) & 1; spot.x = spot.x * 2 + side; sight += uAside * (float(side) - 0.5); }
@@ -283,9 +303,13 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
           int live = 0, last = 0;
           float many = 0.0;
           for (int h = 0; h < HITS; h++) {
-            if (h >= taken && waiting >= uCount) break;
-            while ((t >= path[h].y || path[h].w <= 0.0) && waiting < uCount) {
-              int i = waiting++;
+            if (h >= taken && waiting >= until) break;
+            while ((t >= path[h].y || path[h].w <= 0.0) && waiting < until) {
+              int i = waiting; waiting++;
+              if (uCount >= 0) i = int(texelFetch(uNames, ivec2(i % ${ROLL}, i / ${ROLL}), 0).r);
+              vec4 round = texelFetch(uList, ivec2(7, i), 0);
+              vec3 aim = round.xyz - cameraPosition, past = cross(aim, sight);
+              if (dot(past, past) > round.w * round.w * dot(sight, sight)) continue;
               vec4 at = texelFetch(uList, ivec2(0, i), 0), turn = texelFetch(uList, ivec2(1, i), 0);
               vec3 size = at.w * vec3(1.0, turn.z, 1.0);
               int kind = int(texelFetch(uList, ivec2(3, i), 0).w + 0.5);
@@ -305,9 +329,20 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
                 least.y = clamp(ends.y - 0.08, 0.0, 1.0); most.y = clamp(ends.x + 0.08, 0.0, 1.0);
                 most.xz = vec2(texelFetch(uList, ivec2(5, i), 0).z); least.xz = -most.xz;
               }
+              vec2 ball = vec2(0.0, 1e9);
+              if (kind < 4) {
+                vec4 tight = texelFetch(uList, ivec2(5, i), 0);
+                vec4 more = texelFetch(uList, ivec2(6, i), 0);
+                least = max(least, tight.xyz); most = min(most, vec3(tight.w, more.xy));
+                vec3 off = e - 0.5 * (tight.xyz + vec3(tight.w, more.xy));
+                float kk = dot(k, k), along_k = dot(off, k), inside = along_k * along_k - kk * (dot(off, off) - more.z * more.z);
+                if (inside <= 0.0) continue;
+                inside = sqrt(inside);
+                ball = vec2(-along_k - inside, inside - along_k) / kk;
+              }
               vec3 ta = (least - e) * inv, tb = (most - e) * inv;
               vec3 lo = min(ta, tb), hi = max(ta, tb);
-              float a = max(max(max(lo.x, lo.y), lo.z), 0.0), b = min(min(hi.x, hi.y), hi.z);
+              float a = max(max(max(lo.x, lo.y), lo.z), max(ball.x, 0.0)), b = min(min(min(hi.x, hi.y), hi.z), ball.y);
               if (b <= max(a, t)) continue;
               vec4 state = texelFetch(uList, ivec2(2, i), 0);
               wake[h] = 0.0; kinds[h] = kind; states[h] = state; ids[h] = i; seeds[h] = turn.w; eyeIn[h] = e; rayIn[h] = k;
@@ -482,10 +517,10 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   const screen = new Mesh(new PlaneGeometry(2, 2), material)
   screen.frustumCulled = false
   const slots = Array.from({ length: CAPACITY }, () => ({
-    at: new Vector3(), going: new Vector3(), kind: DIRT, size: 0, tall: 1, yaw: 0, seed: 0, pace: 1, age: Infinity, far: 0, puff: -1, flame: false, root: 0, dive: 0, shade: 0,
+    at: new Vector3(), going: new Vector3(), kind: DIRT, size: 0, tall: 1, yaw: 0, seed: 0, pace: 1, age: Infinity, far: 0, puff: -1, flame: false, cloud: 0, root: 0, dive: 0, shade: 0,
   }))
   /** 燒著的火點與煙囪。`burn` 秒後熄掉，煙從底部往上收。`flow` 是煙沿著柱子已經走了幾秒，走得比 `age` 忽快忽慢，斜的走得快 */
-  const columns = Array.from({ length: COLUMNS }, () => ({ at: new Vector3(), kind: COLUMN, size: 0, yaw: 0, seed: 0, age: Infinity, flow: 0, pace: 1, burn: 0, wait: 0, far: 0, leanX: 0, leanZ: 0 }))
+  const columns = Array.from({ length: COLUMNS }, () => ({ at: new Vector3(), kind: COLUMN, size: 0, yaw: 0, seed: 0, age: Infinity, flow: 0, pace: 1, burn: 0, wait: 0, puffs: 0, due: 0, hurry: 1, far: 0, leanX: 0, leanZ: 0 }))
   const order = slots.slice(), standing = columns.slice(), corner = new Vector3()
   let flares = 0, flakAlive = 0
   const WIDE = 2 * wideTop, /** 沿著柱子的軸，柱子有幾個資料那麼長 */
@@ -500,6 +535,8 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
 
   /** 所有的盒子加起來蓋滿幾個畫面；`notch` 是小圖縮了幾級 */
   let piled = 0, notch = 0
+  /** 剛才 `cover` 算的那一團在畫面上的範圍 */
+  const shown4 = new Float32Array(4)
   const rect = uniforms.uRect.value, nearest = (a: { far: number }, b: { far: number }): number => a.far - b.far || 0
 
   /** 盒子的八個角收進畫面範圍。整個在畫面外就回 false，那一團不必算 */
@@ -521,6 +558,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     if (x0 >= x1 || y0 >= y1) return false
     rect.set(Math.min(rect.x, x0), Math.min(rect.y, y0), Math.max(rect.z, x1), Math.max(rect.w, y1))
     piled += (x1 - x0) * (y1 - y0) / 4
+    shown4[0] = x0; shown4[1] = y0; shown4[2] = x1; shown4[3] = y1
     return true
   }
 
@@ -559,34 +597,90 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     data[o + 16] = c.flow * climb + 0.05 / tall; data[o + 17] = Math.max(0, c.age - c.burn) * fast * climb * 1.4 - 0.13 / tall
     data[o + 18] = c.kind === STEAM ? 0 : Math.min(1, c.age * 2) * Math.max(0, Math.min(1, 1 + (c.burn - c.age) / 3)); data[o + 19] = tall
     data[o + 20] = c.leanX; data[o + 21] = c.leanZ; data[o + 22] = wide * 0.5; data[o + 23] = 0
+    data[o + 28] = c.at.x; data[o + 29] = c.at.y; data[o + 30] = c.at.z; data[o + 31] = 1e6
     glow(n, c.at.x, c.at.y + h * 0.1, c.at.z)
     return true
   }
 
+  /** 煙真正佔的範圍寫進第 `n` 團：前後兩格時間的聯集，換算到現在這個大小的盒子，再留一圈給雜訊推歪的份 */
+  function tighten(n: number, kind: number, i: number, j: number, reach: number, centre: number): void {
+    const o = n * TEXELS * 4 + 20, wide = metas[kind]!.radius, high = metas[kind]!.centre
+    data[o] = data[o + 1] = data[o + 2] = 1; data[o + 3] = data[o + 4] = data[o + 5] = -1
+    for (let f = i; f <= j; f++) {
+      const grow = reach / wide[f]!, b = (kind * F + f) * BOUND
+      for (let k = 0; k < 3; k++) {
+        const lift = k === 1 && high !== undefined ? 0.5 - 0.5 * grow + 0.5 * (centre - high[f]!) / wide[f]! : 0
+        data[o + k] = Math.min(data[o + k]!, (source.bounds[b + k]! - lift) / grow - LOOSE)
+        data[o + 3 + k] = Math.max(data[o + 3 + k]!, (source.bounds[b + 3 + k]! - lift) / grow + LOOSE)
+      }
+    }
+    // 兩格時間的球心不同，各自到聯集的中心再加上自己的半徑
+    data[o + 6] = 0
+    for (let f = i; f <= j; f++) {
+      const grow = reach / wide[f]!, b = (kind * F + f) * BOUND
+      let gap = 0
+      for (let k = 0; k < 3; k++) {
+        const lift = k === 1 && high !== undefined ? 0.5 - 0.5 * grow + 0.5 * (centre - high[f]!) / wide[f]! : 0
+        gap += (((source.bounds[b + k]! + source.bounds[b + 3 + k]!) / 2 - lift) / grow - (data[o + k]! + data[o + 3 + k]!) / 2) ** 2
+      }
+      data[o + 6] = Math.max(data[o + 6]!, source.bounds[b + 6]! / grow + Math.sqrt(gap) + LOOSE)
+    }
+  }
+
   function writeSlot(camera: Camera, s: typeof slots[number], n: number): boolean {
     const look = kinds[s.kind]!, wide = metas[s.kind]!.radius, high = metas[s.kind]!.centre
-    const puff = PUFFS[s.puff], fade = s.flame ? FLAME : puff, begin = fade?.thin ?? THIN_FROM[s.kind]!, late = Math.max(0, (s.age - begin) / ((fade?.life ?? LIFE[s.kind]!) - begin))
-    const frame = puff ? puff.from + (PUFF_FRAMES - 1.01) * Math.min(1, s.age / puff.play) ** (1 / puff.curve) : (F - 1) * Math.min(1, s.age * s.pace / PLAY) ** (1 / CURVE)
+    const puff = PUFFS[s.puff], fade = s.flame ? FLAME : s.cloud > 0 ? { thin: s.cloud * CLOUD.thin, life: s.cloud } : puff, begin = fade?.thin ?? THIN_FROM[s.kind]!, late = Math.max(0, (s.age - begin) / ((fade?.life ?? LIFE[s.kind]!) - begin))
+    const frame = s.cloud > 0 ? (F - 1) * (CLOUD.from + (CLOUD.to - CLOUD.from) * (s.age / s.cloud) ** 0.7) : puff ? puff.from + (PUFF_FRAMES - 1.01) * Math.min(1, s.age / puff.play) ** (1 / puff.curve) : (F - 1) * Math.min(1, s.age * s.pace / PLAY) ** (1 / CURVE)
     const i = Math.floor(frame), j = Math.min(F - 1, i + 1), reach = wide[i]! + (wide[j]! - wide[i]!) * (frame - i)
     // 火源的火球從頭到尾照一條曲線邊升邊脹；照資料的大小走會先停一下、再脹第二次
     const u = s.flame ? Math.max(0, (s.age - FLAME.from) / (FLAME.life - FLAME.from)) : 0
-    const d = s.flame ? s.size * (0.30 + 0.94 * u ** 0.8 - 0.55 * Math.max(0, u - 0.6) ** 1.5 / 0.253) : s.size * reach * (1 + (look.spread - 1) * late)
+    const d = s.cloud > 0 ? s.size + CLOUD.grow * COLUMN_RISE * s.age : s.flame ? s.size * (0.30 + 0.94 * u ** 0.8 - 0.55 * Math.max(0, u - 0.6) ** 1.5 / 0.253) : s.size * reach * (1 + (look.spread - 1) * late)
     // 火球的盒子以重心為中心，土柱的盒子底面貼地
-    const off = high === undefined || s.flame ? 0 : (high[i]! + (high[j]! - high[i]!) * (frame - i)) * s.size * 0.5
+    const off = high === undefined || s.flame || s.cloud > 0 ? 0 : (high[i]! + (high[j]! - high[i]!) * (frame - i)) * s.size * 0.5
     // 小團朝任意方向：重心沿它自己的軸往前
     const out = puff ? Math.sin(s.dive) * off : 0, x = s.at.x + Math.sin(s.yaw) * out, z = s.at.z + Math.cos(s.yaw) * out
     const y = high === undefined ? s.at.y : s.at.y + (puff ? Math.cos(s.dive) : 1) * off - d * 0.5
-    if (!(puff ? cover(camera, x, y - d * 0.37, z, d * 1.22, d * 1.74) : cover(camera, s.at.x, y, s.at.z, d, d * s.tall))) return false
+    tighten(n, s.kind, i, j, reach, high === undefined ? 0 : high[i]! + (high[j]! - high[i]!) * (frame - i))
+    // 盒子會轉，水平方向取離軸最遠的角
+    const t = n * TEXELS * 4 + 20, round = Math.hypot(Math.max(-data[t]!, data[t + 3]!), Math.max(-data[t + 2]!, data[t + 5]!)) / 0.71
+    if (!(puff ? cover(camera, x, y - d * 0.37, z, d * 1.22, d * 1.74) : cover(camera, s.at.x, y + data[t + 1]! * d * s.tall, s.at.z, d * Math.min(1, round), d * s.tall * (data[t + 4]! - data[t + 1]!)))) return false
     const o = n * TEXELS * 4
     data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = d
     data[o + 4] = Math.cos(s.yaw); data[o + 5] = Math.sin(s.yaw); data[o + 6] = s.tall; data[o + 7] = s.seed
     data[o + 8] = frame; data[o + 9] = late * 0.8
-    data[o + 10] = Math.min(1, s.flame ? (s.age - FLAME.from) / 0.12 : s.age / 0.03) * (1 - late * late); data[o + 11] = s.age
+    data[o + 10] = Math.min(1, s.cloud > 0 ? s.age / 0.5 : s.flame ? (s.age - FLAME.from) / 0.12 : s.age / 0.03) * (1 - late * late); data[o + 11] = s.age
     data[o + 15] = s.kind
     data[o + 16] = Math.cos(s.dive); data[o + 17] = Math.sin(s.dive)
-    data[o + 18] = s.puff === 1 ? 2.1 * Math.max(0, Math.min(1, (0.3 - s.age) / 0.12)) : s.puff === 0 ? 3.6 * Math.max(0, Math.min(1, (0.5 - s.age) / 0.2)) : s.flame ? FLAME_HEAT : 1
-    data[o + 19] = s.shade; data[o + 20] = 0; data[o + 21] = 0
+    data[o + 18] = s.puff === 1 ? 2.1 * Math.max(0, Math.min(1, (0.3 - s.age) / 0.12)) : s.puff === 0 ? 3.6 * Math.max(0, Math.min(1, (0.5 - s.age) / 0.2)) : s.cloud > 0 ? Math.max(0, 1 - s.age / 2.5) : s.flame ? FLAME_HEAT : 1
+    data[o + 19] = s.shade
+    // 球心從盒子裡的位置轉回世界；朝任意方向的小團改用盒子中心，半徑多算偏心的那一段
+    const cx = (data[t]! + data[t + 3]!) / 2, cy = (data[t + 1]! + data[t + 4]!) / 2, cz = (data[t + 2]! + data[t + 5]!) / 2, co = data[o + 4]!, si = data[o + 5]!
+    data[o + 28] = x + (puff ? 0 : (co * cx + si * cz) * d)
+    data[o + 29] = y + (puff ? 0.5 : cy) * d * s.tall
+    data[o + 30] = z + (puff ? 0 : (co * cz - si * cx) * d)
+    data[o + 31] = (data[t + 6]! + (puff ? Math.hypot(cx, cy - 0.5, cz) : 0)) * d * Math.max(1, s.tall)
     glow(n, s.at.x, s.at.y, s.at.z)
+    return true
+  }
+
+  /** 記下第 `n` 團佔了哪幾區。多留一點邊，隔欄取樣的視線會偏半個像素 */
+  function place(n: number): void {
+    const edge = 0.01, o = n * 4, on = (v: number, count: number): number => Math.max(0, Math.min(count - 1, Math.floor((v * 0.5 + 0.5) * count)))
+    areas[o] = on(shown4[0]! - edge, TILES_X); areas[o + 1] = on(shown4[1]! - edge, TILES_Y)
+    areas[o + 2] = on(shown4[2]! + edge, TILES_X); areas[o + 3] = on(shown4[3]! + edge, TILES_Y)
+  }
+
+  /** 把 `count` 團分到各區，區裡的先後照原本由近到遠。放不下就回 false */
+  function deal(count: number): boolean {
+    tiles.fill(0)
+    const each = (visit: (tile: number, n: number) => void): void => {
+      for (let n = 0; n < count; n++) for (let y = areas[n * 4 + 1]!; y <= areas[n * 4 + 3]!; y++) for (let x = areas[n * 4]!; x <= areas[n * 4 + 2]!; x++) visit((y * TILES_X + x) * 2, n)
+    }
+    each((t) => { tiles[t + 1]!++ })
+    let from = 0
+    for (let t = 0; t < tiles.length; t += 2) { const many = tiles[t + 1]!; tiles[t] = tiles[t + 1] = from; from += many }
+    if (from > roll.length) return false
+    each((t, n) => { roll[tiles[t + 1]!++] = n })
     return true
   }
 
@@ -602,21 +696,26 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     for (;;) {
       const s = order[a], c = standing[b], sf = s?.far ?? Infinity, cf = c?.far ?? Infinity
       if (sf === Infinity && cf === Infinity) break
-      if (cf <= sf) { b++; if (writeColumn(camera, c!, n)) n++ } else { a++; if (writeSlot(camera, s!, n)) n++ }
+      if (cf <= sf) { b++; if ((c!.kind !== COLUMN || !clouds.value) && writeColumn(camera, c!, n)) place(n++) } else { a++; if (writeSlot(camera, s!, n)) place(n++) }
     }
+    // 負的是名單放不下，每一區都問全部
     uniforms.uCount.value = n
-    list.needsUpdate = n > 0
+    if (n > 0 && !deal(n)) { for (let t = 0; t < tiles.length; t += 2) { tiles[t] = 0; tiles[t + 1] = n } uniforms.uCount.value = -n }
+    list.needsUpdate = tileMap.needsUpdate = rollMap.needsUpdate = n > 0
   }
   function emit(
     kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, delay: number, seed: number,
   ): void {
     const s = slots[next]!
-    next = (next + 1) % CAPACITY
-    s.puff = -1; s.flame = false; s.shade = 0; s.kind = kind; s.at.set(x, y, z); s.going.set(vx, vy, vz)
+    s.puff = -1; s.flame = false; s.cloud = 0; s.shade = 0; s.kind = kind; s.at.set(x, y, z); s.going.set(vx, vy, vz)
     s.size = size; s.tall = kind === FIRE || kind === PUFF ? 1 : 0.85 + hash01(seed * 5 + 6) * 0.35; s.yaw = hash01(seed * 5 + 1) * Math.PI * 2
     s.seed = hash01(seed * 5 + 2) * 7; 
     // 各團燒的快慢不同，不會整片一起熄
     s.pace = kind === FIRE ? 0.75 + hash01(seed * 5 + 4) * 0.6 : 0.9 + hash01(seed * 5 + 4) * 0.25; s.age = -delay
+    // 下一個用已經散掉的那一格；照順序硬蓋的話，一輪砲口煙就會把還在燒的煙柱上半截蓋掉。全滿才蓋最舊的
+    const from = next
+    do next = (next + 1) % CAPACITY; while (slots[next]!.age !== Infinity && next !== from)
+    if (next === from) next = (from + 1) % CAPACITY
   }
   // 煙先單獨畫到一張小圖：第一張存顏色，第二張存離鏡頭多遠。貼回主畫面時用全解析度比前後
   const target = new WebGLRenderTarget(1, 1, { count: 2, type: HalfFloatType, depthBuffer: false })
@@ -627,6 +726,8 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   let turnOf = 0, seenBefore = false
   /** 兩幀算一次。關掉就每一幀整張都算 */
   const halves = { value: true }
+  /** 黑煙柱用一朵一朵的雲疊，關掉就用整根的資料 */
+  const clouds = { value: true }
   const wasEye = new Vector3(), wasBack = new Matrix4()
   const joined = new ShaderMaterial({
     glslVersion: GLSL3, depthTest: false, depthWrite: false, blending: NoBlending,
@@ -734,7 +835,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   function prepare(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
     camera.updateMatrixWorld()
     write(camera)
-    object.visible = uniforms.uCount.value > 0
+    object.visible = uniforms.uCount.value !== 0
     if (!object.visible) { seenBefore = false; return }
     renderer.getDrawingBufferSize(full)
     const want = Math.sqrt(budget.value / Math.max(1, piled * full.x * full.y)) / scale.value
@@ -791,18 +892,28 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     s.going.x = Math.cos(a) * away; s.going.z = Math.sin(a) * away
     s.flame = true; s.root = columns.indexOf(c); s.pace = 0.72 + 0.2 * hash01(n + 5)
   }
+  /** 火源吐一朵黑煙，已經飄了 `age` 秒 */
+  function puffUp(c: (typeof columns)[number], age: number): void {
+    const n = (c.seed * 997 + ++c.puffs) * 13, life = tallOf(c) / COLUMN_RISE / Math.sqrt(c.hurry) * CLOUD.lives[c.puffs % CLOUD.lives.length]!
+    if (age >= life) return
+    const s = slots[next]!, wide = CLOUD.wide * c.size, a = hash01(n) * Math.PI * 2, away = wide * 0.22 * hash01(n + 1), rise = COLUMN_RISE * (0.92 + 0.16 * hash01(n + 2))
+    const side = 0.7 * (2 * hash01(n + 3) - 1), across = 0.7 * (2 * hash01(n + 4) - 1)
+    emit(FIRE, c.at.x + Math.cos(a) * away + (SMOKE_WIND.x + side) * age, c.at.y + wide * 0.3 + rise * age, c.at.z + Math.sin(a) * away + (SMOKE_WIND.z + across) * age, side, rise, across, wide * (0.85 + 0.3 * hash01(n + 5)), -age, n)
+    s.cloud = life
+  }
   /** 點一根煙柱，回傳編號；都用完了回 −1 */
   function light(kind: number, x: number, y: number, z: number, size: number, burn: number, seed: number, age = 0): number {
     const i = columns.findIndex((c) => c.age === Infinity), c = columns[i]
     if (c === undefined) return -1
     c.kind = kind; c.at.set(x, y, z); c.size = size; c.burn = age + burn; c.age = age; c.wait = 0
-    c.leanX = SMOKE_WIND.x / COLUMN_RISE; c.leanZ = SMOKE_WIND.z / COLUMN_RISE
+    c.leanX = SMOKE_WIND.x / COLUMN_RISE; c.leanZ = SMOKE_WIND.z / COLUMN_RISE; c.hurry = Math.hypot(1, c.leanX, c.leanZ)
     c.yaw = hash01(seed * 5 + 1) * Math.PI * 2; c.seed = hash01(seed * 5 + 2); c.pace = 1 + UNEVEN * (2 * hash01(seed * 5 + 3) - 1)
-    c.flow = age * longer(c)
+    c.flow = age * longer(c); c.puffs = 0; c.due = 0
+    if (kind === COLUMN && clouds.value) for (let t = Math.min(age, tallOf(c) / COLUMN_RISE); t > 0; t -= CLOUD.every / c.hurry) puffUp(c, t)
     return i
   }
   return {
-    object, prepare, refine, scale, budget, halves, uniforms, columns: COLUMNS,
+    object, prepare, refine, scale, budget, halves, clouds, uniforms, columns: COLUMNS,
     /** 還沒散掉的高砲雲有幾朵 */
     get flakAlive() { return flakAlive },
     get load() { return piled }, get rows() { return target.height },
@@ -822,7 +933,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
       if (onto) y += radius * 0.3
       emit(FIRE, x, y, z, vx, vy, vz, radius * 2, 0, seed * 17)
       let airborne = 0
-      for (const s of slots) if (s.kind === FIRE && !s.flame && s.age !== Infinity) airborne++
+      for (const s of slots) if (s.kind === FIRE && !s.flame && s.cloud === 0 && s.age !== Infinity) airborne++
       const lobes = airborne <= FEWER ? LOBES : airborne <= FEWEST ? 2 : 1
       for (let k = 0; k < lobes; k++) {
         const s = seed * 17 + k + 1
@@ -854,6 +965,8 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
       c.at.set(x, y, z)
       const lx = (SMOKE_WIND.x - vx) / COLUMN_RISE, lz = (SMOKE_WIND.z - vz) / COLUMN_RISE, k = Math.min(1, MOST_LEAN / Math.max(Math.hypot(lx, lz), 1e-6))
       c.leanX = lx * k; c.leanZ = lz * k
+      // 煙離開火源比直直往上快幾倍。每一朵的間隔照它縮短，煙才不會斷成一顆一顆
+      c.hurry = Math.hypot(1, lx, lz)
     },
     /** 從現在起再燒 `seconds` 秒。0 = 熄火，煙從底部往上收 */
     feed(i: number, seconds: number): void { const c = columns[i]!; c.burn = c.age + seconds },
@@ -866,6 +979,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         c.age += dt
         c.flow += dt * longer(c) * c.pace * (1 + UNEVEN * Math.sin(c.age * 0.9 + c.seed * 40) * Math.cos(c.age * 0.37 + c.seed * 17))
         if (c.kind === COLUMN && c.age < c.burn && (c.wait -= dt) <= 0) flare(c)
+        if (c.kind === COLUMN && clouds.value && c.age < c.burn) for (c.due -= dt; c.due <= 0; c.due += CLOUD.every / c.hurry) puffUp(c, -c.due)
         if ((c.age - c.burn) * longer(c) * COLUMN_RISE * 1.4 > tallOf(c) * 1.2) c.age = Infinity
       }
       const damp = Math.exp(-DRAG * dt)
@@ -874,13 +988,14 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         if (s.age === Infinity) continue
         s.age += dt
         if (s.puff === 0) flakAlive++
-        if (s.age >= (s.flame ? FLAME.life : PUFFS[s.puff]?.life ?? LIFE[s.kind]!)) { s.age = Infinity; continue }
+        if (s.age >= (s.cloud > 0 ? s.cloud : s.flame ? FLAME.life : PUFFS[s.puff]?.life ?? LIFE[s.kind]!)) { s.age = Infinity; continue }
         if (s.flame) {
           // 火貼著火源、跟著船走；燒成黑煙之後才沿著煙柱的方向離開
           const c = columns[s.root]!, up = s.going.y * Math.max(0, s.age) ** 1.8
           if (c.age !== Infinity) s.at.set(c.at.x + s.going.x + c.leanX * up, c.at.y + s.size * 0.05 + up, c.at.z + s.going.z + c.leanZ * up)
           continue
         }
+        if (s.cloud > 0) { s.at.x += (s.going.x + SMOKE_WIND.x) * dt; s.at.y += s.going.y * dt; s.at.z += (s.going.z + SMOKE_WIND.z) * dt; continue }
         const calm = 1 - Math.exp(-Math.max(0, s.age))
         s.going.multiplyScalar(damp)
         s.at.x += (s.going.x + SMOKE_WIND.x * calm) * dt

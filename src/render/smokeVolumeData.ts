@@ -19,6 +19,8 @@ export interface VolumeData {
   readonly density: Uint8Array; readonly light: Uint8Array; readonly filled: Uint8Array
   readonly tallDensity: Uint8Array; readonly tallLight: Uint8Array; readonly tallFilled: Uint8Array
   readonly noise: Uint8Array
+  /** 方盒的每一格時間，煙真正佔的範圍（`boundsOf`），照種類接起來 */
+  readonly bounds: Float32Array
 }
 
 async function load(url: string): Promise<Uint8Array> {
@@ -100,6 +102,35 @@ export function joinCubes(parts: readonly Uint8Array[], depth: number): Uint8Arr
   return out
 }
 
+/** 比這更淡的格子算沒有煙：著色器的雜訊會把它咬掉 */
+const EMPTY = 10
+/** `boundsOf` 每一格時間幾個數字 */
+export const BOUND = 7
+
+/** 每一格時間裡有煙的範圍，盒子邊長的幾分之幾：最小的 x、y、z，最大的 x、y、z，
+ *  以及從這個範圍的中心到最遠的煙多遠（煙是圓的，方的範圍角落還是空的）。x、z 以盒子中心為 0，y 以底面為 0。
+ *  整格都是空的就回最小大於最大。盒子裡多半是空的，視線只走這個範圍，成本才不會花在空的地方 */
+export function boundsOf(data: Uint8Array, meta: VolumeMeta): Float32Array {
+  const V = meta.density, W = V * meta.columns, H = V * meta.frames / meta.columns, out = new Float32Array(meta.frames * BOUND)
+  for (let f = 0; f < meta.frames; f++) out.fill(Infinity, f * BOUND, f * BOUND + 3).fill(-Infinity, f * BOUND + 3, f * BOUND + 6)
+  for (const far of [false, true]) for (let z = 0, o = 0; z < V; z++) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++, o += 2) {
+    if (data[o]! <= EMPTY && data[o + 1]! <= EMPTY) continue
+    const i = (Math.floor(y / V) * meta.columns + Math.floor(x / V)) * BOUND, a = (x % V) / V - 0.5, b = (y % V) / V, c = z / V - 0.5, one = 1 / V
+    if (far) {
+      const h = one / 2, r = Math.hypot(a + h - (out[i]! + out[i + 3]!) / 2, b + h - (out[i + 1]! + out[i + 4]!) / 2, c + h - (out[i + 2]! + out[i + 5]!) / 2) + one * 0.87
+      if (r > out[i + 6]!) out[i + 6] = r
+      continue
+    }
+    if (a < out[i]!) out[i] = a
+    if (b < out[i + 1]!) out[i + 1] = b
+    if (c < out[i + 2]!) out[i + 2] = c
+    if (a + one > out[i + 3]!) out[i + 3] = a + one
+    if (b + one > out[i + 4]!) out[i + 4] = b + one
+    if (c + one > out[i + 5]!) out[i + 5] = c + one
+  }
+  return out
+}
+
 export async function prepareVolumeData(folder: string): Promise<VolumeData> {
   const [metas, density, light] = await Promise.all([
     Promise.all(VOLUME_NAMES.map((k) => fetch(`${folder}/${k}-volume.json`).then((r) => r.json() as Promise<VolumeMeta>))),
@@ -111,6 +142,6 @@ export async function prepareVolumeData(folder: string): Promise<VolumeData> {
     metas, density: joined, light: joinCubes(light.slice(0, CUBES), one.light),
     filled: filled(joined, { ...one, frames: one.frames * CUBES }),
     tallDensity: density[CUBES]!, tallLight: light[CUBES]!, tallFilled: filled(density[CUBES]!, metas[CUBES]!),
-    noise: noiseBytes(),
+    noise: noiseBytes(), bounds: boundsOf(joined, { ...one, frames: one.frames * CUBES }),
   }
 }
