@@ -1,6 +1,6 @@
 import {
   type FogExp2,
-  GLSL3, Matrix3, Matrix4, Color, Data3DTexture, DataTexture, FloatType, LinearFilter, NearestFilter,
+  GLSL3, Matrix3, Matrix4, Color, Data3DTexture, DataTexture, FloatType, LinearFilter, LinearMipmapLinearFilter, NearestFilter,
   HalfFloatType, Group, Mesh, MeshBasicMaterial, NoBlending, PlaneGeometry, Scene, ShaderChunk, ShaderMaterial, RedFormat, RGBAFormat, RGFormat, RepeatWrapping, UnsignedByteType, Vector2, Vector3, Vector4, WebGLRenderTarget,
   type Camera, type TextureDataType, type WebGLRenderer,
 } from 'three'
@@ -64,16 +64,24 @@ const BOW = 0.6
 const MOST_LEAN = 1.1
 /** 前一半是高砲炸開、後一半是砲口噴火：從第幾格開始、資料播幾秒、幾秒開始散、幾秒散完、開頭放多慢（愈小，火球留得愈久） */
 const PUFFS = [{ from: 0, play: 5, thin: 1.8, life: 6.5, curve: 1.45 }, { from: 20, play: 3.5, thin: 0.4, life: 3.4, curve: 1.45 }] as const
-/** 持續燃燒的火：火源一顆接一顆冒出空中爆炸那種火球，燒黑之後併進煙柱。每隔幾秒一顆、幾秒開始散、幾秒散完、從第幾秒的樣子開始（更早是一片白光）、火球大小的倍率 */
-const FLAME = { wide: 0.7, every: 0.95, thin: 1.5, life: 2.7, from: 0.32 } as const
-/** 黑煙柱：火源一朵接一朵吐出已經燒黑的爆炸雲，往上飄、越飄越大。每隔幾秒一朵、剛冒出來多寬（大小 1）、每升高 1 m 寬多少、
- *  從資料的哪裡播到哪裡、活到幾成開始散、輪流活多久（短的先散，柱子越往上越稀，也省掉疊在一起的） */
-const CLOUD = { every: 1.05, wide: 27, grow: 0.34, from: 0.42, to: 0.97, thin: 0.4, lives: [1, 0.6, 0.82, 0.46] } as const
+/** 持續燃燒的火：火源一顆接一顆冒出空中爆炸那種火球，燒黑之後併進煙柱。每隔幾秒一顆、幾秒開始散、幾秒散完、從第幾秒的樣子開始（更早是一片白光）、火球大小的倍率。隨時有好幾顆疊著，火才會一直翻滾 */
+const FLAME = { wide: 0.7, every: 0.5, thin: 1.5, life: 2.7, from: 0.32 } as const
+/** 黑煙柱：火源一朵接一朵吐出剛燒黑的爆炸雲，往上飄、越飄越大。每隔幾秒一朵、剛冒出來多寬（大小 1，要跟火球燒完時一樣，不然火與煙接不起來）、
+ *  離開火之後再脹大幾倍與脹多快、幾秒才升到全速、每升高 1 m 寬多少、
+ *  從資料的哪裡播到哪裡、活到幾成開始散、輪流活多久（短的先散，柱子越往上越稀，也省掉疊在一起的）、比爆炸的黑煙亮幾倍（負的是更黑） */
+const CLOUD = { every: 1.05, wide: 16, swell: 0.7, slow: 4, lift: 0.8, grow: 0.34, from: 0.3, to: 0.97, thin: 0.4, lives: [1, 0.6, 0.82, 0.46], shade: -0.35 } as const
 const PUFF_FRAMES = 20
+/** 一朵煙離開火之後 `age` 秒，等於用全速升了幾秒。剛燒完時慢，才會先黏著火再往上走 */
+const climbed = (age: number): number => age - CLOUD.lift * (1 - Math.exp(-age / CLOUD.lift))
 /** 黑煙柱的寬度是資料的幾倍；高度不變。底部是 SLIM，越高越往外散，頂端再乘 SPREAD */
 const SLIM = 0.55, SPREAD = 1.9
 /** 煙的小圖一級一級縮放，一級是 NOTCH 倍 */
 const NOTCH = 0.88
+/** 剛算好的像素佔多少，其餘留上一幀的。每次取樣的落點都不同，全用新的，煙的中間會一直閃 */
+const NEWER = 0.25
+/** 上一幀的顏色可以跟四周差幾成還照用。四周的取樣深度差不多，限太緊的話各幀平均不起來，貼近往下看會有一條條的直紋；
+ *  濃度不放寬，輪廓才不會拖出殘影 */
+const DRIFT = 0.35
 /** 一個檔次：小圖的邊長是畫面的幾倍；最多算幾個像素（盒子疊幾層就算幾次），超過就畫小張一點，煙貼到臉上、螢幕解析度再高，
  *  成本都有上限；最小縮到畫面的幾倍；每幾格取一次樣 */
 interface Fineness { readonly scale: number; readonly budget: number; readonly coarsest: number; readonly stride: number }
@@ -90,7 +98,10 @@ const DIR = new Vector3()
 function noiseTexture(data: Uint8Array): Data3DTexture {
   const t = new Data3DTexture(data as Uint8Array<ArrayBuffer>, NOISE_SIZE, NOISE_SIZE, NOISE_SIZE)
   t.wrapS = t.wrapT = t.wrapR = RepeatWrapping
-  t.minFilter = t.magFilter = LinearFilter
+  t.magFilter = LinearFilter
+  // 細紋比取樣還密時改讀縮小的那幾級，不然煙一動就閃
+  t.minFilter = LinearMipmapLinearFilter
+  t.generateMipmaps = true
   t.needsUpdate = true
   return t
 }
@@ -161,6 +172,8 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
     uNear: { value: 1 },
     /** 看不太到的地方步伐放大幾倍 */
     uSkim: { value: 0 },
+    /** 表面的細皺褶照步伐的幾分之幾抹平。走一步跨過好幾道皺褶時，取到哪一道是隨機的，煙一動就閃；越大越平滑 */
+    uSmooth: { value: 0.5 },
     uNoise: { value: noiseTexture(source.noise) },
     uReach: { value: fours(reaches) }, uMiddle: { value: fours(middles) },
     uSun: { value: new Vector3(0, 1, 0) }, uSunColor: { value: new Color() }, uSky: { value: new Color() },
@@ -188,6 +201,9 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
     uThrift: { value: 1 },
     /** 這一幀算每一列的哪一半：單雙輪流。−1 = 全部都算 */
     uOdd: { value: -1 },
+    /** 這一幀的取樣起點往前挪幾分之幾步。每次都從同一個深度開始的話，一步一步的深度會在煙的表面留下一圈圈像等高線的紋路，煙一變大就跟著晃；
+     *  每幀換一個起點，跟上一幀混合後就平均掉 */
+    uShift: { value: 0 },
     /** 整張小圖上往右一個像素，視線偏多少 */
     uAside: { value: new Vector3() },
     ...blast,
@@ -232,12 +248,12 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp sampler3D uFilled;
       uniform highp sampler3D uTallDensity; uniform highp sampler3D uTallLight; uniform highp sampler3D uTallFilled;
-      uniform highp sampler3D uNoise; uniform float uPixel; uniform float uNear; uniform float uSkim;
+      uniform highp sampler3D uNoise; uniform float uPixel; uniform float uNear; uniform float uSkim; uniform float uSmooth;
       uniform vec4 uReach[${reaches.length / 4}]; uniform vec4 uMiddle[${reaches.length / 4}];
       uniform int uCount;
       uniform highp sampler2D uList;
       uniform vec3 uSun; uniform vec3 uSunColor; uniform vec3 uSky; uniform vec3 uTint[6];
-      uniform float uStride; uniform float uDark; uniform float uContrast; uniform float uGlowFire; uniform float uRelief[6]; uniform float uSolid[6]; uniform float uDepth[6]; uniform float uBlaze; uniform float uVein; uniform float uEnough; uniform float uRoll; uniform float uThrift; uniform int uOdd; uniform vec3 uAside;
+      uniform float uStride; uniform float uDark; uniform float uContrast; uniform float uGlowFire; uniform float uRelief[6]; uniform float uSolid[6]; uniform float uDepth[6]; uniform float uBlaze; uniform float uVein; uniform float uEnough; uniform float uRoll; uniform float uThrift; uniform int uOdd; uniform float uShift; uniform vec3 uAside;
       varying vec3 vRay; varying vec2 vTile;
       uniform highp sampler2D uTiles; uniform highp sampler2D uNames;
       #define tap(s, c) textureLod(s, c, 0.0)
@@ -294,7 +310,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         ivec2 spot = ivec2(gl_FragCoord.xy);
         vec3 sight = vRay;
         if (uOdd >= 0) { int side = (spot.y + uOdd) & 1; spot.x = spot.x * 2 + side; sight += uAside * (float(side) - 0.5); }
-        float jitter = float((spot.x & 1) * 2 + ((spot.x + spot.y) & 1)) * 0.25 + 0.125;
+        float jitter = fract(float((spot.x & 1) * 2 + ((spot.x + spot.y) & 1)) * 0.25 + 0.125 + uShift);
         float left = 1.0, heat = 0.0, fresh = 0.0, seenAt = 0.0, shaded = 0.0, t = 0.0, first = -1.0, hot = 0.0, calm = 0.0;
         vec3 sum = vec3(0.0);
         for (int step = 0; step < ${MAX_STEPS * 3}; step++) {
@@ -418,13 +434,14 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
               q = vec3(q.x / wide, rowAt(high, part), q.z / wide);
               f0 = frameAt(f0, part); f1 = frameAt(f1, part);
             }
-            vec4 fine = tap(uNoise, grid * 7.0 - seed - vec3(0.0, 2.2 * roll, 0.0));
+            float coarse = log2(max(max(t * uPixel, uSmooth * hop) / unit[h] * ${(7 * NOISE_SIZE / one.density).toFixed(3)}, 0.01));
+            vec4 fine = textureLod(uNoise, grid * 7.0 - seed - vec3(0.0, 2.2 * roll, 0.0), coarse);
             vec3 w = q + ((n.rgb - 0.5) * 0.045 + (fine.rgb - 0.5) * 0.020);
             float airy = kind == 4 ? airyAt(up, stand[h].x) : 0.0;
             float near_by = uNear * (1.0 - smoothstep(0.35, 1.2, t * uPixel / unit[h]));
             vec4 extra = vec4(0.5);
             if (near_by > 0.02) {
-              extra = tap(uNoise, grid * 19.0 + seed * 3.1 - vec3(0.0, 4.0 * roll, 0.0));
+              extra = textureLod(uNoise, grid * 19.0 + seed * 3.1 - vec3(0.0, 4.0 * roll, 0.0), coarse + 1.44);
               w += (extra.rgb - 0.5) * 0.012 * near_by;
             }
             vec3 q0 = w * cell[h].z + vec3(0.0, lift[h].x, 0.0), q1 = w * cell[h].w + vec3(0.0, lift[h].y, 0.0);
@@ -480,7 +497,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
             float behind = max(0.0, dot(toSun, normalize(-rayIn[h])));
             sunlit *= mix(1.0, 0.25 + 0.9 * rim * rim, behind);
             float open = mix(1.0, 0.55 + 0.85 * bump, rough) * (0.35 + 0.65 * hollow) * mix(1.0, 0.3 + 0.7 * rim, behind);
-            color += a * (uTint[kind] * (1.0 + (kind == 3 ? stand[h].w : 0.0)) * (kind == 0 ? uDark : 1.0) * mix(1.0, 0.4 + 2.4 * sunlit, uContrast) * ((kind == 2 ? mix(vec3(max(uSunColor.r, max(uSunColor.g, uSunColor.b))), uSunColor, ${WATER_WARMTH}) : uSunColor) * sunlit + (kind == 0 || kind == 2 || kind == 5 ? uSky : mix(uSky, vec3(dot(uSky, vec3(0.2126, 0.7152, 0.0722))), 0.25) * vec3(${SOOT_SKY.join(', ')})) * (0.15 + 0.85 * g.b * g.b) * open)
+            color += a * (uTint[kind] * (1.0 + (kind == 1 || kind == 3 ? stand[h].w : 0.0)) * (kind == 0 ? uDark : 1.0) * mix(1.0, 0.4 + 2.4 * sunlit, uContrast) * ((kind == 2 ? mix(vec3(max(uSunColor.r, max(uSunColor.g, uSunColor.b))), uSunColor, ${WATER_WARMTH}) : uSunColor) * sunlit + (kind == 0 || kind == 2 || kind == 5 ? uSky : mix(uSky, vec3(dot(uSky, vec3(0.2126, 0.7152, 0.0722))), 0.25) * vec3(${SOOT_SKY.join(', ')})) * (0.15 + 0.85 * g.b * g.b) * open)
               + texelFetch(uList, ivec2(3, ids[h]), 0).rgb * (0.25 + 0.75 * g.r) * ${(BLAST_SMOKE_GAIN * 0.3).toFixed(3)}
               + vec3(0.30, 0.065, 0.008) * min(1.0, 2.0 * d.y * d.y) * (kind >= 4 ? 1.0 : 1.0 - state.y));
             weight += a;
@@ -631,7 +648,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     const i = Math.floor(frame), j = Math.min(F - 1, i + 1), reach = wide[i]! + (wide[j]! - wide[i]!) * (frame - i)
     // 火源的火球從頭到尾照一條曲線邊升邊脹；照資料的大小走會先停一下、再脹第二次
     const u = s.flame ? Math.max(0, (s.age - FLAME.from) / (FLAME.life - FLAME.from)) : 0
-    const d = s.cloud > 0 ? s.size + CLOUD.grow * COLUMN_RISE * s.age : s.flame ? s.size * (0.30 + 0.94 * u ** 0.8 - 0.55 * Math.max(0, u - 0.6) ** 1.5 / 0.253) : s.size * reach * (1 + (look.spread - 1) * late)
+    const d = s.cloud > 0 ? s.size * (1 + CLOUD.swell * (1 - Math.exp(-s.age / CLOUD.slow))) + CLOUD.grow * COLUMN_RISE * climbed(s.age) : s.flame ? s.size * (0.35 + 0.55 * u ** 0.6) : s.size * reach * (1 + (look.spread - 1) * late)
     // 火球的盒子以重心為中心，土柱的盒子底面貼地
     const off = high === undefined || s.flame || s.cloud > 0 ? 0 : (high[i]! + (high[j]! - high[i]!) * (frame - i)) * s.size * 0.5
     // 小團朝任意方向：重心沿它自己的軸往前
@@ -648,7 +665,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     data[o + 10] = Math.min(1, s.cloud > 0 ? s.age / 0.5 : s.flame ? (s.age - FLAME.from) / 0.12 : s.age / 0.03) * (1 - late * late); data[o + 11] = s.age
     data[o + 15] = s.kind
     data[o + 16] = Math.cos(s.dive); data[o + 17] = Math.sin(s.dive)
-    data[o + 18] = s.puff === 1 ? 2.1 * Math.max(0, Math.min(1, (0.3 - s.age) / 0.12)) : s.puff === 0 ? 3.6 * Math.max(0, Math.min(1, (0.5 - s.age) / 0.2)) : s.cloud > 0 ? Math.max(0, 1 - s.age / 2.5) : s.flame ? FLAME_HEAT : 1
+    data[o + 18] = s.puff === 1 ? 2.1 * Math.max(0, Math.min(1, (0.3 - s.age) / 0.12)) : s.puff === 0 ? 3.6 * Math.max(0, Math.min(1, (0.5 - s.age) / 0.2)) : s.cloud > 0 ? 1.2 * Math.max(0, 1 - s.age / 2.2) : s.flame ? FLAME_HEAT : 1
     data[o + 19] = s.shade
     // 球心從盒子裡的位置轉回世界；朝任意方向的小團改用盒子中心，半徑多算偏心的那一段
     const cx = (data[t]! + data[t + 3]!) / 2, cy = (data[t + 1]! + data[t + 4]!) / 2, cz = (data[t + 2]! + data[t + 5]!) / 2, co = data[o + 4]!, si = data[o + 5]!
@@ -717,7 +734,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   // 煙先單獨畫到一張小圖：第一張存顏色，第二張存離鏡頭多遠。貼回主畫面時用全解析度比前後
   const target = new WebGLRenderTarget(1, 1, { count: 2, type: HalfFloatType, depthBuffer: false })
   for (const t of target.textures) { t.minFilter = t.magFilter = LinearFilter; t.generateMipmaps = false }
-  // 兩幀才算滿一次：`target` 只有一半寬，這一幀算每一列的單數或雙數格。沒算到的格從上一幀的整張 `olds` 找同一處煙，
+  // 兩幀才算滿一次：`target` 只有一半寬，這一幀算每一列的單數或雙數格。沒算到的格從上一幀的整張 `olds` 找同一處煙（算到的也混一份進來，壓住閃爍），
   // 照鏡頭的移動與轉動換算位置，再壓進四周剛算好的四格的範圍裡：轉頭或煙在動時才不會拖出殘影
   const olds = [0, 1].map(() => target.clone())
   let turnOf = 0, seenBefore = false
@@ -734,20 +751,28 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     fragmentShader: `
       uniform highp sampler2D uColor; uniform highp sampler2D uFar; uniform highp sampler2D uOldColor; uniform highp sampler2D uOldFar;
       uniform int uOdd; uniform vec2 uSize; uniform vec2 uTan; uniform mat3 uTurn; uniform mat4 uBack; uniform vec3 uMoved; uniform float uUse;
+      #define NEWER ${NEWER.toFixed(2)}
+      #define DRIFT ${DRIFT.toFixed(2)}
       layout(location = 0) out highp vec4 oColor; layout(location = 1) out highp vec4 oFar;
       void main() {
         ivec2 p = ivec2(gl_FragCoord.xy), most = textureSize(uColor, 0) - 1;
         int side = (p.y + uOdd) & 1, i = p.x >> 1;
-        if ((p.x & 1) == side) { oColor = texelFetch(uColor, ivec2(i, p.y), 0); oFar = texelFetch(uFar, ivec2(i, p.y), 0); return; }
-        ivec2 at[4] = ivec2[4](ivec2(i - side, p.y), ivec2(i - side + 1, p.y), ivec2(i, p.y - 1), ivec2(i, p.y + 1));
+        bool fresh = (p.x & 1) == side;
+        int a = fresh ? i - 1 : i - side, b = fresh ? i + 1 : a + 1, over = fresh ? a + side : i;
+        ivec2 at[4] = ivec2[4](ivec2(a, p.y), ivec2(b, p.y), ivec2(over, p.y - 1), ivec2(over, p.y + 1));
         vec4 c = vec4(0.0), f = vec4(0.0), cLow = vec4(1e4), cHigh = vec4(-1e4), fLow = vec4(1e6), fHigh = vec4(-1e6);
         float near = 1e6, far = 0.0;
         for (int k = 0; k < 4; k++) {
           ivec2 q = clamp(at[k], ivec2(0), most);
-          vec4 a = texelFetch(uColor, q, 0), b = texelFetch(uFar, q, 0);
-          c += 0.25 * a; f += 0.25 * b;
-          cLow = min(cLow, a); cHigh = max(cHigh, a); fLow = min(fLow, b); fHigh = max(fHigh, b);
-          if (b.w > 0.002) { near = min(near, b.x / b.w); far = max(far, b.x / b.w); }
+          vec4 tone = texelFetch(uColor, q, 0), depth = texelFetch(uFar, q, 0);
+          c += 0.25 * tone; f += 0.25 * depth;
+          cLow = min(cLow, tone); cHigh = max(cHigh, tone); fLow = min(fLow, depth); fHigh = max(fHigh, depth);
+          if (depth.w > 0.002) { near = min(near, depth.x / depth.w); far = max(far, depth.x / depth.w); }
+        }
+        if (fresh) {
+          c = texelFetch(uColor, ivec2(i, p.y), 0); f = texelFetch(uFar, ivec2(i, p.y), 0);
+          cLow = min(cLow, c); cHigh = max(cHigh, c); fLow = min(fLow, f); fHigh = max(fHigh, f);
+          if (f.w > 0.002) { near = min(near, f.x / f.w); far = max(far, f.x / f.w); }
         }
         oColor = c; oFar = f;
         if (uUse < 0.5 || f.w < 0.002) return;
@@ -755,11 +780,12 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         vec4 was = uBack * vec4(ray * (f.x / f.w) + uMoved, 1.0);
         vec2 uv = was.xy / was.w * 0.5 + 0.5;
         if (was.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return;
-        vec4 old = textureLod(uOldFar, uv, 0.0), cRoom = 0.25 * (cHigh - cLow), fRoom = 0.25 * (fHigh - fLow);
+        vec4 old = textureLod(uOldFar, uv, 0.0), cRoom = 0.25 * (cHigh - cLow) + vec4(DRIFT * c.rgb, 0.0), fRoom = 0.25 * (fHigh - fLow);
         oColor = clamp(textureLod(uOldColor, uv, 0.0), max(cLow - cRoom, 0.0), cHigh + cRoom);
         // 距離乘過濃度，要除回來限制：兩個各自限制會湊出錯的距離，小火會被算到地面底下
         oFar = clamp(old, max(fLow - fRoom, 0.0), fHigh + fRoom);
         oFar.x = clamp(old.x / max(old.w, 1e-4), near, far) * oFar.w;
+        if (fresh) { oColor = mix(oColor, c, NEWER); oFar = mix(oFar, f, NEWER); }
       }`,
   })
   const joining = new Scene(), joinSheet = new Mesh(new PlaneGeometry(2, 2), joined)
@@ -770,7 +796,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   // 只貼有煙的那一塊；多留一點邊，平均四格才不會在邊界少掉半格
   const pasteVertex = 'uniform vec4 uRect; varying vec2 vUv; void main() { vec2 at = clamp(mix(uRect.xy - 0.02, uRect.zw + 0.02, uv), -1.0, 1.0); vUv = at * 0.5 + 0.5; gl_Position = vec4(at, 0.0, 1.0); }'
   const pasteHead = `
-      uniform sampler2D uColor; uniform sampler2D uFar; uniform float uBlur; uniform float uSoft; uniform float uFog; uniform float uGlowFire; uniform mat4 projectionMatrix; varying vec2 vUv;
+      uniform sampler2D uColor; uniform sampler2D uFar; uniform float uBlur; uniform float uCrease; uniform float uSoft; uniform float uFog; uniform float uGlowFire; uniform mat4 projectionMatrix; varying vec2 vUv;
       void main() {
         vec2 px = uSoft / vec2(textureSize(uColor, 0));
         vec4 c = vec4(0.0), f = vec4(0.0);
@@ -786,20 +812,26 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     uniforms: { uColor: { value: target.textures[0] }, uFar: { value: target.textures[1] },
       /** 取四點平均的間距（小圖的像素）。取樣起點每 2×2 像素輪一次，0.5 剛好把那四種平均掉，換別的值會出現網點 */
       uSoft: { value: 0.5 },
-      /** 薄的邊緣再往外平均多遠（小圖的像素），0 是不做。薄處一條光線只踩到一兩點，不抹平會是一粒一粒的；濃的裡面與火不抹，保留凹凸；遠處只抹七成，全抹的話小小的煙團與破洞會糊成一片 */
-      uBlur: { value: 2.5 }, uFog: { value: 0 }, uGlowFire: uniforms.uGlowFire, uRect: uniforms.uRect },
+      /** 薄的邊緣再往外平均多遠（小圖的像素），0 是不做。薄處一條光線只踩到一兩點，不抹平會是一粒一粒的；火不抹；濃的裡面只抹起伏很小的紋路（`uCrease`），煙團的交界留著；遠處只抹七成，全抹的話小小的煙團與破洞會糊成一片 */
+      uBlur: { value: 2.5 },
+      /** 濃的裡面，明暗差幾成以內當成取樣留下的細紋抹掉，差更多的是煙團的凹凸 */
+      uCrease: { value: 0.25 },
+      uFog: { value: 0 }, uGlowFire: uniforms.uGlowFire, uRect: uniforms.uRect },
     transparent: true, premultipliedAlpha: true, depthWrite: false,
     vertexShader: pasteVertex,
     fragmentShader: `${pasteHead}
-        if (uBlur > 0.0 && c.a > 0.004 && c.a < 0.995 && f.y < 0.06) {
+        if (uBlur > 0.0 && c.a > 0.004 && f.y < 0.06) {
           vec2 wide = uBlur * mix(1.0, 0.7, smoothstep(60.0, 250.0, f.x / max(f.w, 1e-4))) / vec2(textureSize(uColor, 0));
           vec4 around = c * 2.0;
+          float solid = smoothstep(0.85, 0.98, c.a), tone = length(c.rgb) + 0.01, sum = 2.0;
           for (int i = 0; i < 8; i++) {
             float turn = float(i) * 0.7854 + 0.39;
-            around += texture2D(uColor, vUv + wide * vec2(cos(turn), sin(turn)) * ((i & 1) == 0 ? 1.0 : 0.55));
+            vec4 there = texture2D(uColor, vUv + wide * vec2(cos(turn), sin(turn)) * ((i & 1) == 0 ? 1.0 : 0.55));
+            float gap = length(there.rgb - c.rgb) / (tone * uCrease), like = mix(1.0, exp(-gap * gap), solid);
+            around += there * like;
+            sum += like;
           }
-          around *= 0.1;
-          c = mix(c, around, (1.0 - smoothstep(0.85, 0.98, around.a)) * (1.0 - smoothstep(0.01, 0.06, f.y)));
+          c = mix(c, around / sum, 1.0 - smoothstep(0.01, 0.06, f.y));
         }
         if (max(c.a, f.y) < 0.004) discard;${pasteDepth}
         vec3 flame = vec3(smoothstep(-0.02, 0.42, heat), smoothstep(0.05, 0.75, heat) * 0.84, smoothstep(0.45, 1.1, heat) * 0.55) * smoothstep(0.004, 0.02, heat);
@@ -844,6 +876,8 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     if (half) full.x += full.x % 2
     target.setSize(half ? full.x / 2 : full.x, full.y)
     uniforms.uOdd.value = half ? turnOf : -1
+    // 相鄰四個像素已經差四分之一步，所以挪的是四分之一步裡的黃金比例，填得最勻。兩幀才輪到同一個像素，所以兩幀換一次；沒有跟上一幀混合的時候換了只會閃
+    if (!half) uniforms.uShift.value = 0; else if (turnOf === 0) uniforms.uShift.value = (uniforms.uShift.value + 0.1545) % 1
     uniforms.uAside.value.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(2 / (full.x * e[0]!))
     uniforms.uPixel.value = 2 / (camera.projectionMatrix.elements[5]! * full.y)
     alone.fog = scene.fog
@@ -895,8 +929,8 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     if (age >= life) return
     const s = slots[next]!, wide = CLOUD.wide * c.size, a = hash01(n) * Math.PI * 2, away = wide * 0.22 * hash01(n + 1), rise = COLUMN_RISE * (0.92 + 0.16 * hash01(n + 2))
     const side = 0.7 * (2 * hash01(n + 3) - 1), across = 0.7 * (2 * hash01(n + 4) - 1)
-    emit(FIRE, c.at.x + Math.cos(a) * away + (SMOKE_WIND.x + side) * age, c.at.y + wide * 0.3 + rise * age, c.at.z + Math.sin(a) * away + (SMOKE_WIND.z + across) * age, side, rise, across, wide * (0.85 + 0.3 * hash01(n + 5)), -age, n)
-    s.cloud = life
+    emit(FIRE, c.at.x + Math.cos(a) * away + (SMOKE_WIND.x + side) * age, c.at.y + wide * 0.3 + rise * climbed(age), c.at.z + Math.sin(a) * away + (SMOKE_WIND.z + across) * age, side, rise, across, wide * (0.85 + 0.3 * hash01(n + 5)), -age, n)
+    s.cloud = life; s.shade = CLOUD.shade
   }
   /** 點一根煙柱，回傳編號；都用完了回 −1 */
   function light(kind: number, x: number, y: number, z: number, size: number, burn: number, seed: number, age = 0): number {
@@ -992,7 +1026,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
           if (c.age !== Infinity) s.at.set(c.at.x + s.going.x + c.leanX * up, c.at.y + s.size * 0.05 + up, c.at.z + s.going.z + c.leanZ * up)
           continue
         }
-        if (s.cloud > 0) { s.at.x += (s.going.x + SMOKE_WIND.x) * dt; s.at.y += s.going.y * dt; s.at.z += (s.going.z + SMOKE_WIND.z) * dt; continue }
+        if (s.cloud > 0) { s.at.x += (s.going.x + SMOKE_WIND.x) * dt; s.at.y += s.going.y * (1 - Math.exp(-s.age / CLOUD.lift)) * dt; s.at.z += (s.going.z + SMOKE_WIND.z) * dt; continue }
         const calm = 1 - Math.exp(-Math.max(0, s.age))
         s.going.multiplyScalar(damp)
         s.at.x += (s.going.x + SMOKE_WIND.x * calm) * dt

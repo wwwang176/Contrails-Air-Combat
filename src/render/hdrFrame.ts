@@ -157,7 +157,10 @@ void main() {
 /**
  * 輸出趟的片段著色器。`fxaa` 決定讀畫面時走不走 FXAA（在 sRGB 編碼值上做，正是 FXAA
  * 預期的輸入）。曲線由 `HDR_CURVE` define 選；Neutral／ACES／AgX 用 three
- * `tonemapping_pars_fragment` 原文提供的函式
+ * `tonemapping_pars_fragment` 原文提供的函式。
+ *
+ * 最後加不到一級的固定雜點：螢幕每色只有 256 級，黑煙、夜空這種又暗又平滑的漸層會斷成
+ * 一圈圈像等高線的紋路，東西一動紋路就跟著爬。紅綠藍各錯開，亮度才不會一起跳
  */
 export function hdrOutputFragment(fxaa: boolean): string {
   return /* glsl */ `
@@ -204,7 +207,8 @@ void main() {
   #elif HDR_CURVE == ${HDR_CURVES[3].id}
     c = AgXToneMapping( c );
   #endif
-  gl_FragColor = vec4( sRGBTransferOETF( vec4( c, 1.0 ) ).rgb, 1.0 );
+  vec3 grain = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) + vec3( 0.0, 0.333, 0.667 ) );
+  gl_FragColor = vec4( sRGBTransferOETF( vec4( c, 1.0 ) ).rgb + ( grain - 0.5 ) / 255.0, 1.0 );
 }
 `
 }
