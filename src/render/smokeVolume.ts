@@ -44,10 +44,12 @@ const TALLER = 1.75, TALL_POWER = 0.3
 const WIDEN = 0.5, GROW = 1.6, SHIFT = 7
 /** 煙柱裡的煙上升多快，m/s。柱頂往上長、熄火後底部往上收都照它 */
 const COLUMN_RISE = 8
+/** 黑煙柱後半段的破洞多密，越大洞越小越多 */
+const GAPS = 0.075
 /** 上升速度的落差：每一根各自快慢差這麼多，同一根又隨時間忽快忽慢這麼多。都一樣快的話，一排煙柱會整齊得像同一根 */
 const UNEVEN = 0.1
 /** 持續燃燒的火比爆炸的火球旺幾倍；亮度跟著它的平方走 */
-const FLAME_HEAT = 2
+const FLAME_HEAT = 1.4
 /** 水幾乎是白的，只染上這麼多陽光的顏色 */
 const WATER_WARMTH = 0.3
 /** 煙越高升得越慢，被風帶得越遠：彎的那一份佔多少 */
@@ -102,6 +104,8 @@ const KINDS: readonly Kind[] = [
   { tint: [0.0118, 0.0118, 0.0116], spread: 1.15, rise: 0.4 }, FIRE_LOOK, { tint: [0.34, 0.34, 0.33], spread: 1, rise: 0 },
 ]
 
+type Standing = { kind: number, size: number, leanX: number, leanZ: number }
+
 export type SmokeVolume = ReturnType<typeof createSmokeVolume>
 
 /** `eye` 是鏡頭的位置，每幀讀它 */
@@ -137,8 +141,8 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
     uList: { value: list }, uCount: { value: 0 },
     /** 有煙的範圍，畫面座標 */
     uRect: { value: new Vector4(-1, -1, 1, 1) },
-    /** 每幾格取一次樣 */
-    uStride: { value: 2.2 },
+    /** 每幾格取一次樣。放大能省時間，薄的邊緣會多出顆粒，靠貼回畫面時的 uBlur 抹平 */
+    uStride: { value: 3.3 },
     /** 凹處壓暗的強度：土、火球、水、小團、煙柱、白煙 */
     uRelief: { value: [0.9, 0.42, 0.30, 0.5, 0.42, 0.20] },
     /** 煙的濃度倍率，越大表面越實：土、火球、水、小團、煙柱、白煙 */
@@ -148,10 +152,10 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
     /** 細紋往上翻的速度：資料播完之後煙才不會定住 */
     uRoll: { value: 0.035 },
     /** 一團煙剩多少透光就當成看不透 */
-    uEnough: { value: 0.05 },
+    uEnough: { value: 0.1 },
     uDark: { value: 1 }, uContrast: { value: 0 },
     uGlowFire: GLOW_GAIN.fire,
-    /** 快散掉的煙步伐放大幾倍、少算幾成光線；0 = 照樣細算 */
+    /** 快散掉的煙省多少：1 是步伐放大一半、薄處不往太陽查，0 是照樣細算 */
     uThrift: { value: 1 },
     /** 這一幀算每一列的哪一半：單雙輪流。−1 = 全部都算 */
     uOdd: { value: -1 },
@@ -167,13 +171,17 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
   // 2. 這一步裡每一團各擋多少，一起算。淡出是整團一起變淡，所以先算這一團自己的透光，再折算成這一步
   //    擋掉的比例。前面已經擋掉大半、或這一步佔畫面很少時，明暗只取一格時間、少往太陽試。
   // 幾團疊在同一處時步伐放大：煙加在一起比較濃，細節也互相蓋掉。
-  // 快散掉的煙（`airy`）看不出細節，步伐放大、少算凹凸。
+  // 凹處的明暗只往太陽查一次，兩格時間隨機挑一格，近處那一點用它推估。
+  // 剩一成透光就當成看不透，越遠放得越寬，後面的不再算。
+  // 快散掉的煙（`airy`）步伐放大一點，太薄的地方不往太陽查。
   // 雜訊的座標照實際大小走，煙柱的跟著煙往上升；靠近時資料的一格比像素大，用更細的雜訊補細節與凹凸。
   // 煙柱在火源那一段讓給火球，正在燒的地方黑煙薄一點，火才露得出來。
   // 黑煙柱比資料高的那一截一段一段接著播資料的上半段，接縫用雜訊打散；
   // 那一截的明暗改取資料靠頂端的，中段的明暗是被上面的煙遮著的，接縫會多一圈黑。
   // 柱頂在碰到盒子的頂之前就散光，不然會被切出一條平的硬邊。
   // 黑煙柱越往上越淡，到頂端幾乎看不見。
+  // 黑煙柱的後半段一團一團各自先散掉（`broke`），中間留下破洞；散掉的位置跟著煙一起走。
+  // 斜的煙柱是整根轉過去（`upright` 把它的軸轉回直的），不是把每一層往旁邊推：推的話圓的煙團會被拉成斜的長條。
   // 水柱的腳往鏡頭挪一點，才不會被起伏的浪切出缺口。
   //
   // 每一團記的東西：`eyeIn`／`rayIn`／`sunIn` 是它自己座標裡的眼睛、視線、太陽；`path` 是進出的深度、一格
@@ -234,6 +242,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
       float airyAt(float y, float top) { return smoothstep(0.28, 0.85, y / clamp(top, 0.15, 1.0)); }
       float inBox(vec3 q) { vec3 e = step(abs(vec3(q.x, q.y - 0.5, q.z)), vec3(0.5)); return e.x * e.y * e.z; }
       vec3 turned(vec3 p, vec4 turn) { return vec3(turn.x * p.x - turn.y * p.z, p.y, turn.y * p.x + turn.x * p.z); }
+      vec3 upright(vec3 p, vec3 rise) { vec3 both = vec3(rise.x, rise.y + 1.0, rise.z); return p - both * dot(p, both) / both.y + vec3(0.0, 2.0 * dot(p, rise), 0.0); }
       vec3 dived(vec3 p, vec2 d) { return vec3(p.x, d.x * p.y + d.y * p.z, d.x * p.z - d.y * p.y); }`)
       .replace('#include <color_fragment>', `
         int kinds[HITS];
@@ -268,8 +277,8 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
               int kind = int(texelFetch(uList, ivec2(3, i), 0).w + 0.5);
               vec3 from = cameraPosition - at.xyz, along = sight;
               vec2 lean = kind >= 4 ? texelFetch(uList, ivec2(5, i), 0).xy : vec2(0.0);
-              from.xz -= lean * from.y; along.xz -= lean * along.y;
-              vec3 e = turned(from, turn), k = turned(along, turn), sun = turned(uSun, turn);
+              vec3 rise = normalize(vec3(lean.x, 1.0, lean.y));
+              vec3 e = turned(upright(from, rise), turn), k = turned(upright(along, rise), turn), sun = turned(upright(uSun, rise), turn);
               if (kind == 3) {
                 vec2 dive = texelFetch(uList, ivec2(4, i), 0).xy;
                 e = dived(e - vec3(0.0, 0.5 * size.y, 0.0), dive) + vec3(0.0, 0.5 * size.y, 0.0); k = dived(k, dive); sun = dived(sun, dive);
@@ -292,7 +301,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
               float spans = kind >= 4 ? stand[h].w : 1.0;
               sunIn[h] = normalize(sun * size / vec3(1.0, spans / (1.0 + ${WIDEN.toFixed(2)} * (spans - 1.0)), 1.0));
               path[h] = vec4(a, b, 1.0 / (grain(kind) * length(k * vec3(1.0, kind >= 4 ? ${(plume.tall! / plume.density).toFixed(3)} * spans : 1.0, 1.0))), 1.0);
-              bows[h] = kind >= 4 ? turned(vec3(lean.x, 0.0, lean.y), turn).xz * turn.z * ${BOW.toFixed(2)} : vec2(0.0);
+              bows[h] = kind >= 4 ? turned(vec3(lean.x, 0.0, lean.y), turn).xz * turn.z * ${BOW.toFixed(2)} * rise.y * rise.y : vec2(0.0);
               float f0 = floor(state.x + 1e-3), f1 = kind >= 4 ? mod(f0 + 1.0, ${F}.0) : min(f0 + 1.0, ${F - 1}.0), m = clamp(state.x - f0, 0.0, 1.0);
               int i0 = min(kind, 4) * ${F} + int(f0), i1 = min(kind, 4) * ${F} + int(f1);
               float r0 = reachAt(i0), r1 = reachAt(i1), r = mix(r0, r1, m);
@@ -321,7 +330,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
               if (max(abs(q.x), abs(q.z)) > 0.5) { float gap = max(uStride, 4.0) * unit[h]; wake[h] = t + gap; hop = min(hop, gap); continue; }
             }
             stride = (1.0 + 0.35 * max(0.0, busy - 1.0)) * uStride * unit[h] * (1.0 - 0.45 * hot) * mix(pace, 0.85, uNear * seen * (1.0 - calm) * (1.0 - smoothstep(0.35, 1.2, t * uPixel / unit[h])));
-            if (kinds[h] == 4) stride *= 1.0 + 1.3 * uThrift * airyAt(q0y, stand[h].x);
+            if (kinds[h] == 4) stride *= 1.0 + 0.5 * uThrift * airyAt(q0y, stand[h].x);
             vec2 fill0 = filledAt(kinds[h], frameAt(cell[h].x, part), q * cell[h].z + vec3(0.0, lift[h].x, 0.0)), fill1 = filledAt(kinds[h], frameAt(cell[h].y, part), q * cell[h].w + vec3(0.0, lift[h].y, 0.0));
             if (other != part) {
               q.y = rowAt(v, other);
@@ -366,7 +375,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
             vec4 fine = tap(uNoise, grid * 7.0 - seed - vec3(0.0, 2.2 * roll, 0.0));
             vec3 w = q + ((n.rgb - 0.5) * 0.045 + (fine.rgb - 0.5) * 0.020);
             float airy = kind == 4 ? airyAt(up, stand[h].x) : 0.0;
-            float near_by = (1.0 - uThrift * smoothstep(0.5, 0.9, airy)) * uNear * (1.0 - smoothstep(0.35, 1.2, t * uPixel / unit[h]));
+            float near_by = uNear * (1.0 - smoothstep(0.35, 1.2, t * uPixel / unit[h]));
             vec4 extra = vec4(0.5);
             if (near_by > 0.02) {
               extra = tap(uNoise, grid * 19.0 + seed * 3.1 - vec3(0.0, 4.0 * roll, 0.0));
@@ -380,12 +389,14 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
               float edge = high + (n.a - 0.5) * 0.12, head = min(stand[h].x, 1.0) * stand[h].w, loose = clamp(head - 0.3, 0.0, 1.0), foot = stand[h].y * stand[h].w;
               d.x *= (1.0 - smoothstep(head - mix(0.10, 0.60, loose), head - mix(0.0, 0.22, loose), high + (n.a - 0.5) * mix(0.12, 0.44, loose))) * smoothstep(foot - 0.02, foot + 0.12, edge);
               if (kind == 4) d.x *= smoothstep(0.0, 0.11, high);
+              float broke = kind == 4 ? smoothstep(0.42, 0.90, up / clamp(stand[h].x, 0.15, 1.0)) : 0.0;
+              if (broke > 0.01) d.x *= mix(1.0, smoothstep(0.38, 0.47, tap(uNoise, grid * ${GAPS.toFixed(3)} + seed * 5.3).a + 0.22 * (n.a - 0.5) + 0.10 * (fine.a - 0.5) - 0.09 * airy), broke);
               d.x *= 1.0 - 0.45 * smoothstep(0.03, 0.30, d.y);
             }
             float e = (0.05 + 0.50 * ragged) * (0.45 * n.a + 0.55 * fine.a) * 1.4 + near_by * 0.22 * extra.a;
             float dens = max(0.0, d.x - e) / (1.0 - min(e, 0.9));
             if (dens < 0.004 && d.y < 0.02) continue;
-                        float before = path[h].w, after = before * pow(1.0 - min(dens * dens * uSolid[kind] * exp(-3.2 * airy), 0.98), thick);
+                        float before = path[h].w, after = before * pow(1.0 - min(dens * dens * uSolid[kind] * exp(-1.5 * airy), 0.98), thick);
             if (after < uEnough) after = 0.0;
             path[h].w = after;
             float a = 1.0 - (1.0 - state.z * (1.0 - after)) / max(1.0 - state.z * (1.0 - before), 1e-4);
@@ -404,9 +415,9 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
             if (part > 0.0) l0.y = l1.y = mix(q0.y, 0.93, 0.7);
             vec4 g = full ? mix(lightAt(kind, f0, l0), lightAt(kind, f1, l1), m) : m < 0.5 ? lightAt(kind, f0, l0) : lightAt(kind, f1, l1);
             float sunlit = clamp(g.r + 2.0 * (toSun.x * (g.g - 0.5) + toSun.z * (g.a - 0.5)) + max(toSun.y, 0.0) * (g.b - g.r), 0.0, 1.0);
-            vec3 near = toSun * VOXEL * 1.5, far = toSun * VOXEL * 5.5;
-            float s1d = left * a < 0.015 + 0.03 * uThrift * airy ? d.x : mix(smokeAt(kind, f0, q0 + near).r, smokeAt(kind, f1, q1 + near).r, m);
-            float s2d = !full ? s1d : mix(smokeAt(kind, f0, q0 + far).r, smokeAt(kind, f1, q1 + far).r, m);
+            bool later = jitter < m;
+            float s2d = !full ? d.x : smokeAt(kind, later ? f1 : f0, (later ? q1 : q0) + toSun * VOXEL * 5.5).r;
+            float s1d = mix(d.x, s2d, 0.3);
             float hollow = exp(-uRelief[kind] * (2.5 * s1d * s1d + 6.5 * s2d * s2d));
             sunlit = min(1.0, (0.15 + 1.1 * hollow) * mix(sunlit, 1.0, 0.25));
             float rough = near_by * (kind == 2 || kind == 5 ? 0.35 : kind == 4 ? 0.55 : 1.0);
@@ -429,7 +440,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
             seenAt += left * a * max(t - ahead, 0.5);
             left *= through;
             calm = smoothstep(0.93, 0.99, through) * (1.0 - hot);
-            if (left < 0.04) { left = 0.0; break; }
+            if (left < 0.10 + 0.10 * smoothstep(100.0, 500.0, t)) { left = 0.0; break; }
           }
           t += hop;
         }
@@ -450,16 +461,20 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   const screen = new Mesh(new PlaneGeometry(2, 2), material)
   screen.frustumCulled = false
   const slots = Array.from({ length: CAPACITY }, () => ({
-    at: new Vector3(), going: new Vector3(), kind: DIRT, size: 0, tall: 1, yaw: 0, seed: 0, pace: 1, age: Infinity, far: 0, puff: -1, flame: false, dive: 0, shade: 0,
+    at: new Vector3(), going: new Vector3(), kind: DIRT, size: 0, tall: 1, yaw: 0, seed: 0, pace: 1, age: Infinity, far: 0, puff: -1, flame: false, root: 0, dive: 0, shade: 0,
   }))
-  /** 燒著的火點與煙囪。`burn` 秒後熄掉，煙從底部往上收。`flow` 是煙已經升了幾秒，走得比 `age` 忽快忽慢 */
+  /** 燒著的火點與煙囪。`burn` 秒後熄掉，煙從底部往上收。`flow` 是煙沿著柱子已經走了幾秒，走得比 `age` 忽快忽慢，斜的走得快 */
   const columns = Array.from({ length: COLUMNS }, () => ({ at: new Vector3(), kind: COLUMN, size: 0, yaw: 0, seed: 0, age: Infinity, flow: 0, pace: 1, burn: 0, wait: 0, far: 0, leanX: 0, leanZ: 0 }))
   const order = slots.slice(), standing = columns.slice(), corner = new Vector3()
   let flares = 0, flakAlive = 0
-  const WIDE = 2 * wideTop, /** 柱子有幾個資料那麼高 */
-    spans = (c: { kind: number, size: number }): number => c.kind === COLUMN ? Math.max(1, TALLER * c.size ** (TALL_POWER - 1)) : 1,
-    tallOf = (c: { kind: number, size: number }): number => plume.height! * c.size * spans(c),
-    broadOf = (c: { kind: number, size: number }): number => c.size * WIDE * slim(c.kind) * (1 + WIDEN * (spans(c) - 1)), slim = (kind: number): number => kind === COLUMN ? SLIM * SPREAD : 1
+  const WIDE = 2 * wideTop, /** 沿著柱子的軸，柱子有幾個資料那麼長 */
+    /** 斜著走的路是直著走的幾倍 */
+    slope = (c: { leanX: number, leanZ: number }): number => Math.hypot(1, c.leanX, c.leanZ),
+    /** 黑煙柱斜了就用更多團煙補滿變長的路，一團還是一樣大 */
+    longer = (c: Standing): number => c.kind === COLUMN ? slope(c) : 1,
+    spans = (c: Standing): number => c.kind === COLUMN ? Math.max(1, TALLER * c.size ** (TALL_POWER - 1)) * longer(c) : 1,
+    tallOf = (c: Standing): number => plume.height! * c.size * spans(c),
+    broadOf = (c: Standing): number => c.size * WIDE * slim(c.kind) * (1 + WIDEN * (spans(c) - 1)), slim = (kind: number): number => kind === COLUMN ? SLIM * SPREAD : 1
   let next = 0
 
   /** 所有的盒子加起來蓋滿幾個畫面；`notch` 是小圖縮了幾級 */
@@ -467,12 +482,12 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   const rect = uniforms.uRect.value, nearest = (a: { far: number }, b: { far: number }): number => a.far - b.far || 0
 
   /** 盒子的八個角收進畫面範圍。整個在畫面外就回 false，那一團不必算 */
-  function cover(camera: Camera, x: number, y: number, z: number, d: number, h: number, dx = 0, dz = 0): boolean {
+  function cover(camera: Camera, x: number, y: number, z: number, d: number, h: number, dx = 0, dz = 0, lip = 0): boolean {
     let x0 = 1, y0 = 1, x1 = -1, y1 = -1, behind = 0
     for (let k = 0; k < 8; k++) {
       const top = k & 2 ? 1 : 0
-      // 盒子會轉，水平方向用外接圓
-      corner.set(x + (k & 1 ? 0.71 : -0.71) * d + top * dx * h, y + top * h, z + (k & 4 ? 0.71 : -0.71) * d + top * dz * h)
+      // 盒子會轉，水平方向用外接圓。`lip` 是斜著的底面與頂面往上下多出來的
+      corner.set(x + (k & 1 ? 0.71 : -0.71) * d + top * dx * h, y + top * h + (top * 2 - 1) * lip, z + (k & 4 ? 0.71 : -0.71) * d + top * dz * h)
         .applyMatrix4(camera.matrixWorldInverse)
       if (corner.z > -0.5) { behind++; continue }
       corner.applyMatrix4(camera.projectionMatrix)
@@ -509,18 +524,18 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   }
 
   function writeColumn(camera: Camera, c: typeof columns[number], n: number): boolean {
-    const d = broadOf(c), h = tallOf(c), climb = COLUMN_RISE / h, tall = spans(c)
+    const d = broadOf(c), h = tallOf(c), climb = COLUMN_RISE / h, tall = spans(c), slant = slope(c), fast = longer(c), up = h / slant
     // 只框住現在有煙的那一截：剛起火的煙只有幾公尺高，照長滿的盒子算會佔滿畫面、白走一大段空的地方
-    const top = Math.min(1, c.flow * climb + 0.05 / tall + 0.08), foot = Math.max(0, Math.max(0, c.age - c.burn) * climb * 1.4 - 0.13 / tall - 0.08)
+    const top = Math.min(1, c.flow * climb + 0.05 / tall + 0.08), foot = Math.max(0, Math.max(0, c.age - c.burn) * fast * climb * 1.4 - 0.13 / tall - 0.08)
     if (foot >= top) return false
-    const wide = Math.min(1, broadAt(c.kind, top, tall) + (c.kind === COLUMN ? 0 : 0.1) + Math.hypot(c.leanX, c.leanZ) * h / d * BOW * 0.5 * Math.min(1, 4 * top * (1 - Math.min(top, 0.5))))
-    if (!cover(camera, c.at.x + c.leanX * foot * h, c.at.y + foot * h, c.at.z + c.leanZ * foot * h, d * wide, h * (top - foot), c.leanX, c.leanZ)) return false
+    const wide = Math.min(1, broadAt(c.kind, top, tall) + (c.kind === COLUMN ? 0 : 0.1) + Math.hypot(c.leanX, c.leanZ) * h / d * BOW / slant ** 2 * 0.5 * Math.min(1, 4 * top * (1 - Math.min(top, 0.5))))
+    if (!cover(camera, c.at.x + c.leanX * foot * up, c.at.y + foot * up, c.at.z + c.leanZ * foot * up, d * wide, up * (top - foot), c.leanX, c.leanZ, d * wide * 0.5 * Math.sqrt(1 - 1 / slant ** 2))) return false
     const o = n * TEXELS * 4
     data[o] = c.at.x; data[o + 1] = c.at.y; data[o + 2] = c.at.z; data[o + 3] = d
     data[o + 4] = Math.cos(c.yaw); data[o + 5] = Math.sin(c.yaw); data[o + 6] = h / d; data[o + 7] = c.seed
     data[o + 8] = ((c.flow / plume.loop! + c.seed) % 1) * F; data[o + 9] = 0; data[o + 10] = 1; data[o + 11] = c.flow * COLUMN_RISE / d
     data[o + 15] = c.kind
-    data[o + 16] = c.flow * climb + 0.05 / tall; data[o + 17] = Math.max(0, c.age - c.burn) * climb * 1.4 - 0.13 / tall
+    data[o + 16] = c.flow * climb + 0.05 / tall; data[o + 17] = Math.max(0, c.age - c.burn) * fast * climb * 1.4 - 0.13 / tall
     data[o + 18] = c.kind === STEAM ? 0 : Math.min(1, c.age * 2) * Math.max(0, Math.min(1, 1 + (c.burn - c.age) / 3)); data[o + 19] = tall
     data[o + 20] = c.leanX; data[o + 21] = c.leanZ; data[o + 22] = wide * 0.5; data[o + 23] = 0
     glow(n, c.at.x, c.at.y + h * 0.1, c.at.z)
@@ -636,7 +651,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   // 只貼有煙的那一塊；多留一點邊，平均四格才不會在邊界少掉半格
   const pasteVertex = 'uniform vec4 uRect; varying vec2 vUv; void main() { vec2 at = clamp(mix(uRect.xy - 0.02, uRect.zw + 0.02, uv), -1.0, 1.0); vUv = at * 0.5 + 0.5; gl_Position = vec4(at, 0.0, 1.0); }'
   const pasteHead = `
-      uniform sampler2D uColor; uniform sampler2D uFar; uniform float uSoft; uniform float uFog; uniform float uGlowFire; uniform mat4 projectionMatrix; varying vec2 vUv;
+      uniform sampler2D uColor; uniform sampler2D uFar; uniform float uBlur; uniform float uSoft; uniform float uFog; uniform float uGlowFire; uniform mat4 projectionMatrix; varying vec2 vUv;
       void main() {
         vec2 px = uSoft / vec2(textureSize(uColor, 0));
         vec4 c = vec4(0.0), f = vec4(0.0);
@@ -651,10 +666,22 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   const pasted = new ShaderMaterial({
     uniforms: { uColor: { value: target.textures[0] }, uFar: { value: target.textures[1] },
       /** 取四點平均的間距（小圖的像素）。取樣起點每 2×2 像素輪一次，0.5 剛好把那四種平均掉，換別的值會出現網點 */
-      uSoft: { value: 0.5 }, uFog: { value: 0 }, uGlowFire: uniforms.uGlowFire, uRect: uniforms.uRect },
+      uSoft: { value: 0.5 },
+      /** 薄的邊緣再往外平均多遠（小圖的像素），0 是不做。薄處一條光線只踩到一兩點，不抹平會是一粒一粒的；濃的裡面與火不抹，保留凹凸；遠處只抹七成，全抹的話小小的煙團與破洞會糊成一片 */
+      uBlur: { value: 2.5 }, uFog: { value: 0 }, uGlowFire: uniforms.uGlowFire, uRect: uniforms.uRect },
     transparent: true, premultipliedAlpha: true, depthWrite: false,
     vertexShader: pasteVertex,
     fragmentShader: `${pasteHead}
+        if (uBlur > 0.0 && c.a > 0.004 && c.a < 0.995 && f.y < 0.06) {
+          vec2 wide = uBlur * mix(1.0, 0.7, smoothstep(60.0, 250.0, f.x / max(f.w, 1e-4))) / vec2(textureSize(uColor, 0));
+          vec4 around = c * 2.0;
+          for (int i = 0; i < 8; i++) {
+            float turn = float(i) * 0.7854 + 0.39;
+            around += texture2D(uColor, vUv + wide * vec2(cos(turn), sin(turn)) * ((i & 1) == 0 ? 1.0 : 0.55));
+          }
+          around *= 0.1;
+          c = mix(c, around, (1.0 - smoothstep(0.85, 0.98, around.a)) * (1.0 - smoothstep(0.01, 0.06, f.y)));
+        }
         if (max(c.a, f.y) < 0.004) discard;${pasteDepth}
         vec3 flame = vec3(smoothstep(-0.02, 0.42, heat), smoothstep(0.05, 0.75, heat) * 0.84, smoothstep(0.45, 1.1, heat) * 0.55) * smoothstep(0.004, 0.02, heat);
         flame *= 1.0 - (1.0 - exp(-uFog * uFog * away * away)) * ${FIRE_FOG.toFixed(2)};
@@ -733,8 +760,9 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     const n = ++flares * 11, a = hash01(n) * Math.PI * 2, away = Math.sqrt(hash01(n + 1)) * 2.6 * c.size, wide = (22 + 9 * hash01(n + 2)) * c.size * FLAME.wide
     c.wait = FLAME.every * (0.6 + 0.8 * hash01(n + 3))
     const s = slots[next]!
-    emit(FIRE, c.at.x + Math.cos(a) * away, c.at.y + wide * 0.05, c.at.z + Math.sin(a) * away, 0, (5.5 + 2.5 * hash01(n + 4)) * c.size, 0, wide, -FLAME.from, n)
-    s.flame = true; s.pace = 0.72 + 0.2 * hash01(n + 5)
+    emit(FIRE, c.at.x + Math.cos(a) * away, c.at.y + wide * 0.05, c.at.z + Math.sin(a) * away, 0, (2 + hash01(n + 4)) * c.size, 0, wide, -FLAME.from, n)
+    s.going.x = Math.cos(a) * away; s.going.z = Math.sin(a) * away
+    s.flame = true; s.root = columns.indexOf(c); s.pace = 0.72 + 0.2 * hash01(n + 5)
   }
   /** 點一根煙柱，回傳編號；都用完了回 −1 */
   function light(kind: number, x: number, y: number, z: number, size: number, burn: number, seed: number, age = 0): number {
@@ -808,9 +836,9 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
       for (const c of columns) {
         if (c.age === Infinity) continue
         c.age += dt
-        c.flow += dt * c.pace * (1 + UNEVEN * Math.sin(c.age * 0.9 + c.seed * 40) * Math.cos(c.age * 0.37 + c.seed * 17))
+        c.flow += dt * longer(c) * c.pace * (1 + UNEVEN * Math.sin(c.age * 0.9 + c.seed * 40) * Math.cos(c.age * 0.37 + c.seed * 17))
         if (c.kind === COLUMN && c.age < c.burn && (c.wait -= dt) <= 0) flare(c)
-        if ((c.age - c.burn) * COLUMN_RISE * 1.4 > tallOf(c) * 1.2) c.age = Infinity
+        if ((c.age - c.burn) * longer(c) * COLUMN_RISE * 1.4 > tallOf(c) * 1.2) c.age = Infinity
       }
       const damp = Math.exp(-DRAG * dt)
       flakAlive = 0
@@ -819,7 +847,12 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         s.age += dt
         if (s.puff === 0) flakAlive++
         if (s.age >= (s.flame ? FLAME.life : PUFFS[s.puff]?.life ?? LIFE[s.kind]!)) { s.age = Infinity; continue }
-        if (s.flame) { s.at.x += SMOKE_WIND.x * 0.8 * dt; s.at.y += s.going.y * dt; s.at.z += SMOKE_WIND.z * 0.8 * dt; continue }
+        if (s.flame) {
+          // 火貼著火源、跟著船走；燒成黑煙之後才沿著煙柱的方向離開
+          const c = columns[s.root]!, up = s.going.y * Math.max(0, s.age) ** 1.8
+          if (c.age !== Infinity) s.at.set(c.at.x + s.going.x + c.leanX * up, c.at.y + s.size * 0.05 + up, c.at.z + s.going.z + c.leanZ * up)
+          continue
+        }
         const calm = 1 - Math.exp(-Math.max(0, s.age))
         s.going.multiplyScalar(damp)
         s.at.x += (s.going.x + SMOKE_WIND.x * calm) * dt
