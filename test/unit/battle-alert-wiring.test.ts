@@ -44,8 +44,14 @@ describe('停火旗標接進 World.step', () => {
     expect(WORLD).toMatch(
       /stepTurrets\(\s*c, this\.combatants, this\.projectiles, this\.time, dt, this\.land, this\.ships,\s*this\.holdFire\[teamSlot\(c\.team\)\] === 1,?\s*\)/)
     expect(WORLD).toMatch(
-      /stepGunPlatform\(\s*s, this\.combatants, this\.projectiles, this\.flak, this\.time, dt, this\.ships,\s*this\.holdFire\[teamSlot\(s\.team\)\] === 1,?\s*\)/)
+      /stepGunPlatform\(\s*s, this\.combatants, this\.projectiles, this\.flak, this\.time, dt, null,\s*this\.holdFire\[teamSlot\(s\.team\)\] === 1,?\s*\)/)
     expect(WORLD).toMatch(
-      /stepGunPlatform\(\s*t, this\.combatants, this\.projectiles, this\.flak, this\.time, dt, this\.groundTargets,\s*this\.holdFire\[teamSlot\(t\.team\)\] === 1,?\s*\)/)
+      /stepGunPlatform\(\s*t, this\.combatants, this\.projectiles, this\.flak, this\.time, dt, null,\s*this\.holdFire\[teamSlot\(t\.team\)\] === 1,?\s*\)/)
+  })
+
+  /** 【傳 null 就要先數過】少數一組的話，那一組的砲照著上一組留下的鎖定數分攤目標，而且不報錯 */
+  it('船與地面砲位逐座推進之前，各自數過整組的鎖定', () => {
+    expect(WORLD).toMatch(/countGunLocks\(this\.ships, this\.combatants\)\s*for \(const s of this\.ships\)/)
+    expect(WORLD).toMatch(/countGunLocks\(this\.groundTargets, this\.combatants\)\s*for \(const t of this\.groundTargets\)/)
   })
 })
