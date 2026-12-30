@@ -295,13 +295,12 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         vec3 sight = vRay;
         if (uOdd >= 0) { int side = (spot.y + uOdd) & 1; spot.x = spot.x * 2 + side; sight += uAside * (float(side) - 0.5); }
         float jitter = float((spot.x & 1) * 2 + ((spot.x + spot.y) & 1)) * 0.25 + 0.125;
-        float busy = 0.0, left = 1.0, heat = 0.0, fresh = 0.0, seenAt = 0.0, shaded = 0.0, t = 0.0, first = -1.0, hot = 0.0, calm = 0.0;
+        float left = 1.0, heat = 0.0, fresh = 0.0, seenAt = 0.0, shaded = 0.0, t = 0.0, first = -1.0, hot = 0.0, calm = 0.0;
         vec3 sum = vec3(0.0);
         for (int step = 0; step < ${MAX_STEPS * 3}; step++) {
           float hop = 1e9;
           float seen = smoothstep(0.10, 0.80, left), pace = (1.0 + uSkim * (1.0 - seen)) * (1.0 + 0.6 * uSkim * calm);
           int live = 0, last = 0;
-          float many = 0.0;
           for (int h = 0; h < HITS; h++) {
             if (h >= taken && waiting >= until) break;
             while ((t >= path[h].y || path[h].w <= 0.0) && waiting < until) {
@@ -378,7 +377,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
               q = vec3(q.x / wide, rowAt(v, part), q.z / wide);
               if (max(abs(q.x), abs(q.z)) > 0.5) { float gap = max(uStride, 4.0) * unit[h]; wake[h] = t + gap; hop = min(hop, gap); continue; }
             }
-            stride = (1.0 + 0.35 * max(0.0, busy - 1.0)) * uStride * unit[h] * (1.0 - 0.45 * hot) * mix(pace, 0.85, uNear * seen * (1.0 - calm) * (1.0 - smoothstep(0.35, 1.2, t * uPixel / unit[h])));
+            stride = uStride * unit[h] * (1.0 - 0.45 * hot) * mix(pace, 0.85, uNear * seen * (1.0 - calm) * (1.0 - smoothstep(0.35, 1.2, t * uPixel / unit[h])));
             if (kinds[h] == 4) stride *= 1.0 + 0.5 * uThrift * airyAt(q0y, stand[h].x);
             vec2 fill0 = filledAt(kinds[h], frameAt(cell[h].x, part), q * cell[h].z + vec3(0.0, lift[h].x, 0.0)), fill1 = filledAt(kinds[h], frameAt(cell[h].y, part), q * cell[h].w + vec3(0.0, lift[h].y, 0.0));
             if (other != part) {
@@ -394,11 +393,9 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
             }
             hop = min(hop, stride);
             live |= 1 << h;
-            many += 1.0;
           }
           taken = last;
           if (hop > 1e8) break;
-          busy = many;
           if (first < 0.0) first = t;
           hot = 0.0;
           float through = 1.0, weight = 0.0, ahead = 0.0;
