@@ -34,7 +34,7 @@ const MAX_STEPS = 112
 /** 煙的範圍往外留多少，盒子邊長的幾分之幾：雜訊最多把取樣點推歪這麼遠 */
 const LOOSE = 0.045
 /** 每一團在 `uList` 佔幾格 */
-const TEXELS = 8
+const TEXELS = 9
 /** 一條視線同時算幾團；算完一團就換下一團，總數不限 */
 const HITS = 6
 /** 火球往外甩的小團：幾團、初速 m/s、空氣煞住的快慢 */
@@ -83,12 +83,13 @@ const NEWER = 0.25
  *  濃度不放寬，輪廓才不會拖出殘影 */
 const DRIFT = 0.35
 /** 一個檔次：小圖的邊長是畫面的幾倍；最多算幾個像素（盒子疊幾層就算幾次），超過就畫小張一點，煙貼到臉上、螢幕解析度再高，
- *  成本都有上限；最小縮到畫面的幾倍；每幾格取一次樣 */
+ *  成本都有上限；最小縮到畫面的幾倍；每幾格取一次樣。
+ *  邊長與像素都照拼好的整張算，每一幀實際只算四分之一 */
 interface Fineness { readonly scale: number; readonly budget: number; readonly coarsest: number; readonly stride: number }
 const LEVELS: Readonly<Record<'high' | 'medium' | 'low', Fineness>> = {
   high: { scale: 0.7, budget: 900_000, coarsest: 0.45, stride: 2.8 },
-  medium: { scale: 0.5, budget: 190_000, coarsest: 0.3, stride: 3.3 },
-  low: { scale: 0.4, budget: 100_000, coarsest: 0.22, stride: 4 },
+  medium: { scale: 0.7, budget: 380_000, coarsest: 0.42, stride: 3.3 },
+  low: { scale: 0.56, budget: 200_000, coarsest: 0.31, stride: 4 },
 }
 /** 排在水面與地面之後、其他半透明的東西（0 以上）之前 */
 const PASTE_ORDER = -0.5
@@ -199,13 +200,13 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
     uGlowFire: GLOW_GAIN.fire,
     /** 快散掉的煙省多少：1 是步伐放大一半、薄處不往太陽查，0 是照樣細算 */
     uThrift: { value: 1 },
-    /** 這一幀算每一列的哪一半：單雙輪流。−1 = 全部都算 */
-    uOdd: { value: -1 },
     /** 這一幀的取樣起點往前挪幾分之幾步。每次都從同一個深度開始的話，一步一步的深度會在煙的表面留下一圈圈像等高線的紋路，煙一變大就跟著晃；
      *  每幀換一個起點，跟上一幀混合後就平均掉 */
     uShift: { value: 0 },
-    /** 整張小圖上往右一個像素，視線偏多少 */
-    uAside: { value: new Vector3() },
+    /** 這一幀算每 2×2 格的哪一格，四幀算滿一次 */
+    uCorner: { value: new Vector2() },
+    /** 整張小圖上往右、往上一個像素，視線偏多少 */
+    uAside: { value: new Vector3() }, uAbove: { value: new Vector3() },
     ...blast,
   }
   const material = new MeshBasicMaterial({ depthWrite: false, depthTest: false, blending: NoBlending, transparent: true, premultipliedAlpha: true })
@@ -253,11 +254,11 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
       uniform int uCount;
       uniform highp sampler2D uList;
       uniform vec3 uSun; uniform vec3 uSunColor; uniform vec3 uSky; uniform vec3 uTint[6];
-      uniform float uStride; uniform float uDark; uniform float uContrast; uniform float uGlowFire; uniform float uRelief[6]; uniform float uSolid[6]; uniform float uDepth[6]; uniform float uBlaze; uniform float uVein; uniform float uEnough; uniform float uRoll; uniform float uThrift; uniform int uOdd; uniform float uShift; uniform vec3 uAside;
+      uniform float uStride; uniform float uDark; uniform float uContrast; uniform float uGlowFire; uniform float uRelief[6]; uniform float uSolid[6]; uniform float uDepth[6]; uniform float uBlaze; uniform float uVein; uniform float uEnough; uniform float uRoll; uniform float uThrift; uniform vec2 uCorner; uniform float uShift; uniform vec3 uAside; uniform vec3 uAbove;
       varying vec3 vRay; varying vec2 vTile;
       uniform highp sampler2D uTiles; uniform highp sampler2D uNames;
       #define tap(s, c) textureLod(s, c, 0.0)
-      layout(location = 1) out highp vec4 gFar;
+      layout(location = 1) out highp vec4 gFar; layout(location = 2) out highp vec4 gMove;
       #define VOXEL ${(1 / one.density).toFixed(5)}
       #define HITS ${HITS}
       float reachAt(int i) { return uReach[i / 4][i % 4]; }
@@ -309,8 +310,10 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         int waiting = int(mine.x), until = int(mine.y), taken = 0;
         ivec2 spot = ivec2(gl_FragCoord.xy);
         vec3 sight = vRay;
-        if (uOdd >= 0) { int side = (spot.y + uOdd) & 1; spot.x = spot.x * 2 + side; sight += uAside * (float(side) - 0.5); }
+        sight += uAside * (uCorner.x - 0.5) + uAbove * (uCorner.y - 0.5);
         float jitter = fract(float((spot.x & 1) * 2 + ((spot.x + spot.y) & 1)) * 0.25 + 0.125 + uShift);
+        int main_one = -1;
+        float most_hid = 0.0;
         float left = 1.0, heat = 0.0, fresh = 0.0, seenAt = 0.0, shaded = 0.0, t = 0.0, first = -1.0, hot = 0.0, calm = 0.0;
         vec3 sum = vec3(0.0);
         for (int step = 0; step < ${MAX_STEPS * 3}; step++) {
@@ -500,6 +503,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
             color += a * (uTint[kind] * (1.0 + (kind == 1 || kind == 3 ? stand[h].w : 0.0)) * (kind == 0 ? uDark : 1.0) * mix(1.0, 0.4 + 2.4 * sunlit, uContrast) * ((kind == 2 ? mix(vec3(max(uSunColor.r, max(uSunColor.g, uSunColor.b))), uSunColor, ${WATER_WARMTH}) : uSunColor) * sunlit + (kind == 0 || kind == 2 || kind == 5 ? uSky : mix(uSky, vec3(dot(uSky, vec3(0.2126, 0.7152, 0.0722))), 0.25) * vec3(${SOOT_SKY.join(', ')})) * (0.15 + 0.85 * g.b * g.b) * open)
               + texelFetch(uList, ivec2(3, ids[h]), 0).rgb * (0.25 + 0.75 * g.r) * ${(BLAST_SMOKE_GAIN * 0.3).toFixed(3)}
               + vec3(0.30, 0.065, 0.008) * min(1.0, 2.0 * d.y * d.y) * (kind >= 4 ? 1.0 : 1.0 - state.y));
+            if (left * a > most_hid) { most_hid = left * a; main_one = ids[h]; }
             weight += a;
             through *= 1.0 - a;
           }
@@ -524,14 +528,20 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
       .replace('#include <fog_fragment>', ShaderChunk.fog_fragment.replaceAll('vFogDepth', '(vFogDepth * shownAt)').replaceAll('vFogRay', '(vFogRay * shownAt)'))
       .replace('#include <dithering_fragment>', `#include <dithering_fragment>
         float known = max(cover, heat);
-        gFar = vec4(shownAt * known, heat, heat * fresh, known);`)
+        gFar = vec4(shownAt * known, heat, heat * fresh, known);
+        vec3 moved = vec3(0.0);
+        if (main_one >= 0) {
+          vec4 at = texelFetch(uList, ivec2(0, main_one), 0), was = texelFetch(uList, ivec2(8, main_one), 0);
+          moved = was.xyz - at.xyz + (was.w / at.w - 1.0) * (cameraPosition + sight * shownAt - at.xyz);
+        }
+        gMove = vec4(moved * known, 1.0);`)
   }
   material.customProgramCacheKey = () => 'smoke-volume'
 
   const screen = new Mesh(new PlaneGeometry(2, 2), material)
   screen.frustumCulled = false
   const slots = Array.from({ length: CAPACITY }, () => ({
-    at: new Vector3(), going: new Vector3(), kind: DIRT, size: 0, tall: 1, yaw: 0, seed: 0, pace: 1, age: Infinity, far: 0, puff: -1, flame: false, cloud: 0, root: 0, dive: 0, shade: 0,
+    at: new Vector3(), going: new Vector3(), kind: DIRT, size: 0, tall: 1, yaw: 0, seed: 0, pace: 1, age: Infinity, far: 0, puff: -1, flame: false, cloud: 0, root: 0, dive: 0, shade: 0, was: new Float64Array(4), drawn: -1,
   }))
   /** 燒著的火點與煙囪。`burn` 秒後熄掉，煙從底部往上收。`flow` 是煙沿著柱子已經走了幾秒，走得比 `age` 忽快忽慢，斜的走得快 */
   const columns = Array.from({ length: COLUMNS }, () => ({ at: new Vector3(), kind: COLUMN, size: 0, yaw: 0, seed: 0, age: Infinity, flow: 0, pace: 1, burn: 0, wait: 0, puffs: 0, due: 0, hurry: 1, far: 0, leanX: 0, leanZ: 0 }))
@@ -549,6 +559,8 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
 
   /** 所有的盒子加起來蓋滿幾個畫面；`notch` 是小圖縮了幾級 */
   let piled = 0, notch = 0
+  /** 畫到第幾張 */
+  let drawing = 0
   /** 剛才 `cover` 算的那一團在畫面上的範圍 */
   const shown4 = new Float32Array(4)
   const rect = uniforms.uRect.value, nearest = (a: { far: number }, b: { far: number }): number => a.far - b.far || 0
@@ -612,6 +624,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     data[o + 18] = c.kind === STEAM ? 0 : Math.min(1, c.age * 2) * Math.max(0, Math.min(1, 1 + (c.burn - c.age) / 3)); data[o + 19] = tall
     data[o + 20] = c.leanX; data[o + 21] = c.leanZ; data[o + 22] = wide * 0.5; data[o + 23] = 0
     data[o + 28] = c.at.x; data[o + 29] = c.at.y; data[o + 30] = c.at.z; data[o + 31] = 1e6
+    data[o + 32] = c.at.x; data[o + 33] = c.at.y; data[o + 34] = c.at.z; data[o + 35] = d
     glow(n, c.at.x, c.at.y + h * 0.1, c.at.z)
     return true
   }
@@ -673,6 +686,11 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     data[o + 29] = y + (puff ? 0.5 : cy) * d * s.tall
     data[o + 30] = z + (puff ? 0 : (co * cz - si * cx) * d)
     data[o + 31] = (data[t + 6]! + (puff ? Math.hypot(cx, cy - 0.5, cz) : 0)) * d * Math.max(1, s.tall)
+    // 上一幀的盒子在哪、多大：著色器靠它找到上一幀的同一處煙。上一幀沒畫的當成沒動
+    const w = s.was
+    if (s.drawn !== drawing - 1) { w[0] = x; w[1] = y; w[2] = z; w[3] = d }
+    data[o + 32] = w[0]!; data[o + 33] = w[1]!; data[o + 34] = w[2]!; data[o + 35] = w[3]!
+    w[0] = x; w[1] = y; w[2] = z; w[3] = d; s.drawn = drawing
     glow(n, s.at.x, s.at.y, s.at.z)
     return true
   }
@@ -699,7 +717,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   }
 
   function write(camera: Camera): void {
-    piled = 0
+    piled = 0; drawing++
     for (const s of slots) s.far = s.age === Infinity || s.age < 0 ? Infinity : s.at.distanceTo(eye) - s.size * 0.5
     for (const c of columns) c.far = c.age === Infinity ? Infinity : Math.hypot(c.at.x - eye.x, c.at.z - eye.z) - broadOf(c) * 0.5
     // 照視線最早可能碰到的距離排，遞補時才不會補得太晚
@@ -721,7 +739,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, delay: number, seed: number,
   ): void {
     const s = slots[next]!
-    s.puff = -1; s.flame = false; s.cloud = 0; s.shade = 0; s.kind = kind; s.at.set(x, y, z); s.going.set(vx, vy, vz)
+    s.drawn = -1; s.puff = -1; s.flame = false; s.cloud = 0; s.shade = 0; s.kind = kind; s.at.set(x, y, z); s.going.set(vx, vy, vz)
     s.size = size; s.tall = kind === FIRE || kind === PUFF ? 1 : 0.85 + hash01(seed * 5 + 6) * 0.35; s.yaw = hash01(seed * 5 + 1) * Math.PI * 2
     s.seed = hash01(seed * 5 + 2) * 7; 
     // 各團燒的快慢不同，不會整片一起熄
@@ -732,56 +750,76 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     if (next === from) next = (from + 1) % CAPACITY
   }
   // 煙先單獨畫到一張小圖：第一張存顏色，第二張存離鏡頭多遠。貼回主畫面時用全解析度比前後
-  const target = new WebGLRenderTarget(1, 1, { count: 2, type: HalfFloatType, depthBuffer: false })
+  const target = new WebGLRenderTarget(1, 1, { count: 3, type: HalfFloatType, depthBuffer: false })
   for (const t of target.textures) { t.minFilter = t.magFilter = LinearFilter; t.generateMipmaps = false }
-  // 兩幀才算滿一次：`target` 只有一半寬，這一幀算每一列的單數或雙數格。沒算到的格從上一幀的整張 `olds` 找同一處煙（算到的也混一份進來，壓住閃爍），
-  // 照鏡頭的移動與轉動換算位置，再壓進四周剛算好的四格的範圍裡：轉頭或煙在動時才不會拖出殘影
-  const olds = [0, 1].map(() => target.clone())
-  let turnOf = 0, seenBefore = false
-  /** 兩幀算一次。關掉就每一幀整張都算 */
-  const halves = { value: true }
+  // 每一幀只算一部分的格，其餘從上一幀的整張 `olds` 找同一處煙（算到的也混一份進來，壓住閃爍）：每 2×2 格輪流算一格，
+  // 四幀算滿，用四分之一的成本拼出整張。
+  // 同一處煙的位置照鏡頭與煙自己的移動換算（`uMove`，煙往上飄、越飄越大；只看這條視線上擋掉最多的那一團），再壓進四周剛算好的四格的範圍裡：轉頭或煙在翻滾時才不會拖出殘影。
+  // 每一幀都重取一次上一幀，用普通的內插會越取越糊，所以濃的地方顏色用銳一點的內插（`kept`）
+  const olds = [0, 1].map(() => {
+    const old = new WebGLRenderTarget(1, 1, { count: 2, type: HalfFloatType, depthBuffer: false })
+    for (const t of old.textures) { t.minFilter = t.magFilter = LinearFilter; t.generateMipmaps = false }
+    return old
+  })
+  let turnOf = 0, quarter = 0, seenBefore = false
   /** 黑煙柱用一朵一朵的雲疊，關掉就用整根的資料 */
   const clouds = { value: true }
   const wasEye = new Vector3(), wasBack = new Matrix4()
+  // 只拼、只貼有煙的那一塊；多留一點邊，平均四格才不會在邊界少掉半格
+  const pasteVertex = 'uniform vec4 uRect; varying vec2 vUv; void main() { vec2 at = clamp(mix(uRect.xy - 0.02, uRect.zw + 0.02, uv), -1.0, 1.0); vUv = at * 0.5 + 0.5; gl_Position = vec4(at, 0.0, 1.0); }'
   const joined = new ShaderMaterial({
     glslVersion: GLSL3, depthTest: false, depthWrite: false, blending: NoBlending,
-    uniforms: { uColor: { value: target.textures[0] }, uFar: { value: target.textures[1] }, uOldColor: { value: null }, uOldFar: { value: null },
-      uOdd: uniforms.uOdd, uSize: { value: new Vector2() }, uTan: { value: new Vector2() }, uTurn: { value: new Matrix3() }, uBack: { value: new Matrix4() }, uMoved: { value: new Vector3() }, uUse: { value: 0 } },
-    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    uniforms: { uColor: { value: target.textures[0] }, uFar: { value: target.textures[1] }, uMove: { value: target.textures[2] }, uCorner: uniforms.uCorner, uOldColor: { value: null }, uOldFar: { value: null },
+      uSize: { value: new Vector2() }, uTan: { value: new Vector2() }, uTurn: { value: new Matrix3() }, uBack: { value: new Matrix4() }, uMoved: { value: new Vector3() }, uUse: { value: 0 }, uRect: uniforms.uRect },
+    vertexShader: pasteVertex,
     fragmentShader: `
-      uniform highp sampler2D uColor; uniform highp sampler2D uFar; uniform highp sampler2D uOldColor; uniform highp sampler2D uOldFar;
-      uniform int uOdd; uniform vec2 uSize; uniform vec2 uTan; uniform mat3 uTurn; uniform mat4 uBack; uniform vec3 uMoved; uniform float uUse;
+      uniform highp sampler2D uColor; uniform highp sampler2D uFar; uniform highp sampler2D uMove; uniform vec2 uCorner; uniform highp sampler2D uOldColor; uniform highp sampler2D uOldFar;
+      uniform vec2 uSize; uniform vec2 uTan; uniform mat3 uTurn; uniform mat4 uBack; uniform vec3 uMoved; uniform float uUse;
       #define NEWER ${NEWER.toFixed(2)}
       #define DRIFT ${DRIFT.toFixed(2)}
       layout(location = 0) out highp vec4 oColor; layout(location = 1) out highp vec4 oFar;
+      vec4 kept(vec2 uv) {
+        vec2 size = vec2(textureSize(uOldColor, 0)), at = uv * size, mid = floor(at - 0.5) + 0.5, k = at - mid;
+        vec2 w0 = k * (-0.5 + k * (1.0 - 0.5 * k)), w3 = k * k * (-0.5 + 0.5 * k), w1 = 1.0 + k * k * (-2.5 + 1.5 * k), w2 = 1.0 - w0 - w1 - w3, w = w1 + w2;
+        vec2 a = (mid - 1.0) / size, b = (mid + w2 / w) / size, c = (mid + 2.0) / size;
+        vec4 sum = textureLod(uOldColor, b, 0.0) * w.x * w.y + textureLod(uOldColor, vec2(b.x, a.y), 0.0) * w.x * w0.y + textureLod(uOldColor, vec2(b.x, c.y), 0.0) * w.x * w3.y
+          + textureLod(uOldColor, vec2(a.x, b.y), 0.0) * w0.x * w.y + textureLod(uOldColor, vec2(c.x, b.y), 0.0) * w3.x * w.y;
+        return sum / (w.x * w.y + w.x * (w0.y + w3.y) + w.y * (w0.x + w3.x));
+      }
       void main() {
-        ivec2 p = ivec2(gl_FragCoord.xy), most = textureSize(uColor, 0) - 1;
-        int side = (p.y + uOdd) & 1, i = p.x >> 1;
-        bool fresh = (p.x & 1) == side;
-        int a = fresh ? i - 1 : i - side, b = fresh ? i + 1 : a + 1, over = fresh ? a + side : i;
-        ivec2 at[4] = ivec2[4](ivec2(a, p.y), ivec2(b, p.y), ivec2(over, p.y - 1), ivec2(over, p.y + 1));
+        ivec2 p = ivec2(gl_FragCoord.xy), most = textureSize(uColor, 0) - 1, self = p >> 1, o = p - ivec2(uCorner), base = o >> 1, odd = o & 1;
+        ivec2 at[4] = ivec2[4](self + ivec2(-1, 0), self + ivec2(1, 0), self + ivec2(0, -1), self + ivec2(0, 1));
+        vec4 share = vec4(0.25);
+        bool fresh = odd == ivec2(0);
+        if (!fresh) {
+          at = ivec2[4](base, base + ivec2(1, 0), base + ivec2(0, 1), base + ivec2(1));
+          vec2 k = 0.5 * vec2(odd);
+          share = vec4((1.0 - k.x) * (1.0 - k.y), k.x * (1.0 - k.y), (1.0 - k.x) * k.y, k.x * k.y);
+        }
         vec4 c = vec4(0.0), f = vec4(0.0), cLow = vec4(1e4), cHigh = vec4(-1e4), fLow = vec4(1e6), fHigh = vec4(-1e6);
+        vec3 moved = vec3(0.0);
         float near = 1e6, far = 0.0;
         for (int k = 0; k < 4; k++) {
           ivec2 q = clamp(at[k], ivec2(0), most);
           vec4 tone = texelFetch(uColor, q, 0), depth = texelFetch(uFar, q, 0);
-          c += 0.25 * tone; f += 0.25 * depth;
+          c += share[k] * tone; f += share[k] * depth;
+          if (!fresh) moved += share[k] * texelFetch(uMove, q, 0).xyz;
           cLow = min(cLow, tone); cHigh = max(cHigh, tone); fLow = min(fLow, depth); fHigh = max(fHigh, depth);
           if (depth.w > 0.002) { near = min(near, depth.x / depth.w); far = max(far, depth.x / depth.w); }
         }
         if (fresh) {
-          c = texelFetch(uColor, ivec2(i, p.y), 0); f = texelFetch(uFar, ivec2(i, p.y), 0);
+          c = texelFetch(uColor, self, 0); f = texelFetch(uFar, self, 0); moved = texelFetch(uMove, self, 0).xyz;
           cLow = min(cLow, c); cHigh = max(cHigh, c); fLow = min(fLow, f); fHigh = max(fHigh, f);
           if (f.w > 0.002) { near = min(near, f.x / f.w); far = max(far, f.x / f.w); }
         }
         oColor = c; oFar = f;
         if (uUse < 0.5 || f.w < 0.002) return;
         vec3 ray = uTurn * vec3((gl_FragCoord.xy / uSize * 2.0 - 1.0) * uTan, -1.0);
-        vec4 was = uBack * vec4(ray * (f.x / f.w) + uMoved, 1.0);
+        vec4 was = uBack * vec4(ray * (f.x / f.w) + moved / f.w + uMoved, 1.0);
         vec2 uv = was.xy / was.w * 0.5 + 0.5;
         if (was.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return;
         vec4 old = textureLod(uOldFar, uv, 0.0), cRoom = 0.25 * (cHigh - cLow) + vec4(DRIFT * c.rgb, 0.0), fRoom = 0.25 * (fHigh - fLow);
-        oColor = clamp(textureLod(uOldColor, uv, 0.0), max(cLow - cRoom, 0.0), cHigh + cRoom);
+        oColor = clamp(c.a > 0.5 ? kept(uv) : textureLod(uOldColor, uv, 0.0), max(cLow - cRoom, 0.0), cHigh + cRoom);
         // 距離乘過濃度，要除回來限制：兩個各自限制會湊出錯的距離，小火會被算到地面底下
         oFar = clamp(old, max(fLow - fRoom, 0.0), fHigh + fRoom);
         oFar.x = clamp(old.x / max(old.w, 1e-4), near, far) * oFar.w;
@@ -793,8 +831,6 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   joining.add(joinSheet)
   const alone = new Scene()
   alone.add(screen)
-  // 只貼有煙的那一塊；多留一點邊，平均四格才不會在邊界少掉半格
-  const pasteVertex = 'uniform vec4 uRect; varying vec2 vUv; void main() { vec2 at = clamp(mix(uRect.xy - 0.02, uRect.zw + 0.02, uv), -1.0, 1.0); vUv = at * 0.5 + 0.5; gl_Position = vec4(at, 0.0, 1.0); }'
   const pasteHead = `
       uniform sampler2D uColor; uniform sampler2D uFar; uniform float uBlur; uniform float uCrease; uniform float uSoft; uniform float uFog; uniform float uGlowFire; uniform mat4 projectionMatrix; varying vec2 vUv;
       void main() {
@@ -872,13 +908,15 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     // 差超過大半級才換，不會在邊界來回跳
     if (Math.abs(ideal - notch) > 0.7) notch = Math.round(ideal)
     full.multiplyScalar(scale.value * NOTCH ** notch).ceil()
-    const half = halves.value, e = camera.projectionMatrix.elements
-    if (half) full.x += full.x % 2
-    target.setSize(half ? full.x / 2 : full.x, full.y)
-    uniforms.uOdd.value = half ? turnOf : -1
-    // 相鄰四個像素已經差四分之一步，所以挪的是四分之一步裡的黃金比例，填得最勻。兩幀才輪到同一個像素，所以兩幀換一次；沒有跟上一幀混合的時候換了只會閃
-    if (!half) uniforms.uShift.value = 0; else if (turnOf === 0) uniforms.uShift.value = (uniforms.uShift.value + 0.1545) % 1
+    const e = camera.projectionMatrix.elements
+    full.x += full.x % 2; full.y += full.y % 2
+    target.setSize(full.x / 2, full.y / 2)
+    // 先算對角的兩格，再算另外兩格：兩幀就把每一格的四周都補到
+    uniforms.uCorner.value.set(quarter === 1 || quarter === 2 ? 1 : 0, quarter & 1)
+    // 相鄰四個像素已經差四分之一步，所以挪的是四分之一步裡的黃金比例，填得最勻。四幀才輪到同一個像素，所以四幀換一次
+    if (quarter === 0) uniforms.uShift.value = (uniforms.uShift.value + 0.1545) % 1
     uniforms.uAside.value.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(2 / (full.x * e[0]!))
+    uniforms.uAbove.value.setFromMatrixColumn(camera.matrixWorld, 1).multiplyScalar(2 / (full.y * e[5]!))
     uniforms.uPixel.value = 2 / (camera.projectionMatrix.elements[5]! * full.y)
     alone.fog = scene.fog
     pasted.uniforms.uFog!.value = (scene.fog as FogExp2 | null)?.density ?? 0
@@ -888,23 +926,19 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     renderer.setClearColor(0x000000, 0)
     renderer.autoClear = true
     renderer.render(alone, camera)
-    let shown = target
-    if (half) {
-      const old = olds[turnOf]!, now = olds[1 - turnOf]!, u = joined.uniforms
-      now.setSize(full.x, full.y)
-      u.uOldColor!.value = old.textures[0]; u.uOldFar!.value = old.textures[1]; u.uUse!.value = seenBefore ? 1 : 0
-      u.uSize!.value.copy(full); u.uTan!.value.set(1 / e[0]!, 1 / e[5]!); u.uTurn!.value.setFromMatrix4(camera.matrixWorld)
-      u.uBack!.value.copy(wasBack); u.uMoved!.value.setFromMatrixPosition(camera.matrixWorld).sub(wasEye)
-      renderer.setRenderTarget(now)
-      renderer.render(joining, camera)
-      // 位置另外減，這裡只留轉動：座標很大時相減才不會抖
-      wasBack.copy(camera.matrixWorldInverse).setPosition(0, 0, 0).premultiply(camera.projectionMatrix)
-      wasEye.setFromMatrixPosition(camera.matrixWorld)
-      turnOf = 1 - turnOf
-      shown = now
-    }
-    seenBefore = half
-    pasted.uniforms.uColor!.value = shown.textures[0]; pasted.uniforms.uFar!.value = shown.textures[1]
+    const old = olds[turnOf]!, now = olds[1 - turnOf]!, u = joined.uniforms
+    now.setSize(full.x, full.y)
+    u.uOldColor!.value = old.textures[0]; u.uOldFar!.value = old.textures[1]; u.uUse!.value = seenBefore ? 1 : 0
+    u.uSize!.value.copy(full); u.uTan!.value.set(1 / e[0]!, 1 / e[5]!); u.uTurn!.value.setFromMatrix4(camera.matrixWorld)
+    u.uBack!.value.copy(wasBack); u.uMoved!.value.setFromMatrixPosition(camera.matrixWorld).sub(wasEye)
+    renderer.setRenderTarget(now)
+    renderer.render(joining, camera)
+    // 位置另外減，這裡只留轉動：座標很大時相減才不會抖
+    wasBack.copy(camera.matrixWorldInverse).setPosition(0, 0, 0).premultiply(camera.projectionMatrix)
+    wasEye.setFromMatrixPosition(camera.matrixWorld)
+    turnOf = 1 - turnOf; quarter = (quarter + 1) & 3
+    seenBefore = true
+    pasted.uniforms.uColor!.value = now.textures[0]; pasted.uniforms.uFar!.value = now.textures[1]
     renderer.autoClear = auto
     renderer.setClearColor(oldClear, alpha)
     renderer.setRenderTarget(before)
@@ -944,10 +978,10 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     return i
   }
   return {
-    object, prepare, refine, scale, budget, halves, clouds, uniforms, columns: COLUMNS,
+    object, prepare, refine, scale, budget, clouds, uniforms, columns: COLUMNS,
     /** 還沒散掉的高砲雲有幾朵 */
     get flakAlive() { return flakAlive },
-    get load() { return piled }, get rows() { return target.height },
+    get load() { return piled }, get rows() { return target.height * 2 },
     lighting: {
       setLight(direction: Vector3, color: Color, intensity: number): void {
         uniforms.uSun.value.copy(direction).normalize()
