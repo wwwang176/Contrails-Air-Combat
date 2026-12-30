@@ -78,7 +78,7 @@ const NOTCH = 0.88
  *  成本都有上限；最小縮到畫面的幾倍；每幾格取一次樣 */
 interface Fineness { readonly scale: number; readonly budget: number; readonly coarsest: number; readonly stride: number }
 const LEVELS: Readonly<Record<'high' | 'medium' | 'low', Fineness>> = {
-  high: { scale: 1, budget: 900_000, coarsest: 0.45, stride: 2.2 },
+  high: { scale: 0.7, budget: 900_000, coarsest: 0.45, stride: 2.8 },
   medium: { scale: 0.5, budget: 190_000, coarsest: 0.3, stride: 3.3 },
   low: { scale: 0.4, budget: 100_000, coarsest: 0.22, stride: 4 },
 }
