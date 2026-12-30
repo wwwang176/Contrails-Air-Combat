@@ -111,6 +111,9 @@ const KINDS: readonly Kind[] = [
   { tint: [0.0118, 0.0118, 0.0116], spread: 1.15, rise: 0.4 }, FIRE_LOOK, { tint: [0.34, 0.34, 0.33], spread: 1, rise: 0 },
 ]
 
+/** 黑煙收到的天光乘上這個顏色：背光面偏藍黑，太暗會變成一片剪影 */
+const SOOT_SKY = [1.5, 1.7, 2.1]
+
 type Standing = { kind: number, size: number, leanX: number, leanZ: number }
 
 export type SmokeVolume = ReturnType<typeof createSmokeVolume>
@@ -154,6 +157,8 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
     uRelief: { value: [0.9, 0.42, 0.30, 0.5, 0.42, 0.20] },
     /** 煙的濃度倍率，越大表面越實：土、火球、水、小團、煙柱、白煙 */
     uSolid: { value: [2.2, 1.2, 1.6, 2.2, 1.2, 0.5] },
+    /** 受光面與背光面差多少，0 是最平：土、火球、水、小團、煙柱、白煙 */
+    uDepth: { value: [0, 0.8, 0, 0.8, 0.45, 0] },
     /** 火的亮度倍率 */
     uVein: { value: 1 }, uBlaze: { value: 1.7 },
     /** 細紋往上翻的速度：資料播完之後煙才不會定住 */
@@ -189,6 +194,8 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
   // 黑煙柱越往上越淡，到頂端幾乎看不見。
   // 黑煙柱的後半段一團一團各自先散掉（`broke`），中間留下破洞；散掉的位置跟著煙一起走。
   // 斜的煙柱是整根轉過去（`upright` 把它的軸轉回直的），不是把每一層往旁邊推：推的話圓的煙團會被拉成斜的長條。
+  // 火球一塊一塊各自熄（`lump`）：外緣先黑，濃的地方與縫裡最後才熄，熄之前餘燼會亮一點。
+  // 黑煙的受光面拉亮、背光面只剩偏藍的天光（`depth`），一團一團才分得開。
   // 水柱的腳往鏡頭挪一點，才不會被起伏的浪切出缺口。
   //
   // 每一團記的東西：`eyeIn`／`rayIn`／`sunIn` 是它自己座標裡的眼睛、視線、太陽；`path` 是進出的深度、一格
@@ -212,7 +219,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
       uniform int uCount;
       uniform highp sampler2D uList;
       uniform vec3 uSun; uniform vec3 uSunColor; uniform vec3 uSky; uniform vec3 uTint[6];
-      uniform float uStride; uniform float uDark; uniform float uContrast; uniform float uGlowFire; uniform float uRelief[6]; uniform float uSolid[6]; uniform float uBlaze; uniform float uVein; uniform float uEnough; uniform float uRoll; uniform float uThrift; uniform int uOdd; uniform vec3 uAside;
+      uniform float uStride; uniform float uDark; uniform float uContrast; uniform float uGlowFire; uniform float uRelief[6]; uniform float uSolid[6]; uniform float uDepth[6]; uniform float uBlaze; uniform float uVein; uniform float uEnough; uniform float uRoll; uniform float uThrift; uniform int uOdd; uniform vec3 uAside;
       varying vec3 vRay;
       #define tap(s, c) textureLod(s, c, 0.0)
       layout(location = 1) out highp vec4 gFar;
@@ -407,8 +414,13 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
             if (after < uEnough) after = 0.0;
             path[h].w = after;
             float a = 1.0 - (1.0 - state.z * (1.0 - after)) / max(1.0 - state.z * (1.0 - before), 1e-4);
+            if ((kind == 1 || kind == 3) && d.y > 0.02) {
+              float gone = smoothstep(0.18, 0.74, state.x / ${F - 1}.0);
+              float lump = clamp(2.0 * tap(uNoise, w * 1.1 + seed * 2.3).a - 0.5, 0.0, 1.0) + 0.45 * (d.x - 0.45);
+              d.y *= (1.0 - smoothstep(-0.16, 0.16, 1.35 * gone - 0.16 - lump)) * (1.0 + gone);
+            }
             float vein = d.y < 0.03 ? 0.0 : 1.0 - abs(2.0 * tap(uNoise, (kind >= 4 ? grid * 2.0 : w) * 5.0 + seed * 1.7 - vec3(0.0, 1.6 * roll, 0.0)).a - 1.0);
-            float lick = kind == 0 ? 1.0 : mix(1.0, 0.14 + 2.1 * pow(vein, 6.0), uVein);
+            float lick = kind == 0 ? 1.0 : mix(1.0, 0.22 + (kind == 1 ? mix(2.2, 0.9, smoothstep(0.08, 0.32, state.x / ${F - 1}.0)) : 0.9) * vein * vein * vein, uVein);
             float lace = 1.0 - abs(2.0 * extra.a - 1.0);
             lick *= mix(1.0, 0.45 + 1.1 * lace * lace * lace, near_by);
             float burning = left * d.y * d.y * lick * 0.2 * thick * (kind == 0 ? 1.0 : kind == 4 ? 0.12 * uBlaze : uBlaze) * (kind >= 4 ? 1.0 : 1.0 - state.y) * state.z;
@@ -426,7 +438,9 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
             float s2d = !full ? d.x : smokeAt(kind, later ? f1 : f0, (later ? q1 : q0) + toSun * VOXEL * 5.5).r;
             float s1d = mix(d.x, s2d, 0.3);
             float hollow = exp(-uRelief[kind] * (2.5 * s1d * s1d + 6.5 * s2d * s2d));
-            sunlit = min(1.0, (0.15 + 1.1 * hollow) * mix(sunlit, 1.0, 0.25));
+            float depth = uDepth[kind];
+            sunlit = min(1.0, (0.15 + 1.1 * hollow) * mix(sunlit, 1.0, 0.25 * (1.0 - depth)));
+            sunlit = mix(sunlit, 3.5 * sunlit * sunlit, depth);
             float rough = near_by * (kind == 2 || kind == 5 ? 0.35 : kind == 4 ? 0.55 : 1.0);
             float bump = smoothstep(0.30, 0.68, 0.45 * fine.a + 0.55 * extra.a);
             sunlit *= mix(1.0, 0.30 + 1.3 * bump, rough);
@@ -434,7 +448,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
             float behind = max(0.0, dot(toSun, normalize(-rayIn[h])));
             sunlit *= mix(1.0, 0.25 + 0.9 * rim * rim, behind);
             float open = mix(1.0, 0.55 + 0.85 * bump, rough) * (0.35 + 0.65 * hollow) * mix(1.0, 0.3 + 0.7 * rim, behind);
-            color += a * (uTint[kind] * (1.0 + (kind == 3 ? stand[h].w : 0.0)) * (kind == 0 ? uDark : 1.0) * mix(1.0, 0.4 + 2.4 * sunlit, uContrast) * ((kind == 2 ? mix(vec3(max(uSunColor.r, max(uSunColor.g, uSunColor.b))), uSunColor, ${WATER_WARMTH}) : uSunColor) * sunlit + (kind == 0 || kind == 2 || kind == 5 ? uSky : mix(uSky, vec3(dot(uSky, vec3(0.2126, 0.7152, 0.0722))), 0.25)) * (0.15 + 0.85 * g.b * g.b) * open)
+            color += a * (uTint[kind] * (1.0 + (kind == 3 ? stand[h].w : 0.0)) * (kind == 0 ? uDark : 1.0) * mix(1.0, 0.4 + 2.4 * sunlit, uContrast) * ((kind == 2 ? mix(vec3(max(uSunColor.r, max(uSunColor.g, uSunColor.b))), uSunColor, ${WATER_WARMTH}) : uSunColor) * sunlit + (kind == 0 || kind == 2 || kind == 5 ? uSky : mix(uSky, vec3(dot(uSky, vec3(0.2126, 0.7152, 0.0722))), 0.25) * vec3(${SOOT_SKY.join(', ')})) * (0.15 + 0.85 * g.b * g.b) * open)
               + texelFetch(uList, ivec2(3, ids[h]), 0).rgb * (0.25 + 0.75 * g.r) * ${(BLAST_SMOKE_GAIN * 0.3).toFixed(3)}
               + vec3(0.30, 0.065, 0.008) * min(1.0, 2.0 * d.y * d.y) * (kind >= 4 ? 1.0 : 1.0 - state.y));
             weight += a;
