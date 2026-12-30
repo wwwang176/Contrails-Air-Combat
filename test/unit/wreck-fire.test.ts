@@ -545,8 +545,8 @@ describe('main.ts 的接線', () => {
     const from = EFFECTS.indexOf('wrecks.fireEvents')
     expect(from).toBeGreaterThan(0)
     expect(EFFECTS.slice(from - 300, from + 400)).toContain('emitWreckFirePuff(')
-    // 【兩支都出自 `createFirePuff`】各寫一份的話船火與飛機火會慢慢分家
-    expect(MAIN.match(/createFirePuff\(/g) ?? []).toHaveLength(2)
+    // 【三支都出自 `createFirePuff`】船火、殘骸的煙、殘骸的火。各寫一份的話船火與飛機火會慢慢分家
+    expect(MAIN.match(/createFirePuff\(/g) ?? []).toHaveLength(3)
     expect(MAIN).toContain('WRECK_FIRE_SCALE, WRECK_FIRE_SMOKE_SCALE')
   })
 })

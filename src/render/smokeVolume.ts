@@ -111,7 +111,7 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
   /** 每一格時間的取景半寬與中心高度，照種類接起來 */
   const reaches = metas.flatMap((m) => m.radius), middles = metas.flatMap((m) => m.centre ?? new Array<number>(F).fill(0))
   const fours = (v: number[]): Vector4[] => Array.from({ length: v.length / 4 }, (_, i) => new Vector4(...v.slice(i * 4, i * 4 + 4)))
-  /** 每一團六格：底部中心與寬、轉角與高寬比與種子、第幾格與散掉多少與不透明度與年齡、閃光與種類、煙柱長到哪或小團朝哪、煙柱每升高 1 m 往旁邊偏幾公尺 */
+  /** 每一團六格：底部中心與寬、轉角與高寬比與種子、第幾格與散掉多少與不透明度與年齡、閃光與種類、煙柱長到哪或小團朝哪、煙柱每升高 1 m 往旁邊偏幾公尺與現在有多寬 */
   const ALL = CAPACITY + COLUMNS
   const plume = metas[COLUMN]!, wideTop = plume.base! + plume.flare!
   const data = new Float32Array(ALL * TEXELS * 4)
@@ -276,7 +276,13 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
               }
               e /= size; k /= size;
               vec3 inv = 1.0 / (k + vec3(equal(k, vec3(0.0))) * 1e-6);
-              vec3 ta = (vec3(-0.5, 0.0, -0.5) - e) * inv, tb = (vec3(0.5, 1.0, 0.5) - e) * inv;
+              vec3 least = vec3(-0.5, 0.0, -0.5), most = vec3(0.5, 1.0, 0.5);
+              if (kind >= 4) {
+                vec2 ends = texelFetch(uList, ivec2(4, i), 0).xy;
+                least.y = clamp(ends.y - 0.08, 0.0, 1.0); most.y = clamp(ends.x + 0.08, 0.0, 1.0);
+                most.xz = vec2(texelFetch(uList, ivec2(5, i), 0).z); least.xz = -most.xz;
+              }
+              vec3 ta = (least - e) * inv, tb = (most - e) * inv;
               vec3 lo = min(ta, tb), hi = max(ta, tb);
               float a = max(max(max(lo.x, lo.y), lo.z), 0.0), b = min(min(hi.x, hi.y), hi.z);
               if (b <= max(a, t)) continue;
@@ -495,9 +501,20 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     }
   }
 
+  /** 煙柱在這個高度（0…1）的寬度是盒子的幾倍，與著色器的 `widthAt` 同一條；底下寬不過上面 */
+  function broadAt(kind: number, y: number, tall: number): number {
+    const v = y * tall, thin = plume.base! / wideTop / (kind === COLUMN ? SPREAD : 1)
+    if (kind === COLUMN) return (thin + (1 - thin) * Math.min(v, 1) ** 1.05 + WIDEN * Math.max(v - 1, 0)) / (1 + WIDEN * (tall - 1))
+    return thin + plume.flare! / wideTop * y ** plume.power!
+  }
+
   function writeColumn(camera: Camera, c: typeof columns[number], n: number): boolean {
     const d = broadOf(c), h = tallOf(c), climb = COLUMN_RISE / h, tall = spans(c)
-    if (!cover(camera, c.at.x, c.at.y, c.at.z, d, h, c.leanX, c.leanZ)) return false
+    // 只框住現在有煙的那一截：剛起火的煙只有幾公尺高，照長滿的盒子算會佔滿畫面、白走一大段空的地方
+    const top = Math.min(1, c.flow * climb + 0.05 / tall + 0.08), foot = Math.max(0, Math.max(0, c.age - c.burn) * climb * 1.4 - 0.13 / tall - 0.08)
+    if (foot >= top) return false
+    const wide = Math.min(1, broadAt(c.kind, top, tall) + (c.kind === COLUMN ? 0 : 0.1) + Math.hypot(c.leanX, c.leanZ) * h / d * BOW * 0.5 * Math.min(1, 4 * top * (1 - Math.min(top, 0.5))))
+    if (!cover(camera, c.at.x + c.leanX * foot * h, c.at.y + foot * h, c.at.z + c.leanZ * foot * h, d * wide, h * (top - foot), c.leanX, c.leanZ)) return false
     const o = n * TEXELS * 4
     data[o] = c.at.x; data[o + 1] = c.at.y; data[o + 2] = c.at.z; data[o + 3] = d
     data[o + 4] = Math.cos(c.yaw); data[o + 5] = Math.sin(c.yaw); data[o + 6] = h / d; data[o + 7] = c.seed
@@ -505,7 +522,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     data[o + 15] = c.kind
     data[o + 16] = c.flow * climb + 0.05 / tall; data[o + 17] = Math.max(0, c.age - c.burn) * climb * 1.4 - 0.13 / tall
     data[o + 18] = c.kind === STEAM ? 0 : Math.min(1, c.age * 2) * Math.max(0, Math.min(1, 1 + (c.burn - c.age) / 3)); data[o + 19] = tall
-    data[o + 20] = c.leanX; data[o + 21] = c.leanZ
+    data[o + 20] = c.leanX; data[o + 21] = c.leanZ; data[o + 22] = wide * 0.5; data[o + 23] = 0
     glow(n, c.at.x, c.at.y + h * 0.1, c.at.z)
     return true
   }
@@ -616,7 +633,8 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   joining.add(joinSheet)
   const alone = new Scene()
   alone.add(screen)
-  const pasteVertex = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
+  // 只貼有煙的那一塊；多留一點邊，平均四格才不會在邊界少掉半格
+  const pasteVertex = 'uniform vec4 uRect; varying vec2 vUv; void main() { vec2 at = clamp(mix(uRect.xy - 0.02, uRect.zw + 0.02, uv), -1.0, 1.0); vUv = at * 0.5 + 0.5; gl_Position = vec4(at, 0.0, 1.0); }'
   const pasteHead = `
       uniform sampler2D uColor; uniform sampler2D uFar; uniform float uSoft; uniform float uFog; uniform float uGlowFire; uniform mat4 projectionMatrix; varying vec2 vUv;
       void main() {
@@ -633,7 +651,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   const pasted = new ShaderMaterial({
     uniforms: { uColor: { value: target.textures[0] }, uFar: { value: target.textures[1] },
       /** 取四點平均的間距（小圖的像素）。取樣起點每 2×2 像素輪一次，0.5 剛好把那四種平均掉，換別的值會出現網點 */
-      uSoft: { value: 0.5 }, uFog: { value: 0 }, uGlowFire: uniforms.uGlowFire },
+      uSoft: { value: 0.5 }, uFog: { value: 0 }, uGlowFire: uniforms.uGlowFire, uRect: uniforms.uRect },
     transparent: true, premultipliedAlpha: true, depthWrite: false,
     vertexShader: pasteVertex,
     fragmentShader: `${pasteHead}
