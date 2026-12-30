@@ -68,8 +68,9 @@ const PUFFS = [{ from: 0, play: 5, thin: 1.8, life: 6.5, curve: 1.45 }, { from: 
 const FLAME = { wide: 0.7, every: 0.5, thin: 1.5, life: 2.7, from: 0.32 } as const
 /** 黑煙柱：火源一朵接一朵吐出剛燒黑的爆炸雲，往上飄、越飄越大。每隔幾秒一朵、剛冒出來多寬（大小 1，要跟火球燒完時一樣，不然火與煙接不起來）、
  *  離開火之後再脹大幾倍與脹多快、幾秒才升到全速、每升高 1 m 寬多少、
- *  從資料的哪裡播到哪裡、活到幾成開始散、輪流活多久（短的先散，柱子越往上越稀，也省掉疊在一起的）、比爆炸的黑煙亮幾倍（負的是更黑） */
-const CLOUD = { every: 1.05, wide: 16, swell: 0.7, slow: 4, lift: 0.8, grow: 0.34, from: 0.3, to: 0.97, thin: 0.4, lives: [1, 0.6, 0.82, 0.46], shade: -0.35 } as const
+ *  從資料的哪裡播到哪裡、活到幾成開始散、輪流活多久（短的先散，柱子越往上越稀，也省掉疊在一起的）、比爆炸的黑煙亮幾倍（負的是更黑）、
+ *  往外翻多快：外緣往下捲的速度是上升的幾倍 */
+const CLOUD = { every: 1.05, wide: 16, swell: 0.7, slow: 4, lift: 0.8, grow: 0.34, from: 0.3, to: 0.97, thin: 0.4, lives: [1, 0.6, 0.82, 0.46], shade: -0.35, roll: 0.6 } as const
 const PUFF_FRAMES = 20
 /** 一朵煙離開火之後 `age` 秒，等於用全速升了幾秒。剛燒完時慢，才會先黏著火再往上走 */
 const climbed = (age: number): number => age - CLOUD.lift * (1 - Math.exp(-age / CLOUD.lift))
@@ -335,7 +336,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
               vec2 lean = kind >= 4 ? texelFetch(uList, ivec2(5, i), 0).xy : vec2(0.0);
               vec3 rise = normalize(vec3(lean.x, 1.0, lean.y));
               vec3 e = turned(upright(from, rise), turn), k = turned(upright(along, rise), turn), sun = turned(upright(uSun, rise), turn);
-              if (kind == 3) {
+              if (kind == 3 || kind == 1) {
                 vec2 dive = texelFetch(uList, ivec2(4, i), 0).xy;
                 e = dived(e - vec3(0.0, 0.5 * size.y, 0.0), dive) + vec3(0.0, 0.5 * size.y, 0.0); k = dived(k, dive); sun = dived(sun, dive);
               }
@@ -532,7 +533,10 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         vec3 moved = vec3(0.0);
         if (main_one >= 0) {
           vec4 at = texelFetch(uList, ivec2(0, main_one), 0), was = texelFetch(uList, ivec2(8, main_one), 0);
-          moved = was.xyz - at.xyz + (was.w / at.w - 1.0) * (cameraPosition + sight * shownAt - at.xyz);
+          vec4 turn = texelFetch(uList, ivec2(1, main_one), 0);
+          vec3 reach = cameraPosition + sight * shownAt - at.xyz;
+          moved = was.xyz - at.xyz + (was.w / at.w - 1.0) * reach;
+          moved -= texelFetch(uList, ivec2(6, main_one), 0).w * cross(vec3(turn.x, 0.0, -turn.y), reach - vec3(0.0, 0.5 * at.w * turn.z, 0.0));
         }
         gMove = vec4(moved * known, 1.0);`)
   }
@@ -541,7 +545,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   const screen = new Mesh(new PlaneGeometry(2, 2), material)
   screen.frustumCulled = false
   const slots = Array.from({ length: CAPACITY }, () => ({
-    at: new Vector3(), going: new Vector3(), kind: DIRT, size: 0, tall: 1, yaw: 0, seed: 0, pace: 1, age: Infinity, far: 0, puff: -1, flame: false, cloud: 0, root: 0, dive: 0, shade: 0, was: new Float64Array(4), drawn: -1,
+    at: new Vector3(), going: new Vector3(), kind: DIRT, size: 0, tall: 1, yaw: 0, seed: 0, pace: 1, age: Infinity, far: 0, puff: -1, flame: false, cloud: 0, root: 0, dive: 0, shade: 0, was: new Float64Array(5), drawn: -1,
   }))
   /** 燒著的火點與煙囪。`burn` 秒後熄掉，煙從底部往上收。`flow` 是煙沿著柱子已經走了幾秒，走得比 `age` 忽快忽慢，斜的走得快 */
   const columns = Array.from({ length: COLUMNS }, () => ({ at: new Vector3(), kind: COLUMN, size: 0, yaw: 0, seed: 0, age: Infinity, flow: 0, pace: 1, burn: 0, wait: 0, puffs: 0, due: 0, hurry: 1, far: 0, leanX: 0, leanZ: 0 }))
@@ -556,6 +560,10 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     tallOf = (c: Standing): number => plume.height! * c.size * spans(c),
     broadOf = (c: Standing): number => c.size * WIDE * slim(c.kind) * (1 + WIDEN * (spans(c) - 1)), slim = (kind: number): number => kind === COLUMN ? SLIM * SPREAD : 1
   let next = 0
+  /** 煙柱的一朵現在多寬 */
+  const broad = (s: { size: number, age: number }): number => s.size * (1 + CLOUD.swell * (1 - Math.exp(-s.age / CLOUD.slow))) + CLOUD.grow * COLUMN_RISE * climbed(s.age)
+  /** 煙柱翻滾的快慢，0 是不翻 */
+  const tumble = { value: 1 }
 
   /** 所有的盒子加起來蓋滿幾個畫面；`notch` 是小圖縮了幾級 */
   let piled = 0, notch = 0
@@ -624,7 +632,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     data[o + 18] = c.kind === STEAM ? 0 : Math.min(1, c.age * 2) * Math.max(0, Math.min(1, 1 + (c.burn - c.age) / 3)); data[o + 19] = tall
     data[o + 20] = c.leanX; data[o + 21] = c.leanZ; data[o + 22] = wide * 0.5; data[o + 23] = 0
     data[o + 28] = c.at.x; data[o + 29] = c.at.y; data[o + 30] = c.at.z; data[o + 31] = 1e6
-    data[o + 32] = c.at.x; data[o + 33] = c.at.y; data[o + 34] = c.at.z; data[o + 35] = d
+    data[o + 32] = c.at.x; data[o + 33] = c.at.y; data[o + 34] = c.at.z; data[o + 35] = d; data[o + 27] = 0
     glow(n, c.at.x, c.at.y + h * 0.1, c.at.z)
     return true
   }
@@ -661,7 +669,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     const i = Math.floor(frame), j = Math.min(F - 1, i + 1), reach = wide[i]! + (wide[j]! - wide[i]!) * (frame - i)
     // 火源的火球從頭到尾照一條曲線邊升邊脹；照資料的大小走會先停一下、再脹第二次
     const u = s.flame ? Math.max(0, (s.age - FLAME.from) / (FLAME.life - FLAME.from)) : 0
-    const d = s.cloud > 0 ? s.size * (1 + CLOUD.swell * (1 - Math.exp(-s.age / CLOUD.slow))) + CLOUD.grow * COLUMN_RISE * climbed(s.age) : s.flame ? s.size * (0.35 + 0.55 * u ** 0.6) : s.size * reach * (1 + (look.spread - 1) * late)
+    const d = s.cloud > 0 ? broad(s) : s.flame ? s.size * (0.35 + 0.55 * u ** 0.6) : s.size * reach * (1 + (look.spread - 1) * late)
     // 火球的盒子以重心為中心，土柱的盒子底面貼地
     const off = high === undefined || s.flame || s.cloud > 0 ? 0 : (high[i]! + (high[j]! - high[i]!) * (frame - i)) * s.size * 0.5
     // 小團朝任意方向：重心沿它自己的軸往前
@@ -670,27 +678,30 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     tighten(n, s.kind, i, j, reach, high === undefined ? 0 : high[i]! + (high[j]! - high[i]!) * (frame - i))
     // 盒子會轉，水平方向取離軸最遠的角
     const t = n * TEXELS * 4 + 20, round = Math.hypot(Math.max(-data[t]!, data[t + 3]!), Math.max(-data[t + 2]!, data[t + 5]!)) / 0.71
-    if (!(puff ? cover(camera, x, y - d * 0.37, z, d * 1.22, d * 1.74) : cover(camera, s.at.x, y + data[t + 1]! * d * s.tall, s.at.z, d * Math.min(1, round), d * s.tall * (data[t + 4]! - data[t + 1]!)))) return false
+    // 翻滾的煙：真正有煙的那顆球，球心跟著翻
+    const cx = (data[t]! + data[t + 3]!) / 2, cy = (data[t + 1]! + data[t + 4]!) / 2, cz = (data[t + 2]! + data[t + 5]!) / 2
+    const tilt = Math.cos(s.dive), lean = Math.sin(s.dive), up = tilt * (cy - 0.5) - lean * cz, fore = lean * (cy - 0.5) + tilt * cz, ball = data[t + 6]! * d
+    const co = Math.cos(s.yaw), si = Math.sin(s.yaw), bx = x + (co * cx + si * fore) * d, by = y + (0.5 + up) * d, bz = z + (co * fore - si * cx) * d
+    if (!(puff ? cover(camera, x, y - d * 0.37, z, d * 1.22, d * 1.74) : s.cloud > 0 ? cover(camera, bx, by - ball, bz, ball * 1.42, ball * 2) : cover(camera, s.at.x, y + data[t + 1]! * d * s.tall, s.at.z, d * Math.min(1, round), d * s.tall * (data[t + 4]! - data[t + 1]!)))) return false
     const o = n * TEXELS * 4
     data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = d
-    data[o + 4] = Math.cos(s.yaw); data[o + 5] = Math.sin(s.yaw); data[o + 6] = s.tall; data[o + 7] = s.seed
+    data[o + 4] = co; data[o + 5] = si; data[o + 6] = s.tall; data[o + 7] = s.seed
     data[o + 8] = frame; data[o + 9] = late * 0.8
     data[o + 10] = Math.min(1, s.cloud > 0 ? s.age / 0.5 : s.flame ? (s.age - FLAME.from) / 0.12 : s.age / 0.03) * (1 - late * late); data[o + 11] = s.age
     data[o + 15] = s.kind
-    data[o + 16] = Math.cos(s.dive); data[o + 17] = Math.sin(s.dive)
+    data[o + 16] = tilt; data[o + 17] = lean
     data[o + 18] = s.puff === 1 ? 2.1 * Math.max(0, Math.min(1, (0.3 - s.age) / 0.12)) : s.puff === 0 ? 3.6 * Math.max(0, Math.min(1, (0.5 - s.age) / 0.2)) : s.cloud > 0 ? 1.2 * Math.max(0, 1 - s.age / 2.2) : s.flame ? FLAME_HEAT : 1
     data[o + 19] = s.shade
     // 球心從盒子裡的位置轉回世界；朝任意方向的小團改用盒子中心，半徑多算偏心的那一段
-    const cx = (data[t]! + data[t + 3]!) / 2, cy = (data[t + 1]! + data[t + 4]!) / 2, cz = (data[t + 2]! + data[t + 5]!) / 2, co = data[o + 4]!, si = data[o + 5]!
-    data[o + 28] = x + (puff ? 0 : (co * cx + si * cz) * d)
-    data[o + 29] = y + (puff ? 0.5 : cy) * d * s.tall
-    data[o + 30] = z + (puff ? 0 : (co * cz - si * cx) * d)
+    data[o + 28] = puff ? x : bx
+    data[o + 29] = y + (puff ? 0.5 : 0.5 + up) * d * s.tall
+    data[o + 30] = puff ? z : bz
     data[o + 31] = (data[t + 6]! + (puff ? Math.hypot(cx, cy - 0.5, cz) : 0)) * d * Math.max(1, s.tall)
     // 上一幀的盒子在哪、多大：著色器靠它找到上一幀的同一處煙。上一幀沒畫的當成沒動
     const w = s.was
-    if (s.drawn !== drawing - 1) { w[0] = x; w[1] = y; w[2] = z; w[3] = d }
-    data[o + 32] = w[0]!; data[o + 33] = w[1]!; data[o + 34] = w[2]!; data[o + 35] = w[3]!
-    w[0] = x; w[1] = y; w[2] = z; w[3] = d; s.drawn = drawing
+    if (s.drawn !== drawing - 1) { w[0] = x; w[1] = y; w[2] = z; w[3] = d; w[4] = s.dive }
+    data[o + 32] = w[0]!; data[o + 33] = w[1]!; data[o + 34] = w[2]!; data[o + 35] = w[3]!; data[o + 27] = s.dive - w[4]!
+    w[4] = s.dive; w[0] = x; w[1] = y; w[2] = z; w[3] = d; s.drawn = drawing
     glow(n, s.at.x, s.at.y, s.at.z)
     return true
   }
@@ -739,7 +750,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, delay: number, seed: number,
   ): void {
     const s = slots[next]!
-    s.drawn = -1; s.puff = -1; s.flame = false; s.cloud = 0; s.shade = 0; s.kind = kind; s.at.set(x, y, z); s.going.set(vx, vy, vz)
+    s.drawn = -1; s.dive = 0; s.puff = -1; s.flame = false; s.cloud = 0; s.shade = 0; s.kind = kind; s.at.set(x, y, z); s.going.set(vx, vy, vz)
     s.size = size; s.tall = kind === FIRE || kind === PUFF ? 1 : 0.85 + hash01(seed * 5 + 6) * 0.35; s.yaw = hash01(seed * 5 + 1) * Math.PI * 2
     s.seed = hash01(seed * 5 + 2) * 7; 
     // 各團燒的快慢不同，不會整片一起熄
@@ -965,6 +976,8 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     const side = 0.7 * (2 * hash01(n + 3) - 1), across = 0.7 * (2 * hash01(n + 4) - 1)
     emit(FIRE, c.at.x + Math.cos(a) * away + (SMOKE_WIND.x + side) * age, c.at.y + wide * 0.3 + rise * climbed(age), c.at.z + Math.sin(a) * away + (SMOKE_WIND.z + across) * age, side, rise, across, wide * (0.85 + 0.3 * hash01(n + 5)), -age, n)
     s.cloud = life; s.shade = CLOUD.shade
+    // 背對煙柱的軸往前翻，一出現就轉到隨便一面，每一朵才不會長得一樣
+    s.yaw = Math.PI / 2 - a; s.dive = hash01(n + 6) * Math.PI * 2; s.pace = 0.7 + 0.6 * hash01(n + 7)
   }
   /** 點一根煙柱，回傳編號；都用完了回 −1 */
   function light(kind: number, x: number, y: number, z: number, size: number, burn: number, seed: number, age = 0): number {
@@ -978,7 +991,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     return i
   }
   return {
-    object, prepare, refine, scale, budget, clouds, uniforms, columns: COLUMNS,
+    object, prepare, refine, scale, budget, clouds, tumble, uniforms, columns: COLUMNS,
     /** 還沒散掉的高砲雲有幾朵 */
     get flakAlive() { return flakAlive },
     get load() { return piled }, get rows() { return target.height * 2 },
@@ -1060,7 +1073,12 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
           if (c.age !== Infinity) s.at.set(c.at.x + s.going.x + c.leanX * up, c.at.y + s.size * 0.05 + up, c.at.z + s.going.z + c.leanZ * up)
           continue
         }
-        if (s.cloud > 0) { s.at.x += (s.going.x + SMOKE_WIND.x) * dt; s.at.y += s.going.y * (1 - Math.exp(-s.age / CLOUD.lift)) * dt; s.at.z += (s.going.z + SMOKE_WIND.z) * dt; continue }
+        if (s.cloud > 0) {
+          // 中間的熱氣往上衝、外緣往下捲。越大的翻得越慢
+          s.dive += tumble.value * CLOUD.roll * s.pace * 2 * COLUMN_RISE / broad(s) * dt
+          s.at.x += (s.going.x + SMOKE_WIND.x) * dt; s.at.y += s.going.y * (1 - Math.exp(-s.age / CLOUD.lift)) * dt; s.at.z += (s.going.z + SMOKE_WIND.z) * dt
+          continue
+        }
         const calm = 1 - Math.exp(-Math.max(0, s.age))
         s.going.multiplyScalar(damp)
         s.at.x += (s.going.x + SMOKE_WIND.x * calm) * dt
