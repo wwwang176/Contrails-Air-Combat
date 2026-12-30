@@ -181,7 +181,7 @@ describe('設定頁的畫質預設', () => {
     expect(on(f.rows.quality)).toBe(0)
     f.view.applySettings()
     expect(f.reload.hidden).toBe(true)
-    expect(f.events).toEqual([['quality', 2], ['postFx', { bloom: true, reflection: true, motionBlur: 'full', solidSmoke: true }]])
+    expect(f.events).toEqual([['quality', 2], ['postFx', { bloom: true, reflection: true, motionBlur: 'full', solidSmoke: 'high' }]])
   })
 
   it('有畫面效果時預設動到抗鋸齒不問重新載入，按確定直接送', () => {
@@ -192,7 +192,7 @@ describe('設定頁的畫質預設', () => {
     f.view.applySettings()
     expect(f.reload.hidden).toBe(true)
     expect(f.events).toEqual([
-      ['quality', 0.5], ['aa', 'fxaa'], ['postFx', { bloom: false, reflection: true, motionBlur: 'off', solidSmoke: false }],
+      ['quality', 0.5], ['aa', 'fxaa'], ['postFx', { bloom: false, reflection: true, motionBlur: 'off', solidSmoke: 'off' }],
     ])
   })
 
@@ -229,6 +229,8 @@ describe('設定頁的畫質預設', () => {
     f.rows.quality.children[1]!.click()
     expect(on(f.rows.preset)).toBe(CUSTOM)
     f.rows.motionBlur.children[0]!.click()
+    expect(on(f.rows.preset)).toBe(CUSTOM)
+    f.rows.solidSmoke.children[0]!.click()
     expect(on(f.rows.preset)).toBe(1)
     f.rows.reflection.children[1]!.click()
     expect(on(f.rows.preset)).toBe(CUSTOM)
@@ -251,7 +253,7 @@ describe('設定頁的畫質預設', () => {
   it('裝置畫不了畫面效果時，選預設與恢復預設都不動細項的存檔', () => {
     const f = fixture(2)
     f.view.renderEffectsAvailable(false)
-    f.view.renderPostFx({ bloom: false, reflection: false, motionBlur: 'off', solidSmoke: false })
+    f.view.renderPostFx({ bloom: false, reflection: false, motionBlur: 'off', solidSmoke: 'off' })
     f.view.openSettings()
     f.rows.preset.children[ULTRA]!.click()
     f.view.resetSettings()
@@ -271,7 +273,7 @@ describe('設定頁的畫質預設', () => {
     f.rows.reflection.children[1]!.click()
     f.view.applySettings()
     expect(f.reload.hidden).toBe(true)
-    expect(f.events).toEqual([['postFx', { bloom: true, reflection: false, motionBlur: 'objects', solidSmoke: true }]])
+    expect(f.events).toEqual([['postFx', { bloom: true, reflection: false, motionBlur: 'objects', solidSmoke: 'medium' }]])
   })
 
   it('有畫面效果時細項與抗鋸齒一起改：三種抗鋸齒都直接送、不問重新載入', () => {
@@ -292,7 +294,7 @@ describe('設定頁的畫質預設', () => {
 
   it('恢復預設：細項回到預設', () => {
     const f = fixture(2)
-    f.view.renderPostFx({ bloom: false, reflection: false, motionBlur: 'off', solidSmoke: false })
+    f.view.renderPostFx({ bloom: false, reflection: false, motionBlur: 'off', solidSmoke: 'off' })
     f.view.openSettings()
     f.view.resetSettings()
     expect(on(f.rows.bloom)).toBe(0)
@@ -308,7 +310,7 @@ describe('設定頁的畫質預設', () => {
     f.rows.motionBlur.children[2]!.click()
     expect(on(f.rows.preset)).toBe(CUSTOM)
     f.view.applySettings()
-    expect(f.events).toEqual([['postFx', { bloom: true, reflection: true, motionBlur: 'off', solidSmoke: true }]])
+    expect(f.events).toEqual([['postFx', { bloom: true, reflection: true, motionBlur: 'off', solidSmoke: 'medium' }]])
     f.view.openSettings()
     f.rows.preset.children[ULTRA]!.click()
     expect(on(f.rows.motionBlur)).toBe(0)

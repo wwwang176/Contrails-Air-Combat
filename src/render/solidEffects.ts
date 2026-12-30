@@ -14,6 +14,7 @@ import type { FireClouds } from './fireClouds'
 import type { GroundFires } from './groundFires'
 import { createLongTrail } from './longTrail'
 import type { MuzzleKind } from './muzzleBlast'
+import type { SolidSmoke } from './quality'
 import type { ShipFires } from './shipFires'
 import { createSmokeVolume } from './smokeVolume'
 import type { VolumeData } from './smokeVolumeData'
@@ -96,7 +97,7 @@ export function createSolidEffects(d: SolidEffectsDeps) {
   const object = new Group()
   object.name = 'solidEffects'
   d.scene.add(object)
-  let parts: Parts | null = null, wanted = false, loading: Promise<void> | null = null
+  let parts: Parts | null = null, wanted = false, level: Exclude<SolidSmoke, 'off'> = 'medium', loading: Promise<void> | null = null
   const sun = { direction: new Vector3(0, 1, 0), color: null as Color | null, intensity: 1, sky: null as Color | null, ambient: 1 }
   /** 立體的開著而且備好了 */
   const on = (): Parts | null => wanted ? parts : null
@@ -113,6 +114,7 @@ export function createSolidEffects(d: SolidEffectsDeps) {
     if (data === null || !fits(d.renderer, data)) return
     const p = build(d, data)
     relight(p)
+    p.volume.refine(level)
     object.add(p.volume.object, p.bullets.object, p.trails.object)
     parts = p
   }
@@ -175,11 +177,16 @@ export function createSolidEffects(d: SolidEffectsDeps) {
     object,
     get active(): boolean { return on() !== null },
     get parts(): Parts | null { return parts },
-    /** 玩家的選擇。關掉時已經在空中的收掉，之後走平面版 */
-    enable(value: boolean): void {
-      if (wanted === value) return
-      wanted = value
-      if (!value) reset()
+    /** 玩家的選擇。關掉時已經在空中的收掉，之後走平面版；換檔次時空中的照留 */
+    choose(value: SolidSmoke): void {
+      if (value === 'off') {
+        if (wanted) reset()
+        wanted = false
+        return
+      }
+      wanted = true
+      level = value
+      parts?.volume.refine(value)
     },
     /** 下載並備好。只做一次；失敗就一直用平面版 */
     load(): Promise<void> { return wanted ? loading ??= start() : Promise.resolve() },

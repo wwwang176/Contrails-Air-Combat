@@ -37,7 +37,7 @@ import {
 } from './render/environment'
 import {
   effectiveAntialias, effectsRequested, fieldInnerFor, fineRiverFor, readAntialias, readPostFx, readQuality, saveAntialias, savePostFx,
-  saveQuality, solidSmokeAvailable, type Antialias,
+  saveQuality, solidSmokeAvailable, type Antialias, type SolidSmoke,
 } from './render/quality'
 import { readVolume, saveVolume } from './audio/volume'
 import { createAudioEngine } from './audio/engine'
@@ -2524,7 +2524,7 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
       ctx.hdr.setOptions({ bloom: fx.bloom, motionBlur: fx.motionBlur })
       syncGlowGains(fx.bloom)
       enableReflection(fx.reflection)
-      solid.enable(fx.solidSmoke && solidSmokeAvailable())
+      solid.choose(solidSmokeAvailable() ? fx.solidSmoke : 'off')
       void solid.load()
     }
     menu.renderPostFx(fx)
@@ -2736,7 +2736,7 @@ if (initialRecoveryFailure !== null) {
   void audio.load()
   // 【沒有畫面效果的裝置不下載】立體煙要畫進半浮點畫面
   if (ctx.hdr !== null) {
-    solid.enable(readPostFx().solidSmoke && solidSmokeAvailable())
+    solid.choose(solidSmokeAvailable() ? readPostFx().solidSmoke : 'off')
     void solid.load()
   }
   requestAnimationFrame(frame)
@@ -3276,11 +3276,11 @@ Object.assign(window, createSceneryInspection({
 }
 
 /**
- * 立體煙的**量測出口**：給 true／false 就當場切換立體與平面。回傳立體特效、這一場的世界與
+ * 立體煙的**量測出口**：給 true／false 就當場切換立體（中）與平面，給檔次就換那一檔。回傳立體特效、這一場的世界與
  * 爆炸的發射口，讓腳本在指定的地方引爆
  */
-;(window as unknown as Record<string, unknown>)['__solid'] = (on?: boolean) => {
-  if (on !== undefined) { solid.enable(on); void solid.load() }
+;(window as unknown as Record<string, unknown>)['__solid'] = (on?: boolean | SolidSmoke) => {
+  if (on !== undefined) { solid.choose(on === true ? 'medium' : on === false ? 'off' : on); void solid.load() }
   return { solid, world, blast: blastPresentation, terrain, camera: ctx.camera, renderer: ctx.renderer, scene: ctx.scene }
 }
 

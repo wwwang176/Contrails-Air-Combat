@@ -200,6 +200,16 @@ export const MOTION_BLUR_LEVELS: readonly { labelKey: MessageKey; value: MotionB
   { labelKey: 'common.off', value: 'off' },
 ]
 
+/** 立體煙火的檔次；`off` 是平面的（`solidEffects.ts`），爆炸與煙照樣看得到，所以設定頁上寫「最低」不寫「關」 */
+export type SolidSmoke = 'high' | 'medium' | 'low' | 'off'
+
+export const SOLID_SMOKE_LEVELS: readonly { labelKey: MessageKey; value: SolidSmoke }[] = [
+  { labelKey: 'settings.solidSmoke.high', value: 'high' },
+  { labelKey: 'settings.solidSmoke.medium', value: 'medium' },
+  { labelKey: 'settings.solidSmoke.low', value: 'low' },
+  { labelKey: 'settings.solidSmoke.off', value: 'off' },
+]
+
 /**
  * 畫面效果的細項：光暈（`bloom.ts`）、環境反光（`environment.ts`）、動態模糊
  * （`motionBlur.ts`）。都能在遊戲中直接切換，不必重新載入；裝置畫不了畫面效果時都沒有作用
@@ -208,8 +218,8 @@ export interface PostFx {
   bloom: boolean
   reflection: boolean
   motionBlur: MotionBlur
-  /** 爆炸、火與煙用立體的（`solidEffects.ts`）；關掉是平面的 */
-  solidSmoke: boolean
+  /** 爆炸、火與煙用立體的，畫多細；關掉是平面的 */
+  solidSmoke: SolidSmoke
 }
 
 /** 立體煙要的運算量手機扛不住，一律用平面的 */
@@ -217,12 +227,25 @@ export function solidSmokeAvailable(): boolean {
   return typeof matchMedia !== 'function' || !matchMedia('(pointer: coarse)').matches
 }
 
-export const DEFAULT_POST_FX: Readonly<PostFx> = { bloom: true, reflection: true, motionBlur: 'objects', solidSmoke: true }
+export const DEFAULT_POST_FX: Readonly<PostFx> = { bloom: true, reflection: true, motionBlur: 'objects', solidSmoke: 'medium' }
 
-const ON_OFF_KEYS: Readonly<Record<'bloom' | 'reflection' | 'solidSmoke', string>> = {
-  bloom: 'gfx.bloom', reflection: 'gfx.reflection', solidSmoke: 'gfx.solidSmoke',
-}
+const ON_OFF_KEYS: Readonly<Record<'bloom' | 'reflection', string>> = { bloom: 'gfx.bloom', reflection: 'gfx.reflection' }
 const MOTION_BLUR_KEY = 'gfx.motionBlur'
+const SOLID_SMOKE_KEY = 'gfx.solidSmoke'
+
+/**
+ * 沒存過檔次時照其餘各項所屬的預設：存著「極致」各項的玩家要拿到高，不然設定頁會變成自訂。
+ * 對不上任何預設用預設值
+ */
+function solidSmokeLike(fx: PostFx): SolidSmoke {
+  const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1
+  const pixelRatio = readQuality(), antialias = readAntialias()
+  for (const p of GRAPHICS_PRESETS) {
+    const solidSmoke = p.graphics.fx.solidSmoke
+    if (sameGraphics({ pixelRatio, antialias, fx: { ...fx, solidSmoke } }, presetGraphics(p.name, dpr, true), dpr, true)) return solidSmoke
+  }
+  return DEFAULT_POST_FX.solidSmoke
+}
 
 export function readPostFx(): PostFx {
   const out = { ...DEFAULT_POST_FX }
@@ -236,6 +259,13 @@ export function readPostFx(): PostFx {
     const v = localStorage.getItem(MOTION_BLUR_KEY)
     out.motionBlur = MOTION_BLUR_LEVELS.find((lv) => lv.value === v)?.value ?? DEFAULT_POST_FX.motionBlur
   } catch { /* 同上 */ }
+  try {
+    // 【'1'／'0' 是只有開關兩種時存的】1 是開著但沒選檔次
+    const v = localStorage.getItem(SOLID_SMOKE_KEY)
+    const like = solidSmokeLike(out)
+    out.solidSmoke = v === '0' ? 'off' : SOLID_SMOKE_LEVELS.find((lv) => lv.value === v)?.value
+      ?? (v === '1' && like === 'off' ? DEFAULT_POST_FX.solidSmoke : like)
+  } catch { /* 同上 */ }
   return out
 }
 
@@ -245,6 +275,7 @@ export function savePostFx(fx: PostFx): void {
       localStorage.setItem(ON_OFF_KEYS[k], fx[k] ? '1' : '0')
     }
     localStorage.setItem(MOTION_BLUR_KEY, fx.motionBlur)
+    localStorage.setItem(SOLID_SMOKE_KEY, fx.solidSmoke)
   } catch { /* 同上 */ }
 }
 
@@ -265,23 +296,27 @@ export type PresetName = 'ultra' | 'sharp' | 'balanced' | 'smooth' | 'fast'
  * 1.9 ms、多重取樣比 FXAA 多 1.4 ms，FXAA 約 0.1 ms；反光與自動曝光量不出來。動態模糊
  * 完整約 1 ms（空戰時鏡頭一直在轉，平常就是最壞情況）、物體約 0.5 ms。所以清晰以上
  * 動態模糊完整、平衡以下只留物體，流暢以下換 FXAA，極速再關光暈、動態模糊與立體煙，反光每一檔都開。
+ * 立體煙清晰以上用高、平衡用中、流暢用低。
  *
  * 【平衡＝沒設定過的各項】新玩家看到的是「平衡」，不是「自訂」
  */
 export const GRAPHICS_PRESETS: readonly { name: PresetName; labelKey: MessageKey; graphics: Readonly<Graphics> }[] = [
   {
     name: 'ultra', labelKey: 'settings.quality.ultra',
-    graphics: { pixelRatio: 2, antialias: 'msaa', fx: { ...DEFAULT_POST_FX, motionBlur: 'full' } },
+    graphics: { pixelRatio: 2, antialias: 'msaa', fx: { ...DEFAULT_POST_FX, motionBlur: 'full', solidSmoke: 'high' } },
   },
   {
     name: 'sharp', labelKey: 'settings.quality.sharp',
-    graphics: { pixelRatio: 1.5, antialias: 'msaa', fx: { ...DEFAULT_POST_FX, motionBlur: 'full' } },
+    graphics: { pixelRatio: 1.5, antialias: 'msaa', fx: { ...DEFAULT_POST_FX, motionBlur: 'full', solidSmoke: 'high' } },
   },
   { name: 'balanced', labelKey: 'settings.quality.balanced', graphics: { pixelRatio: 1, antialias: 'msaa', fx: DEFAULT_POST_FX } },
-  { name: 'smooth', labelKey: 'settings.quality.smooth', graphics: { pixelRatio: 0.75, antialias: 'fxaa', fx: DEFAULT_POST_FX } },
+  {
+    name: 'smooth', labelKey: 'settings.quality.smooth',
+    graphics: { pixelRatio: 0.75, antialias: 'fxaa', fx: { ...DEFAULT_POST_FX, solidSmoke: 'low' } },
+  },
   {
     name: 'fast', labelKey: 'settings.quality.fast',
-    graphics: { pixelRatio: 0.5, antialias: 'fxaa', fx: { ...DEFAULT_POST_FX, bloom: false, motionBlur: 'off', solidSmoke: false } },
+    graphics: { pixelRatio: 0.5, antialias: 'fxaa', fx: { ...DEFAULT_POST_FX, bloom: false, motionBlur: 'off', solidSmoke: 'off' } },
   },
 ]
 

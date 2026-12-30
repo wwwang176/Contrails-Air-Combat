@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  DEFAULT_ANTIALIAS, DEFAULT_POST_FX, DEFAULT_QUALITY, GRAPHICS_PRESETS, MOTION_BLUR_LEVELS,
-  effectsRequested, presetAvailable, presetGraphics, presetOf, readPostFx, savePostFx, type Graphics,
+  DEFAULT_ANTIALIAS, DEFAULT_POST_FX, DEFAULT_QUALITY, GRAPHICS_PRESETS, MOTION_BLUR_LEVELS, SOLID_SMOKE_LEVELS,
+  effectsRequested, presetAvailable, presetGraphics, presetOf, readPostFx, saveAntialias, savePostFx, saveQuality, type Graphics,
 } from '../../src/render/quality'
 import { en } from '../../src/i18n/en'
 import { zh } from '../../src/i18n/zh'
 
-const ALL_ON = { bloom: true, reflection: true, motionBlur: 'full', solidSmoke: true } as const
-const ALL_OFF = { bloom: false, reflection: false, motionBlur: 'off', solidSmoke: false } as const
+const ALL_ON = { bloom: true, reflection: true, motionBlur: 'full', solidSmoke: 'high' } as const
+const ALL_OFF = { bloom: false, reflection: false, motionBlur: 'off', solidSmoke: 'off' } as const
 
 describe('畫質預設', () => {
   it('五個預設由高到低，按鈕的字兩種語言都有', () => {
@@ -36,6 +36,12 @@ describe('畫質預設', () => {
     expect(GRAPHICS_PRESETS.map((p) => [p.name, p.graphics.fx.motionBlur])).toEqual([
       ['ultra', 'full'], ['sharp', 'full'], ['balanced', 'objects'], ['smooth', 'objects'], ['fast', 'off'],
     ])
+  })
+
+  it('立體煙火：清晰以上高、平衡中、流暢低、極速關；只差一檔也認得出來', () => {
+    expect(GRAPHICS_PRESETS.map((p) => p.graphics.fx.solidSmoke)).toEqual(['high', 'high', 'medium', 'low', 'off'])
+    const g = presetGraphics('balanced', 2, true)
+    expect(presetOf({ ...g, fx: { ...g.fx, solidSmoke: 'high' } }, 2, true)).toBe('custom')
   })
 
   it('只差動態模糊一檔也認得出來', () => {
@@ -121,9 +127,9 @@ describe('畫面效果細項的存檔', () => {
   it('沒存過照預設；存了照讀；壞值回預設', () => {
     useStore()
     expect(readPostFx()).toEqual(DEFAULT_POST_FX)
-    expect(DEFAULT_POST_FX).toEqual({ ...ALL_ON, motionBlur: 'objects' })
-    savePostFx({ bloom: false, reflection: true, motionBlur: 'objects', solidSmoke: false })
-    expect(readPostFx()).toEqual({ bloom: false, reflection: true, motionBlur: 'objects', solidSmoke: false })
+    expect(DEFAULT_POST_FX).toEqual({ ...ALL_ON, motionBlur: 'objects', solidSmoke: 'medium' })
+    savePostFx({ bloom: false, reflection: true, motionBlur: 'objects', solidSmoke: 'off' })
+    expect(readPostFx()).toEqual({ bloom: false, reflection: true, motionBlur: 'objects', solidSmoke: 'off' })
     store.set('gfx.bloom', 'x')
     expect(readPostFx().bloom).toBe(DEFAULT_POST_FX.bloom)
   })
@@ -140,6 +146,24 @@ describe('畫面效果細項的存檔', () => {
     for (const lv of MOTION_BLUR_LEVELS) {
       expect(zh[lv.labelKey].length).toBeGreaterThan(0)
       expect(en[lv.labelKey].length).toBeGreaterThan(0)
+    }
+  })
+
+  it('立體煙火各檔存得回來；沒存過檔次照其餘各項所屬的預設，關著的照關', () => {
+    useStore()
+    for (const lv of SOLID_SMOKE_LEVELS) {
+      savePostFx({ ...ALL_ON, solidSmoke: lv.value })
+      expect(readPostFx().solidSmoke).toBe(lv.value)
+    }
+    for (const p of GRAPHICS_PRESETS) {
+      const mine = presetGraphics(p.name, 1, true)
+      saveQuality(mine.pixelRatio); saveAntialias(mine.antialias); savePostFx(mine.fx)
+      store.delete('gfx.solidSmoke')
+      expect(readPostFx().solidSmoke).toBe(mine.fx.solidSmoke)
+      store.set('gfx.solidSmoke', '1')
+      expect(readPostFx().solidSmoke).toBe(p.name === 'fast' ? 'medium' : mine.fx.solidSmoke)
+      store.set('gfx.solidSmoke', '0')
+      expect(readPostFx().solidSmoke).toBe('off')
     }
   })
 

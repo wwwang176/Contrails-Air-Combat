@@ -2,7 +2,7 @@ import { LANGS, LANG_NAME, withLang, type Lang, type MessageKey } from '../i18n'
 import { applyStaticText } from '../i18n/dom'
 import {
   ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_POST_FX, DEFAULT_QUALITY, GRAPHICS_PRESETS, MOTION_BLUR_LEVELS,
-  POST_FX_LEVELS, QUALITY_LEVELS, solidSmokeAvailable,
+  POST_FX_LEVELS, QUALITY_LEVELS, SOLID_SMOKE_LEVELS, solidSmokeAvailable,
   antialiasNeedsReload, presetAvailable, presetGraphics, presetOf, qualityAvailable,
   type Antialias, type PostFx, type PresetName,
 } from '../render/quality'
@@ -209,8 +209,8 @@ export function createMenuSettings(
       draftFx.motionBlur, (v) => { draftFx = { ...draftFx, motionBlur: v }; drawSettingRows() })
     // 【手機一律平面的】按不下去
     optRow(el.solidSmoke,
-      POST_FX_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '', disabled: !effectsAvailable || !solidSmokeAvailable() })),
-      draftFx.solidSmoke && solidSmokeAvailable(), (v) => { draftFx = { ...draftFx, solidSmoke: v }; drawSettingRows() })
+      SOLID_SMOKE_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '', disabled: !effectsAvailable || !solidSmokeAvailable() })),
+      solidSmokeAvailable() ? draftFx.solidSmoke : 'off', (v) => { draftFx = { ...draftFx, solidSmoke: v }; drawSettingRows() })
     optRow(el.volume,
       VOLUME_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.db, sil: '' })),
       draftVolume, (v) => { draftVolume = v; drawSettingRows() })

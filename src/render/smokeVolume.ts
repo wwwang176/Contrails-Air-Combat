@@ -63,9 +63,16 @@ const FLAME = { wide: 0.7, every: 0.95, thin: 1.5, life: 2.7, from: 0.32 } as co
 const PUFF_FRAMES = 20
 /** 黑煙柱的寬度是資料的幾倍；高度不變。底部是 SLIM，越高越往外散，頂端再乘 SPREAD */
 const SLIM = 0.55, SPREAD = 1.9
-/** 煙的小圖最多算幾個像素（盒子疊幾層就算幾次），超過就畫小張一點：煙貼到臉上、螢幕解析度再高，成本都有上限。
- *  一級一級縮放，一級是 NOTCH 倍；COARSEST 是最小縮到畫面的幾倍 */
-const BUDGET = 190_000, COARSEST = 0.3, NOTCH = 0.88
+/** 煙的小圖一級一級縮放，一級是 NOTCH 倍 */
+const NOTCH = 0.88
+/** 一個檔次：小圖的邊長是畫面的幾倍；最多算幾個像素（盒子疊幾層就算幾次），超過就畫小張一點，煙貼到臉上、螢幕解析度再高，
+ *  成本都有上限；最小縮到畫面的幾倍；每幾格取一次樣 */
+interface Fineness { readonly scale: number; readonly budget: number; readonly coarsest: number; readonly stride: number }
+const LEVELS: Readonly<Record<'high' | 'medium' | 'low', Fineness>> = {
+  high: { scale: 1, budget: 900_000, coarsest: 0.45, stride: 2.2 },
+  medium: { scale: 0.5, budget: 190_000, coarsest: 0.3, stride: 3.3 },
+  low: { scale: 0.4, budget: 100_000, coarsest: 0.22, stride: 4 },
+}
 /** 排在水面與地面之後、其他半透明的東西（0 以上）之前 */
 const PASTE_ORDER = -0.5
 const DIR = new Vector3()
@@ -142,7 +149,7 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
     /** 有煙的範圍，畫面座標 */
     uRect: { value: new Vector4(-1, -1, 1, 1) },
     /** 每幾格取一次樣。放大能省時間，薄的邊緣會多出顆粒，靠貼回畫面時的 uBlur 抹平 */
-    uStride: { value: 3.3 },
+    uStride: { value: LEVELS.medium.stride },
     /** 凹處壓暗的強度：土、火球、水、小團、煙柱、白煙 */
     uRelief: { value: [0.9, 0.42, 0.30, 0.5, 0.42, 0.20] },
     /** 煙的濃度倍率，越大表面越實：土、火球、水、小團、煙柱、白煙 */
@@ -708,7 +715,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   }
   const full = new Vector2(), oldClear = new Color()
   /** 小圖的邊長是畫面的幾倍 */
-  const scale = { value: 0.5 }, budget = { value: BUDGET }
+  const scale = { value: LEVELS.medium.scale }, budget = { value: LEVELS.medium.budget }, coarsest = { value: LEVELS.medium.coarsest }
   /** 主畫面之前呼叫 */
   function prepare(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
     camera.updateMatrixWorld()
@@ -717,7 +724,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     if (!object.visible) { seenBefore = false; return }
     renderer.getDrawingBufferSize(full)
     const want = Math.sqrt(budget.value / Math.max(1, piled * full.x * full.y)) / scale.value
-    const ideal = Math.max(0, Math.log(Math.max(want, COARSEST / scale.value)) / Math.log(NOTCH))
+    const ideal = Math.max(0, Math.log(Math.max(want, coarsest.value / scale.value)) / Math.log(NOTCH))
     // 差超過大半級才換，不會在邊界來回跳
     if (Math.abs(ideal - notch) > 0.7) notch = Math.round(ideal)
     full.multiplyScalar(scale.value * NOTCH ** notch).ceil()
@@ -756,6 +763,12 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     renderer.setClearColor(oldClear, alpha)
     renderer.setRenderTarget(before)
   }
+  /** 換檔次。只動畫多細，已經在空中的煙照留 */
+  function refine(level: keyof typeof LEVELS): void {
+    const l = LEVELS[level]
+    scale.value = l.scale; budget.value = l.budget; coarsest.value = l.coarsest
+    uniforms.uStride.value = l.stride
+  }
   function flare(c: (typeof columns)[number]): void {
     const n = ++flares * 11, a = hash01(n) * Math.PI * 2, away = Math.sqrt(hash01(n + 1)) * 2.6 * c.size, wide = (22 + 9 * hash01(n + 2)) * c.size * FLAME.wide
     c.wait = FLAME.every * (0.6 + 0.8 * hash01(n + 3))
@@ -775,7 +788,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     return i
   }
   return {
-    object, prepare, scale, budget, halves, uniforms, columns: COLUMNS,
+    object, prepare, refine, scale, budget, halves, uniforms, columns: COLUMNS,
     /** 還沒散掉的高砲雲有幾朵 */
     get flakAlive() { return flakAlive },
     get load() { return piled }, get rows() { return target.height },
