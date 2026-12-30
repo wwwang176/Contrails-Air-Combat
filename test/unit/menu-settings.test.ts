@@ -37,7 +37,7 @@ function fixture(devicePixelRatio = 1) {
   vi.stubGlobal('window', { devicePixelRatio })
   const rows = {
     tab: new Element(), lang: new Element(), aimAssist: new Element(), preset: new Element(), quality: new Element(),
-    antialias: new Element(), volume: new Element(),
+    antialias: new Element(), volume: new Element(), hud: new Element(),
     bloom: new Element(), reflection: new Element(), motionBlur: new Element(), solidSmoke: new Element(),
     mouse: new Range(), mouseValue: { textContent: '' },
     control: new Element(), recenter: new Element(),
@@ -53,6 +53,7 @@ function fixture(devicePixelRatio = 1) {
     {
       onQuality: v => { events.push(['quality', v]); view.renderQuality(v) },
       onVolume: v => { events.push(['volume', v]); view.renderVolume(v) },
+      onHud: v => { events.push(['hud', v]); view.renderHud(v) },
       onAimAssist: v => { events.push(['assist', v]); view.renderAimAssist(v) },
       onMouseSensitivity: v => { events.push(['mouse', v]); view.renderMouseSensitivity(v) },
       onControl: (m, r) => { events.push(['control', m, r]); view.renderControl(m, r) },
@@ -410,6 +411,28 @@ describe('設定頁的操控方式與搖桿回中', () => {
     f.view.applySettings()
     f.view.commitReload()
     expect(f.events.map((e) => e[0])).toEqual(['control', 'reload'])
+  })
+})
+
+describe('設定頁的 HUD 開關', () => {
+  it('按確定才送；取消回到已套用的值；恢復預設是開；等重載確認的那一條路也送出', () => {
+    const f = fixture()
+    f.view.openSettings()
+    f.rows.hud.children[1]!.click()
+    f.view.openSettings()
+    expect(f.rows.hud.children[0]!.className).toBe('on')
+    f.rows.hud.children[1]!.click()
+    f.view.applySettings()
+    expect(f.events).toEqual([['hud', false]])
+    f.view.openSettings()
+    f.view.resetSettings()
+    expect(f.rows.hud.children[0]!.className).toBe('on')
+    f.view.renderEffectsAvailable(false)
+    f.rows.antialias.children[2]!.click()
+    f.view.applySettings()
+    f.view.commitReload()
+    expect(f.events.filter((e) => e[0] === 'hud')).toEqual([['hud', false], ['hud', true]])
+    expect(f.events.at(-1)![0]).toBe('reload')
   })
 })
 

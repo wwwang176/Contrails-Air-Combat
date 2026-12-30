@@ -266,6 +266,7 @@ export const zh = {
   'settings.motionBlur.full': '完整',
   'settings.motionBlur.objects': '物體',
   'settings.volume': '音量',
+  'settings.hud': 'HUD',
   'settings.assist': '瞄準輔助',
   'settings.mouse': '滑鼠／觸控靈敏度',
   'settings.control': '操控方式',

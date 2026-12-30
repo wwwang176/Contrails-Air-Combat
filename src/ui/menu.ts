@@ -77,6 +77,8 @@ export interface Menu {
   renderPostFx(fx: PostFx): void
   /** 同上，音量目前**已生效**的值（null 是關閉） */
   renderVolume(db: number | null): void
+  /** 同上，HUD 開關目前**已生效**的值 */
+  renderHud(on: boolean): void
   /** 同上，瞄準輔助目前**已生效**的值 */
   renderAimAssist(on: boolean): void
   /** 同上，滑鼠靈敏度目前**已生效**的倍率 */
@@ -201,6 +203,7 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
     solidSmoke: q('set-solid-smoke'),
     motionBlur: q('set-motion-blur'),
     volume: q('set-volume'),
+    hud: q('set-hud'),
     aimAssist: q('set-assist'),
     mouse: q('set-mouse') as HTMLInputElement,
     mouseValue: q('set-mouse-value'),
@@ -273,7 +276,7 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
 
   const {
     openSettings, applySettings, resetSettings, commitReload, cancelReload, drawSettingRows,
-    renderLang, renderQuality, renderAntialias, renderEffectsAvailable, renderPostFx, renderVolume, renderAimAssist,
+    renderLang, renderQuality, renderAntialias, renderEffectsAvailable, renderPostFx, renderVolume, renderHud, renderAimAssist,
     renderMouseSensitivity, renderControl, renderCockpitView,
   } = createMenuSettings(el, settings, reloadAsk, hooks, openOverlay, closeOverlay)
 
@@ -332,6 +335,7 @@ export function createMenu(root: HTMLElement, hooks: MenuHooks): Menu {
     renderAntialias,
     renderEffectsAvailable,
     renderPostFx,
+    renderHud,
     renderAimAssist,
     renderMouseSensitivity,
     renderControl,

@@ -963,3 +963,12 @@ describe('目標框的距離讀數', () => {
     expect(contactRangeLabel(0)).toBe('0.0 km')
   })
 })
+
+describe('玩家關掉 HUD', () => {
+  it('只留黑視與投彈鏡的暗角，上帝視角全空；開場導覽照舊', () => {
+    expect(hudWidgets(false, false, false, false)).toEqual(['gEffect'])
+    expect(hudWidgets(false, true, false, false)).toEqual(['gEffect', 'bombVignette'])
+    expect(hudWidgets(true, false, false, false)).toEqual([])
+    expect(hudWidgets(false, false, true, false)).toEqual(hudWidgets(false, false, true))
+  })
+})

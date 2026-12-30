@@ -117,14 +117,23 @@ export const BOMB: readonly HudWidget[] = [
 ]
 
 /**
- * 這一幀要畫哪些 widget，依序。
+ * 玩家在設定頁關掉 HUD 時還留著的：黑視與投彈鏡的暗角。它們是飛行員眼睛看到的樣子，不是資訊；
+ * 收掉的話，關 HUD 就不會黑視了
+ */
+const HIDDEN: readonly HudWidget[] = ['gEffect']
+const HIDDEN_BOMB: readonly HudWidget[] = ['gEffect', 'bombVignette']
+const NOTHING: readonly HudWidget[] = []
+
+/**
+ * 這一幀要畫哪些 widget，依序。`shown`：玩家開著 HUD；開場導覽的任務說明不受它影響。
  *
  * 【為什麼是純函數】canvas 在 node 環境驗不到，而「準星在上帝視角下絕不
  * 出現」是一條真的會壞、壞了又很難察覺的性質。抽出來就驗得到，順帶把
  * 繪製順序也釘進測試裡。
  */
-export function hudWidgets(godView: boolean, bombing = false, intro = false): readonly HudWidget[] {
+export function hudWidgets(godView: boolean, bombing = false, intro = false, shown = true): readonly HudWidget[] {
   if (intro) return INTRO
+  if (!shown) return godView ? NOTHING : bombing ? HIDDEN_BOMB : HIDDEN
   if (godView) return GOD
   return bombing ? BOMB : FULL
 }
@@ -198,6 +207,8 @@ export class Hud {
   private readonly ctx: CanvasRenderingContext2D
   private readonly maskCtx: CanvasRenderingContext2D
   private readonly layout: HudLayout = { width: 0, height: 0, cx: 0, cy: 0, unit: 0, scale: 1 }
+  /** 玩家開著 HUD（設定頁） */
+  shown = true
   /** 上一次寫進 style 的搖晃，已量化 */
   private shakeWritten = ''
 
@@ -241,7 +252,7 @@ export class Hud {
     const { ctx, maskCtx, layout: L } = this
     ctx.clearRect(0, 0, L.width, L.height)
     maskCtx.clearRect(0, 0, L.width, L.height)
-    for (const w of hudWidgets(f.godView, f.bombing, f.intro)) {
+    for (const w of hudWidgets(f.godView, f.bombing, f.intro, this.shown)) {
       WIDGET_DRAW[w](UNSHAKEN.includes(w) ? maskCtx : ctx, L, f, dt)
     }
     this.applyShake(f.shakeAngle, f.shakeX, f.shakeY)

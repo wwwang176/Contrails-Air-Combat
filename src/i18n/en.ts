@@ -264,6 +264,7 @@ export const en: Record<MessageKey, string> = {
   'settings.motionBlur.full': 'Full',
   'settings.motionBlur.objects': 'Objects',
   'settings.volume': 'Volume',
+  'settings.hud': 'HUD',
   'settings.assist': 'Aim assist',
   'settings.mouse': 'Mouse / touch sensitivity',
   'settings.control': 'Controls',

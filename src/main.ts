@@ -124,6 +124,7 @@ import { preloadLiveryVariants } from './render/geometry/buildAircraft'
 import { createCockpitView } from './app/cockpitView'
 import { createAircraftVisuals } from './render/aircraftVisuals'
 import { Hud } from './hud/Hud'
+import { readHud, saveHud } from './hud/hudPreferences'
 import { createAudioMeter, type AudioMeter } from './hud/audioMeter'
 import type { MeterSample } from './audio/meter'
 import { createHudFrame } from './hud/types'
@@ -510,6 +511,7 @@ function resetArena(): void {
 const hudCanvas = document.getElementById('hud') as HTMLCanvasElement
 const hudMaskCanvas = document.getElementById('hud-mask') as HTMLCanvasElement
 const hud = new Hud(hudCanvas, hudMaskCanvas)
+hud.shown = readHud()
 /**
  * 音訊錶。**預設關著** —— `__audioMeter(true)` 打開（見 `hud/audioMeter.ts`）。
  * 除錯用的疊圖，不進 `HudFrame`，也不吃暫停。
@@ -2534,6 +2536,11 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
     saveVolume(db)
     menu.renderVolume(db)
   },
+  onHud(on) {
+    hud.shown = on
+    saveHud(on)
+    menu.renderHud(on)
+  },
   onAimAssist(on) {
     aimAssist.enabled = on
     aimAssist.reset()
@@ -2584,6 +2591,7 @@ menu.renderAntialias(shownAntialias(readAntialias()))
 menu.renderEffectsAvailable(ctx.hdr !== null)
 menu.renderPostFx(readPostFx())
 menu.renderVolume(readVolume())
+menu.renderHud(hud.shown)
 menu.renderAimAssist(aimAssist.enabled)
 menu.renderMouseSensitivity(input.mouseSensitivity)
 menu.renderControl(input.controlMode, input.stickRecenter)

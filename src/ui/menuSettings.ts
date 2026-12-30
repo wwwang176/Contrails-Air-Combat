@@ -7,6 +7,7 @@ import {
   type Antialias, type PostFx, type PresetName,
 } from '../render/quality'
 import { DEFAULT_VOLUME_DB, VOLUME_LEVELS } from '../audio/volume'
+import { DEFAULT_HUD, HUD_LEVELS } from '../hud/hudPreferences'
 import { AIM_ASSIST_LEVELS, DEFAULT_AIM_ASSIST } from '../input/aimAssistPreferences'
 import { DEFAULT_MOUSE_SENSITIVITY, snapMouseSensitivity } from '../input/mouseSensitivity'
 import {
@@ -40,6 +41,8 @@ export interface MenuSettingsHooks {
   onPostFx(fx: PostFx): void
   /** 設定裡按了確定、音量有變。null 是關閉。呼叫端負責套用與記住 */
   onVolume(db: number | null): void
+  /** 設定裡按了確定、HUD 開關有變。呼叫端負責套用與記住 */
+  onHud(on: boolean): void
   /** 設定裡按了確定、瞄準輔助有變。呼叫端負責套用與記住 */
   onAimAssist(on: boolean): void
   /** 設定裡按了確定、滑鼠靈敏度有變。呼叫端負責套用與記住 */
@@ -78,6 +81,7 @@ interface SettingElements {
   readonly motionBlur: HTMLElement
   readonly solidSmoke: HTMLElement
   readonly volume: HTMLElement
+  readonly hud: HTMLElement
   /** 滑鼠靈敏度的拉桿（`<input type="range">`），範圍與步距寫在 index.html */
   readonly mouse: Pick<HTMLInputElement, 'value' | 'addEventListener'>
   /** 拉桿旁的讀數 */
@@ -112,6 +116,7 @@ export function createMenuSettings(
   let effectsAvailable = true
   let appliedFx: PostFx = { ...DEFAULT_POST_FX }
   let appliedVolume: number | null = DEFAULT_VOLUME_DB
+  let appliedHud = DEFAULT_HUD
   let appliedAssist = false
   let appliedMouse = DEFAULT_MOUSE_SENSITIVITY
   let appliedMode: ControlMode = DEFAULT_CONTROL_MODE
@@ -123,6 +128,7 @@ export function createMenuSettings(
   let draftAa = appliedAa
   let draftFx: PostFx = { ...appliedFx }
   let draftVolume: number | null = appliedVolume
+  let draftHud = appliedHud
   let draftAssist = appliedAssist
   let draftMouse = appliedMouse
   let draftMode = appliedMode
@@ -214,6 +220,9 @@ export function createMenuSettings(
     optRow(el.volume,
       VOLUME_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.db, sil: '' })),
       draftVolume, (v) => { draftVolume = v; drawSettingRows() })
+    optRow(el.hud,
+      HUD_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '' })),
+      draftHud, (v) => { draftHud = v; drawSettingRows() })
     optRow(el.control,
       CONTROL_MODES.map((m) => ({ labelKey: m.labelKey, value: m.value, sil: '' })),
       draftMode, (v) => { draftMode = v; drawSettingRows() })
@@ -240,6 +249,7 @@ export function createMenuSettings(
     draftAa = appliedAa
     draftFx = { ...appliedFx }
     draftVolume = appliedVolume
+    draftHud = appliedHud
     draftAssist = appliedAssist
     draftMouse = appliedMouse
     draftMode = appliedMode
@@ -260,6 +270,7 @@ export function createMenuSettings(
     draftAa = DEFAULT_ANTIALIAS
     if (effectsAvailable) draftFx = { ...DEFAULT_POST_FX }
     draftVolume = DEFAULT_VOLUME_DB
+    draftHud = DEFAULT_HUD
     draftAssist = DEFAULT_AIM_ASSIST
     draftMouse = DEFAULT_MOUSE_SENSITIVITY
     draftMode = DEFAULT_CONTROL_MODE
@@ -293,6 +304,7 @@ export function createMenuSettings(
     if (draftAa !== appliedAa) hooks.onAntialias(draftAa)
     if (fxChanged()) hooks.onPostFx({ ...draftFx })
     if (draftVolume !== appliedVolume) hooks.onVolume(draftVolume)
+    if (draftHud !== appliedHud) hooks.onHud(draftHud)
     if (draftAssist !== appliedAssist) hooks.onAimAssist(draftAssist)
     if (draftMouse !== appliedMouse) hooks.onMouseSensitivity(draftMouse)
     if (controlChanged()) hooks.onControl(draftMode, draftRecenter)
@@ -314,6 +326,7 @@ export function createMenuSettings(
     if (draftQuality !== appliedQuality) hooks.onQuality(draftQuality)
     if (fxChanged()) hooks.onPostFx({ ...draftFx })
     if (draftVolume !== appliedVolume) hooks.onVolume(draftVolume)
+    if (draftHud !== appliedHud) hooks.onHud(draftHud)
     if (draftAssist !== appliedAssist) hooks.onAimAssist(draftAssist)
     if (draftMouse !== appliedMouse) hooks.onMouseSensitivity(draftMouse)
     if (controlChanged()) hooks.onControl(draftMode, draftRecenter)
@@ -358,6 +371,12 @@ export function createMenuSettings(
     drawSettingRows()
   }
 
+  function renderHud(on: boolean): void {
+    appliedHud = on
+    draftHud = on
+    drawSettingRows()
+  }
+
   function renderAimAssist(on: boolean): void {
     appliedAssist = on
     draftAssist = on
@@ -394,7 +413,7 @@ export function createMenuSettings(
 
   return {
     openSettings, applySettings, resetSettings, commitReload, cancelReload, drawSettingRows,
-    renderLang, renderQuality, renderAntialias, renderEffectsAvailable, renderPostFx, renderVolume, renderAimAssist,
+    renderLang, renderQuality, renderAntialias, renderEffectsAvailable, renderPostFx, renderVolume, renderHud, renderAimAssist,
     renderMouseSensitivity, renderControl, renderCockpitView,
   }
 }

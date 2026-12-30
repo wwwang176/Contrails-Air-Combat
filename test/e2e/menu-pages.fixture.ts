@@ -33,6 +33,7 @@ export function mount() {
     onAntialias(antialias) { events.push(['aa', antialias]) },
     onPostFx(fx) { events.push(['postFx', fx]) },
     onVolume(value) { events.push(['volume', value]) },
+    onHud(value) { events.push(['hud', value]) },
     onAimAssist(value) { events.push(['assist', value]) },
     onMouseSensitivity(value) { events.push(['mouse', value]) },
     onControl(mode, recenter) { events.push(['control', mode, recenter]) },
