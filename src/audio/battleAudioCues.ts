@@ -33,7 +33,7 @@ export function createBattleAudioCues(
     clear, reset,
   }
 
-  /** 一幀最多 8 步、每步幾類事件 —— 512 筆夠寬，滿了丟新的 */
+  /** 一幀最多 12 步、每步幾類事件 —— 512 筆夠寬，滿了丟新的 */
   const cues = createCueQueue(512)
 
   /** 自己被子彈打中時，另外播一下機身受創的機率 */

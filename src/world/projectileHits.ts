@@ -13,7 +13,7 @@ import {
 import { ownerShipIndex, type Projectiles } from './Projectiles'
 import { pushImpact, type ImpactEvents } from './events'
 import { pushDamage, type DamageEvents } from './damage'
-import { CullIndex } from './cull'
+import { CullIndex, GroundCull } from './cull'
 import { landHitT, type LandField } from './occlusion'
 import { normalAt, type SurfaceNormal } from './heightfield'
 import {
@@ -131,6 +131,7 @@ export class ProjectileHits {
   /** 地上飛機的結果獨立保存，避免覆寫同一發彈對空中飛機的候選命中。 */
   private readonly groundHit = createHitResult()
   private readonly cull = new CullIndex()
+  private readonly groundCull = new GroundCull()
 
   ensure(capacity: number): void {
     this.cull.ensure(capacity)
@@ -181,6 +182,10 @@ export class ProjectileHits {
     const ships = world.ships
     const targets = world.groundTargets
     const balloons = world.balloons
+    // 【在迴圈外更新一次】結算途中目標不會移動，只會死
+    const ground = this.groundCull
+    if (targets.length > 0 && p.live > 0) ground.refresh(targets)
+    const groundReach = ground.rMax
 
     for (let i = 0; i < p.capacity; i++) {
       const owner = p.owner[i]!
@@ -347,10 +352,15 @@ export class ProjectileHits {
       // 包圍球半徑照停放的盒 —— 它包得住 P-51 的部位盒（8.279 < 8.284 m）
       if (!ghost && targets.length > 0) {
         let hitTarget: GroundTarget | null = null
+        let hitIndex = -1
         let hitPart: HitPart | null = null
         let targetFaceAxis = -1
         let targetFaceSign = 0
-        for (let k = 0; k < targets.length; k++) {
+        // 【只看 x 視窗裡的】窗外的離線段比最大的包圍球還遠，不可能被打中
+        const groundHi = (ax > bx ? ax : bx) + groundReach
+        for (let g = ground.lowerBound((ax < bx ? ax : bx) - groundReach); g < ground.count; g++) {
+          if (ground.x[g]! > groundHi) break
+          const k = ground.order[g]!
           const t = targets[k]!
           if (!t.alive) continue
           if ((t.team === 'blue' ? 0 : 1) === ownerTeam) continue
@@ -362,10 +372,11 @@ export class ProjectileHits {
             s0.set(ax, ay, az)
             s1.set(bx, by, bz)
             if (!hitAircraft(t.airframe.hitBoxes, AF_POS, AF_QUAT, s0, s1, this.groundHit)) continue
-            if (this.groundHit.t >= bestT) continue
+            if (this.groundHit.t > bestT || (this.groundHit.t === bestT && k >= hitIndex)) continue
             bestT = this.groundHit.t
             victim = null
             hitTarget = t
+            hitIndex = k
             hitPart = this.groundHit.part
             continue
           }
@@ -374,10 +385,13 @@ export class ProjectileHits {
           const b = S.v[1]!.set(bx, by, bz).sub(t.position).applyQuaternion(SHIP_INV)
           for (const box of t.unit.hull) {
             const tt = segmentBox(a.x, a.y, a.z, b.x, b.y, b.z, box, FACE)
-            if (tt === NO_HIT || tt >= bestT) continue
+            // 【同時碰到兩台取編號小的】走訪照 x 排序，不補這一條的話，車挪一下位置就換一台中彈。
+            // 還沒打中地面目標時 `hitIndex` 是 −1：與飛機、船同時碰到的讓給它們
+            if (tt === NO_HIT || tt > bestT || (tt === bestT && k >= hitIndex)) continue
             bestT = tt
             victim = null
             hitTarget = t
+            hitIndex = k
             hitPart = null
             targetFaceAxis = FACE.axis
             targetFaceSign = FACE.sign

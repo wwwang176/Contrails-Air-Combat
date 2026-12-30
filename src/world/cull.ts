@@ -123,3 +123,67 @@ export class CullIndex {
     return lo
   }
 }
+
+/** `GroundCull` 要的最少欄位 */
+interface Placed { readonly position: { readonly x: number }; readonly radius: number }
+
+/**
+ * 地面目標的粗篩索引：編號依 x 排序，彈丸只看線段兩側 `rMax` 以內的那幾台。
+ *
+ * 【順序留到下一步】一關有上百個地面目標，而且幾乎都不動。`CullIndex` 每步從編號順序重排，
+ * 目標一多就是平方的搬移；這裡只換 x、再把少數移動過的那幾台挪到位。
+ *
+ * 【死的、藏著的、同隊的都收】一步之內就會有目標被打掉，資格由呼叫端逐一現查。
+ *
+ * 【x 用雙精度】呼叫端拿它直接夾視窗；單精度的捨入會讓剛好擦到邊的那一台掉出去
+ */
+export class GroundCull {
+  /** 依 x 遞增。只有前 `count` 格有效 */
+  x = new Float64Array(0)
+  /** 對應的目標編號（傳進來那個陣列的索引） */
+  order = new Int32Array(0)
+  count = 0
+  /** 最大的包圍球半徑，m。視窗的半寬 */
+  rMax = 0
+
+  /** 照目標現在的位置更新。每個物理步在判定之前呼叫一次；只有目標數變了才配置 */
+  refresh(targets: readonly Placed[]): void {
+    const n = targets.length
+    if (n !== this.count) {
+      if (n > this.order.length) {
+        this.x = new Float64Array(n)
+        this.order = new Int32Array(n)
+      }
+      for (let i = 0; i < n; i++) this.order[i] = i
+      this.count = n
+    }
+    const { x, order } = this
+    let rMax = 0
+    for (let i = 0; i < n; i++) {
+      const k = order[i]!, t = targets[k]!, tx = t.position.x
+      if (t.radius > rMax) rMax = t.radius
+      let j = i - 1
+      while (j >= 0 && x[j]! > tx) {
+        x[j + 1] = x[j]!
+        order[j + 1] = order[j]!
+        j--
+      }
+      x[j + 1] = tx
+      order[j + 1] = k
+    }
+    this.rMax = rMax
+  }
+
+  /** 第一個 `x >= value` 的槽位；全部都小於時回傳 `count` */
+  lowerBound(value: number): number {
+    const x = this.x
+    let lo = 0
+    let hi = this.count
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (x[mid]! < value) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
+}

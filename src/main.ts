@@ -1790,7 +1790,8 @@ function logTelemetry(): void {
   )
 }
 
-const loop = new FixedStepAccumulator({ stepHz: 240, maxSubsteps: 8, maxFrameSeconds: MAX_FRAME_SECONDS })
+// 【上限 12 步】20 fps 以上世界照原速走，更慢才變成慢動作
+const loop = new FixedStepAccumulator({ stepHz: 240, maxSubsteps: 12, maxFrameSeconds: MAX_FRAME_SECONDS })
 let lastTime = performance.now()
 let elapsed = 0
 const {
@@ -1927,7 +1928,7 @@ function drawBattle(): void {
  *
  * @param frameSeconds 這一幀的時間。餵物理迴圈、上帝視角的移動與 HUD
  * @param worldSeconds 這一幀世界前進的時間（`loop.worldSeconds`）。煙、火、
- *   爆炸、殘骸、尾流、螺旋槳與鏡頭吃這個 —— 低於 30 fps 時世界變慢，它們
+ *   爆炸、殘骸、尾流、螺旋槳與鏡頭吃這個 —— 低於 20 fps 時世界變慢，它們
  *   要一起慢，否則在慢的電腦上特效比世界快
  */
 function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
@@ -2679,7 +2680,7 @@ function frame(now: number) {
       // `instanceof` 推導、編制每步重算是同一條紀律）。
       //
       // 【`elapsed` 也要一起慢】海浪與地形讀的就是它，見 `timeScale` 的註解。
-      // 低於 30 fps 時物理丟時間，它也丟同樣多（`worldSeconds`）
+      // 低於 20 fps 時物理丟時間，它也丟同樣多（`worldSeconds`）
       sinceBattleEnd = battle.outcome === 'fighting' ? 0 : sinceBattleEnd + frameSeconds
       const scale = timeScale(battle.outcome, sinceBattleEnd)
       const sim = frameSeconds * scale
