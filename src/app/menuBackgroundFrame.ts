@@ -12,6 +12,7 @@ import type { createWakes } from '../render/wake'
 import type { createGroundFires } from '../render/groundFires'
 import type { createShipFires } from '../render/shipFires'
 import type { createFireCrowd } from '../render/fireCrowd'
+import type { SolidEffects } from '../render/solidEffects'
 import { DAY_PALETTES } from '../render/timeOfDay'
 import { applyFlash, stepStorm } from '../render/storm'
 
@@ -30,6 +31,8 @@ export interface MenuBackgroundFrameDeps {
   readonly shipFires: ReturnType<typeof createShipFires>
   readonly wakes: ReturnType<typeof createWakes>
   readonly noShips: readonly Ship[]
+  /** 立體的爆炸與火。省略 = 一律平面的 */
+  readonly solid?: Pick<SolidEffects, 'fires' | 'prepare'>
   readonly emitFirePuff: (x: number, y: number, z: number) => void
   readonly rainGroundAt: (x: number, z: number) => number
   readonly updateFireCrowd: typeof import('../render/fireCrowd').updateFireCrowd
@@ -46,7 +49,7 @@ export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
   const {
     ctx, menuReel, getTerrain, getTerrainKind, sceneWeather, stepEffects, spray, vortex,
     steamEmission, fireCrowd, groundFires, shipFires, wakes, noShips, emitFirePuff,
-    rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, updateLensRain, motionMovers,
+    rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, updateLensRain, motionMovers, solid,
   } = deps
 
   return function drawMenuBackground(frameSeconds: number, elapsed: number): void {
@@ -65,7 +68,7 @@ export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
     // 短片投下的炸彈點的地面火、魚雷的航跡。【擠在一起的火少冒煙】短片的地面火也要
     // 照密度節流，不然一串炸彈的火全速冒煙；戰鬥的船火池在選單裡是空的
     updateFireCrowd(fireCrowd, groundFires, shipFires, noShips, fx)
-    stepGroundFires(groundFires, fx, emitFirePuff, fireCrowd.ground)
+    stepGroundFires(groundFires, fx, emitFirePuff, fireCrowd.ground, solid?.fires(noShips, fx)?.ground)
     wakes.bindOcean(terrain.oceanHeight)
     wakes.step(fx, elapsed, terrain.heightAt)
     terrain.update(elapsed, ctx.camera.position.x, ctx.camera.position.z)
@@ -81,6 +84,7 @@ export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
     menuReel.fillMovers(motionMovers)
     if (menuReel.preparing) return
     updateLensRain(fx)
+    solid?.prepare(ctx.camera)
     ctx.draw(ctx.scene, ctx.camera)
   }
 }

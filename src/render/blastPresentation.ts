@@ -14,7 +14,8 @@ import {
   blastFireRadius, emitBlast, scaleBlast, type BlastParams, type BlastPools,
 } from './blast'
 import { MORTAR_BLAST } from './mortarBlast'
-import type { createMuzzleBlast } from './muzzleBlast'
+import type { MuzzleKind, createMuzzleBlast } from './muzzleBlast'
+import type { SolidEffects } from './solidEffects'
 import { BLAST_DEBRIS_COLOR, type createDebris } from './debris'
 import { lightGroundFire, type createGroundFires } from './groundFires'
 import type { createBlastLights } from './blastLights'
@@ -35,6 +36,8 @@ export interface BlastPresentationPools {
   readonly groundFires: ReturnType<typeof createGroundFires>
   readonly fireClouds: Pick<FireClouds, 'burst'>
   readonly dirtBursts: Pick<FireClouds, 'burst'>
+  /** 立體的爆炸。省略 = 一律平面的 */
+  readonly solid?: Pick<SolidEffects, 'active' | 'splash' | 'muzzle'>
 }
 
 /**
@@ -66,6 +69,12 @@ const REEL_BOMB_SCALE = 0.8
 /** 炸彈打中船或建築的火球：未放大（倍率 1）時的半徑，m，見 `AIR_CLOUD_RADIUS` */
 const BOMB_CLOUD_RADIUS = 12
 
+/** 飛機墜地、地面目標炸毀的立體火球半徑，m */
+const CRASH_CLOUD_RADIUS = 14, KILL_CLOUD_RADIUS = 12
+
+/** 魚雷炸開噴出的碎片：兩把，第二把快一點；立體水柱的火花半徑，m */
+const TORPEDO_DEBRIS = [0.8, 1.05] as const, TORPEDO_SPARKS = 16
+
 /** 炸彈落在陸地掀起的土：未放大時的半徑，m。基準彈（500 lb）的土柱約五十公尺高 */
 const BOMB_DIRT_RADIUS = 14
 
@@ -85,7 +94,7 @@ const REEL_TORPEDO_SPLASH = 0.004
 /** 戰鬥與選單共用爆炸呈現。建立一次；配方暫存與種子跨換場保留。
  * 地形、時間與事件由呼叫端傳入，不持有戰局，也不在事件迴圈配置物件。 */
 export function createBlastPresentation({
-  BLAST_POOLS, cameraPosition, cameraShake, blastLights, muzzleBlast, blastSparks, debris, groundFires, fireClouds, dirtBursts,
+  BLAST_POOLS, cameraPosition, cameraShake, blastLights, muzzleBlast, blastSparks, debris, groundFires, fireClouds, dirtBursts, solid,
 }: BlastPresentationPools) {
   let gunLostSeed = 0
 
@@ -107,8 +116,8 @@ export function createBlastPresentation({
   let mortarSeed = 0
 
   /** 砲口小爆炸搭配短暫近距離閃光與微震；音效由原本的開火事件處理。 */
-  function emitMuzzleBlast(x: number, y: number, z: number, dx: number, dy: number, dz: number, scale = 1): void {
-    muzzleBlast.emit(x, y, z, dx, dy, dz, scale)
+  function emitMuzzleBlast(x: number, y: number, z: number, dx: number, dy: number, dz: number, scale = 1, kind: MuzzleKind = 'plain'): void {
+    if (solid?.muzzle(x, y, z, dx, dy, dz, scale, kind) !== true) muzzleBlast.emit(x, y, z, dx, dy, dz, scale)
     blastLights.flashMuzzle(x, y, z, cameraPosition, scale)
     addCannonShake(cameraShake, 'muzzle', x, y, z, cameraPosition)
   }
@@ -164,7 +173,8 @@ export function createBlastPresentation({
       // 揚塵會浮著
       // 【空中那一份繼承母機速度】墜地的不繼承 —— 它已經撞停了
       const seed = (e * 131 + Math.round(time * 60)) | 0
-      if (onLand) emitBlast(BLAST_POOLS, LAND_BLAST, x, ground, z, seed)
+      if (onLand && solid?.active === true) fireClouds.burst(x, ground, z, 0, 0, 0, CRASH_CLOUD_RADIUS, seed, true)
+      else if (onLand) emitBlast(BLAST_POOLS, LAND_BLAST, x, ground, z, seed)
       else {
         const k = KILL_BLAST_INHERIT
         fireClouds.burst(x, y, z, d[o + 3]! * k, d[o + 4]! * k, d[o + 5]! * k, AIR_CLOUD_RADIUS, seed)
@@ -172,6 +182,12 @@ export function createBlastPresentation({
       addShake(cameraShake, x, onLand ? ground : y, z, KILL_SHAKE, cameraPosition)
       blastLights.flash(x, onLand ? ground : y, z, KILL_SHAKE, cameraPosition)
     }
+  }
+
+  /** 地面目標炸毀的那一團 */
+  function landKill(x: number, y: number, z: number, seed: number): void {
+    if (solid?.active === true) fireClouds.burst(x, y, z, 0, 0, 0, KILL_CLOUD_RADIUS, seed, true)
+    else emitBlast(BLAST_POOLS, LAND_BLAST, x, y, z, seed, 0, 0, 0)
   }
 
   /**
@@ -193,8 +209,7 @@ export function createBlastPresentation({
       //
       // 【不能改看 `ny`】那一格是兇手的座位索引，玩家投的彈也是非負的
       if (d[o + 5]! === 0) {
-        emitBlast(BLAST_POOLS, LAND_BLAST, d[o]!, d[o + 1]!, d[o + 2]!,
-          (e * 97 + Math.round(time * 60)) | 0, 0, 0, 0)
+        landKill(d[o]!, d[o + 1]!, d[o + 2]!, (e * 97 + Math.round(time * 60)) | 0)
         // 【炸彈擊毀的不搖第二次】同一個理由：那一顆的落點事件已經搖過
         addShake(cameraShake, d[o]!, d[o + 1]!, d[o + 2]!, GROUND_KILL_SHAKE, cameraPosition)
         blastLights.flash(d[o]!, d[o + 1]!, d[o + 2]!, GROUND_KILL_SHAKE, cameraPosition)
@@ -238,7 +253,7 @@ export function createBlastPresentation({
       const seed = (e * 197 + Math.round(time * 60)) | 0
       if (kind > 1.5) fireClouds.burst(d[o]!, d[o + 1]!, d[o + 2]!, 0, 0, 0, BOMB_CLOUD_RADIUS * vis, seed, true)
       else if (kind < 0.5) dirtBursts.burst(d[o]!, d[o + 1]!, d[o + 2]!, 0, 0, 0, BOMB_DIRT_RADIUS * vis, seed)
-      else emitBlast(BLAST_POOLS, SCALED_BLAST, d[o]!, d[o + 1]!, d[o + 2]!, seed)
+      else if (solid?.splash(d[o]!, d[o + 1]!, d[o + 2]!, scale, false, seed) !== true) emitBlast(BLAST_POOLS, SCALED_BLAST, d[o]!, d[o + 1]!, d[o + 2]!, seed)
       addShake(cameraShake, d[o]!, d[o + 1]!, d[o + 2]!, ordnanceShakeScale(scale), cameraPosition)
       blastLights.flash(d[o]!, d[o + 1]!, d[o + 2]!, scale, cameraPosition)
       // 碎片與擊墜共用同一個池；散射速度跟著火球的大小走
@@ -264,6 +279,19 @@ export function createBlastPresentation({
   }
 
   /**
+   * 魚雷的立體水柱。它蓋住火球，所以碎片拖著煙往外噴、火花從水面上噴。回 false 時呼叫端放平面的
+   */
+  function solidTorpedo(x: number, y: number, z: number, scale: number, seed: number, elapsed: number): boolean {
+    if (solid?.splash(x, y, z, scale, true, seed) !== true) return false
+    const cam = cameraPosition
+    for (let k = 0; k < TORPEDO_DEBRIS.length; k++) {
+      debris.burst(x, y + 3, z, BLAST_DEBRIS_COLOR, seed * 2 + k, TORPEDO_DEBRIS[k]!)
+      blastSparks.burst(x, y + 5, z, y - 0.5, TORPEDO_SPARKS * scale, true, seed * 2 + k, elapsed, cam.x, cam.y, cam.z)
+    }
+    return true
+  }
+
+  /**
    * 魚雷引爆。`nx` 是 0 撞岸／1 撞船，兩者共用同一份水冠配方。
    *
    * 【爆點抬到水面】事件的 y 是定深（−1 m）—— 水柱從那裡長的話，整根的底部
@@ -280,9 +308,10 @@ export function createBlastPresentation({
       scaleBlast(TORPEDO_BLAST, scale * scale * scale, SCALED_BLAST)
       const y = Number.isFinite(w) ? w : d[o + 1]!
       const seed = (e * 211 + Math.round(time * 60)) | 0
-      emitBlast(BLAST_POOLS, SCALED_BLAST, x, y, z, seed)
       addShake(cameraShake, x, y, z, ordnanceShakeScale(scale), cameraPosition)
       blastLights.flash(x, y, z, scale, cameraPosition)
+      if (solidTorpedo(x, y, z, scale, seed, elapsed)) continue
+      emitBlast(BLAST_POOLS, SCALED_BLAST, x, y, z, seed)
       // 碎片從水面往上拋；與擊墜共用同一個池
       debris.burst(x, y, z, BLAST_DEBRIS_COLOR, seed, blastDebrisSpeed())
       burstSparks(x, y, z, terrain, elapsed)
@@ -312,7 +341,7 @@ export function createBlastPresentation({
     const vis = BOMB_BLAST_SIZE * REEL_BOMB_SCALE
     scaleBlast(water ? WATER_BLAST : LAND_BLAST, vis * vis * vis, SCALED_BLAST)
     const seed = (reelBlastSeed = (reelBlastSeed + 197) | 0)
-    if (water) emitBlast(BLAST_POOLS, SCALED_BLAST, x, y, z, seed)
+    if (water) { if (solid?.splash(x, y, z, REEL_BOMB_SCALE, false, seed) !== true) emitBlast(BLAST_POOLS, SCALED_BLAST, x, y, z, seed) }
     else dirtBursts.burst(x, y, z, 0, 0, 0, BOMB_DIRT_RADIUS * vis, seed)
     blastLights.flash(x, y, z, REEL_BOMB_SCALE, cameraPosition)
     debris.burst(x, y, z, BLAST_DEBRIS_COLOR, seed, blastDebrisSpeed())
@@ -332,8 +361,9 @@ export function createBlastPresentation({
     // 與 `emitTorpedoBlasts` 同一套，尺度取基準
     scaleBlast(TORPEDO_BLAST, 1, SCALED_BLAST)
     const seed = (reelBlastSeed = (reelBlastSeed + 223) | 0)
-    emitBlast(BLAST_POOLS, SCALED_BLAST, x, 0, z, seed)
     blastLights.flash(x, 0, z, 1, cameraPosition)
+    if (solidTorpedo(x, 0, z, 1, seed, elapsed)) return
+    emitBlast(BLAST_POOLS, SCALED_BLAST, x, 0, z, seed)
     debris.burst(x, 0, z, BLAST_DEBRIS_COLOR, seed, blastDebrisSpeed())
     burstSparks(x, 0, z, terrain, elapsed)
   }
@@ -378,7 +408,7 @@ export function createBlastPresentation({
 
   function reelGroundKill(x: number, y: number, z: number, fires: number): void {
     // 與 `emitGroundKills` 同一套：落地的火、閃光；火點沿黃金角撒在半徑 8 m 內
-    emitBlast(BLAST_POOLS, LAND_BLAST, x, y, z, (reelBlastSeed = (reelBlastSeed + 97) | 0))
+    landKill(x, y, z, (reelBlastSeed = (reelBlastSeed + 97) | 0))
     blastLights.flash(x, y, z, GROUND_KILL_SHAKE, cameraPosition)
     for (let k = 0; k < fires; k++) {
       const r = fires === 1 ? 0 : 8 * Math.sqrt((k + 0.5) / fires)

@@ -18,6 +18,13 @@ export const MUZZLE_SMOKE_LIFE_SCALE = 3
 const CAPACITY = 80
 const PROFILE = [0.55, 0.85, 1, 0.65, 0.3] as const
 
+/** 砲口的樣子：普通、有制退器（火藥氣體往兩側導）、艦砲 */
+export type MuzzleKind = 'plain' | 'braked' | 'naval'
+
+export function muzzleKindOf(id: GroundUnitId): MuzzleKind {
+  return id === 'atGun' || id === 'panzer4' || id === 'tiger' ? 'braked' : 'plain'
+}
+
 /** 相對於 90 mm 的視覺尺度；不代表物理裝藥量。0 表示不使用直射砲火。 */
 export function groundCannonScale(id: GroundUnitId): number {
   switch (id) {

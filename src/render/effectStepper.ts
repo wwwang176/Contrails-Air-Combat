@@ -8,9 +8,16 @@ import type { SmokeTrails } from './smokeTrails'
 import type { createFirePuff } from './firePuff'
 import type { createSplashes } from './splash'
 import type { createTerrain } from './terrain'
+import type { SolidEffects } from './solidEffects'
 
 type EffectTerrain = Pick<ReturnType<typeof createTerrain>, 'heightAt' | 'waterAt'>
 type StepEffect = Pick<Particles, 'step'>
+
+/** 殘骸落水的立體水柱是基準彈的幾倍 */
+const WRECK_SPLASH_SCALE = 0.5
+
+/** 沒接立體特效時：全部走平面的 */
+const NO_SOLID = { step() {}, splash: () => false }
 
 export interface EffectStepPools {
   readonly sparks: StepEffect
@@ -39,13 +46,15 @@ export interface EffectStepPools {
   readonly blastLights: StepEffect
   readonly fireClouds: StepEffect
   readonly dirtBursts: StepEffect
+  /** 立體的爆炸、火與煙。要拿到這一幀的殘骸位置，所以排在殘骸之後 */
+  readonly solid?: StepEffect & Pick<SolidEffects, 'splash'>
 }
 
 /** 管理共用特效的步進與事件傳遞順序。池與回呼只綁定一次，不持有戰局或地形。 */
 export function createEffectStepper({
   sparks, dirt, blastSparks, wrecks, debris, emitWreckFirePuff, debrisTrails, spray, BLAST_POOLS,
   splashes, fireball, steam, shipFireSmoke, wreckFireSmoke, blastJets,
-  blastChunks, blastGlow, muzzleBlast, blastEmber, blastSmoke, blastDust, blastMist, flakBursts, blastLights, fireClouds, dirtBursts,
+  blastChunks, blastGlow, muzzleBlast, blastEmber, blastSmoke, blastDust, blastMist, flakBursts, blastLights, fireClouds, dirtBursts, solid = NO_SOLID,
 }: EffectStepPools) {
   /**
    * 殘骸、零件與爆炸那一組池子的一幀。**戰鬥與選單的短片共用。**
@@ -91,8 +100,9 @@ export function createEffectStepper({
       const d = wrecks.sprayEvents.data
       for (let e = 0; e < wrecks.sprayEvents.count; e++) {
         const o = e * IMPACT_STRIDE
-        emitBlast(BLAST_POOLS, WRECK_WATER_BLAST, d[o]!, d[o + 1]!, d[o + 2]!,
-          (e * 173 + Math.round(seedTime * 60)) | 0)
+        const seed = (e * 173 + Math.round(seedTime * 60)) | 0
+        if (solid.splash(d[o]!, d[o + 1]!, d[o + 2]!, WRECK_SPLASH_SCALE, false, seed) === true) continue
+        emitBlast(BLAST_POOLS, WRECK_WATER_BLAST, d[o]!, d[o + 1]!, d[o + 2]!, seed)
       }
     }
     emitSpray(spray, debris.sprayEvents, DEBRIS_SPRAY_COUNT)
@@ -120,6 +130,7 @@ export function createEffectStepper({
     blastMist.step(worldSeconds)
     fireClouds.step(worldSeconds)
     dirtBursts.step(worldSeconds)
+    solid.step(worldSeconds)
     flakBursts.step(worldSeconds)
     // 【畫面時間】閃光是純表現，與火花、火球同一條
     blastLights.step(worldSeconds)

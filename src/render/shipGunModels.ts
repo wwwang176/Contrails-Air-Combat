@@ -3,10 +3,11 @@ import type { Ship } from '../world/ships'
 import { gunBarrelIndex } from '../weapons/gunMount'
 import { FLASH_SECONDS } from '../weapons/muzzleFlash'
 import { crossFlare, createMuzzleMaterial } from './muzzle'
+import type { MuzzleKind } from './muzzleBlast'
 import { SHIP_GUN_PREFIX } from './geometry/shipGuns'
 import { batchShipGunMeshes } from './shipGunBatch'
 
-export type ShipGunShot = (x: number, y: number, z: number, dx: number, dy: number, dz: number, scale: number) => void
+export type ShipGunShot = (x: number, y: number, z: number, dx: number, dy: number, dz: number, scale: number, kind: MuzzleKind) => void
 
 /** 各場景共用快取模型，並自行管理繪製批次與槍口火光。 */
 export function createShipGunModels(ships: readonly Ship[], hulls: readonly Object3D[]) {
@@ -69,7 +70,7 @@ export function createShipGunModels(ships: readonly Ship[], hulls: readonly Obje
             direction.set(0, 0, -1).transformDirection(barrel.matrixWorld)
             position.copy(mount.muzzles[gunBarrelIndex(shot, mount.muzzles.length)]!).applyMatrix4(barrel.matrixWorld)
             // 只調整視覺尺寸；共用地面火砲有容量上限的火焰、煙霧與光源池。
-            onShot(position.x, position.y, position.z, direction.x, direction.y, direction.z, 1.25)
+            onShot(position.x, position.y, position.z, direction.x, direction.y, direction.z, 1.25, 'naval')
           }
           continue
         }

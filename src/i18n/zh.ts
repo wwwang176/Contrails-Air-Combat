@@ -258,6 +258,7 @@ export const zh = {
   'settings.bloom': '光暈',
   'settings.reflection': '反光',
   'settings.motionBlur': '動態模糊',
+  'settings.solidSmoke': '立體煙火',
   'settings.motionBlur.full': '完整',
   'settings.motionBlur.objects': '物體',
   'settings.volume': '音量',

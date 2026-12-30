@@ -37,7 +37,7 @@ import {
 } from './render/environment'
 import {
   effectiveAntialias, effectsRequested, fieldInnerFor, fineRiverFor, readAntialias, readPostFx, readQuality, saveAntialias, savePostFx,
-  saveQuality, type Antialias,
+  saveQuality, solidSmokeAvailable, type Antialias,
 } from './render/quality'
 import { readVolume, saveVolume } from './audio/volume'
 import { createAudioEngine } from './audio/engine'
@@ -80,6 +80,7 @@ import {
 } from './render/blast'
 import { MORTAR_BLAST_SCALE } from './render/mortarBlast'
 import { createFireball } from './render/fireball'
+import { createSolidEffects } from './render/solidEffects'
 import { DIRT_BURST_TEXTURES, DIRT_LOOK, FIRE_CLOUD_TEXTURES, createFireClouds } from './render/fireClouds'
 import { createFlakBursts, emitFlakBursts, resetFlakBurstSeed } from './render/flakBursts'
 import { createFlareLights } from './render/flares'
@@ -831,7 +832,18 @@ const dirtBursts = createFireClouds(
   blastLights.smokeUniforms, DIRT_LOOK,
 )
 ctx.scene.add(dirtBursts.object)
+/**
+ * 立體的爆炸、火與煙。資料在背景下載，還沒好或關掉時自動走上面那些平面的池。
+ * 沒有畫面效果的裝置畫不了，一律平面
+ */
+const solid = createSolidEffects({
+  scene: ctx.scene, renderer: ctx.renderer, blast: blastLights.smokeUniforms, eye: ctx.camera.position,
+  fireClouds, dirtBursts, splashes, groundFires, shipFires,
+  // 【轉一手】殘骸池建得比這裡晚
+  anchors: { frame: (i, p, q) => wrecks.anchors.frame(i, p, q) }, wrecks: MAX_COMBATANTS,
+})
 const fireSmokeLighting = [
+  solid.lighting,
   fireClouds.lighting,
   dirtBursts.lighting,
   debrisTrails.lighting,
@@ -844,6 +856,7 @@ const fireSmokeLighting = [
 function syncFireSmokeLighting(): void {
   fireClouds.lighting.setAmbient(ctx.lights.hemi.color, ctx.lights.hemi.intensity)
   dirtBursts.lighting.setAmbient(ctx.lights.hemi.color, ctx.lights.hemi.intensity)
+  solid.lighting.setAmbient(ctx.lights.hemi.color, ctx.lights.hemi.intensity)
   debrisTrails.lighting.setAmbient(ctx.lights.hemi.color, ctx.lights.hemi.intensity)
   for (const lighting of fireSmokeLighting) {
     lighting.setLight(
@@ -907,7 +920,8 @@ const BLAST_POOLS: BlastPools = {
 const battleAudioCues = createBattleAudioCues(audio, audioEar, CRASH_BLAST_HEIGHT, playerController)
 const blastPresentation = createBlastPresentation({
   BLAST_POOLS, cameraPosition: ctx.camera.position, cameraShake,
-  blastLights, muzzleBlast, blastSparks, debris, groundFires, fireClouds, dirtBursts,
+  blastLights, muzzleBlast, blastSparks, debris, groundFires,
+  fireClouds: solid.fire, dirtBursts: solid.soil, solid,
 })
 
 /**
@@ -933,7 +947,7 @@ const onShellLanded = (x: number, y: number, z: number): void => {
   pushImpact(shellLanding, x, y, z, 0, 1, 0)
   const c = ctx.camera.position
   dirt.emit(shellLanding, c.x, c.y, c.z, terrain.waterAt, shellRiverSplash, SHELL_DIRT_SCALE)
-  splashes.emit(shellRiverSplash, terrain.waterAt, elapsed)
+  solid.splashes.emit(shellRiverSplash, terrain.waterAt, elapsed)
   // 落在河裡：打到水面的聲音；落在地上：彈著聲（都在下一幀的 `playFrame` 播）
   battleAudioCues.noteWaterHits(shellRiverSplash)
   if (terrain.waterAt(x, z) < y) battleAudioCues.noteGroundFireHit(x, y, z, true)
@@ -979,15 +993,23 @@ const battleScenery = createBattleScenery(ctx.scene, {
  * 殘骸的引擎火。**同一份配方、小一號** —— 燒的是一具發動機艙，不是整艘
  * 燃燒的軍艦。
  */
-const emitWreckFirePuff = createFirePuff(
+const emitWreckSmoke = createFirePuff(
   BLAST_POOLS, wreckFireSmoke, WRECK_FIRE_SCALE, WRECK_FIRE_SMOKE_SCALE, wrecks.anchors,
 )
+/** 只有火苗：煙由立體的長煙負責 */
+const emitWreckFlame = createFirePuff(
+  BLAST_POOLS, { ...wreckFireSmoke, emit() {} }, WRECK_FIRE_SCALE, WRECK_FIRE_SMOKE_SCALE, wrecks.anchors,
+)
+const emitWreckFirePuff: typeof emitWreckSmoke = (x, y, z, anchor = -1) => {
+  if (solid.trail(anchor, x, y, z)) emitWreckFlame(x, y, z, anchor)
+  else emitWreckSmoke(x, y, z, anchor)
+}
 
 const stepEffects = createEffectStepper({
   sparks, dirt, blastSparks, wrecks, debris, emitWreckFirePuff, debrisTrails, spray, BLAST_POOLS,
-  splashes, fireball, steam, shipFireSmoke, wreckFireSmoke, blastJets,
+  splashes: solid.splashes, fireball, steam, shipFireSmoke, wreckFireSmoke, blastJets,
   blastChunks, blastGlow, muzzleBlast, blastEmber, blastSmoke, blastDust, blastMist, flakBursts, blastLights,
-  fireClouds, dirtBursts,
+  fireClouds, dirtBursts, solid,
 })
 
 /**
@@ -1018,7 +1040,7 @@ const burnBalloon = (x: number, y: number, z: number): void => {
 const POOLS = [
   fireball, spray, sparks, dirt, blastSparks, splashes, debris, vortex, flakBursts, wakes,
   blastChunks, blastGlow, muzzleBlast, blastEmber, blastSmoke, blastDust, blastMist, blastJets, reelTrackDust,
-  fireClouds, dirtBursts, debrisTrails,
+  fireClouds, dirtBursts, debrisTrails, solid,
   // 【船火那兩份也在這裡】漏清煙池的話上一場的煙殘留 12 秒；漏清 `shipFires`
   // 更糟 —— 上一場的火點會用同一個船索引附到新一場的船上，燒滿 60 秒
   shipFireSmoke, wreckFireSmoke, shipFires, groundFires, steam, reelFireColumns,
@@ -1041,7 +1063,7 @@ const debrisColorOf = (index: number): number =>
 
 const presentBattleEvents = createBattleEventPresentation({
   camera: ctx.camera, damageMarks: hudFrame.damageMarks, nearMarks: hudFrame.nearMarks, battleAudioCues,
-  sparks, dirt, splashes, blastPresentation, debris, debrisColorOf, shipFires, groundFires,
+  sparks, dirt, splashes: solid.splashes, solid, blastPresentation, debris, debrisColorOf, shipFires, groundFires,
   spray, flakBursts, BLAST_POOLS,
 })
 
@@ -1114,6 +1136,7 @@ const battleSceneFrameDeps: BattleSceneFrameDependencies = {
   orderMarkers,
   getObjectiveRing: () => objectiveRing,
   sceneWeather,
+  solid,
   emitFirePuff,
   burnBalloon,
   rainGroundAt,
@@ -1508,13 +1531,19 @@ async function loadBattle(): Promise<void> {
     await audio.load((done, total) => {
       battleLoadWithin('loading.audio', fileFraction(done, total))
     })
+    // 【立體煙的資料要在編著色器之前到】晚到的話第一次爆炸才編，那一幀會卡
+    await solid.load()
     await battleLoadStep('loading.shaders')
     // 船與地面單位擺到定位，會動的砲塔這時才有數量；數量是 0 的東西畫了等於沒畫
     battleScenery.shipModels?.update(world.ships, () => {}, 0, undefined, spawn)
     battleScenery.groundModels?.update(world.groundTargets, spawn, 0, null, battleScenery.searchlights)
+    ctx.camera.position.copy(spawn)
+    ctx.camera.quaternion.copy(player.aircraft.state.orientation)
+    solid.rehearse(ctx.camera)
     await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation, cameraSmoke,
       () => battleLoadStep('loading.view'), (f) => battleLoadWithin('loading.view', f),
       () => drawCockpitOnce(spawn, player.aircraft.state.orientation))
+    solid.reset()
     const planned = BATTLE_LOAD_STEPS.reduce((n, s) => n + loadPlan[s].ms, 0)
     loadPace = Math.min(8, Math.max(0.5, (performance.now() - started) / planned))
     await loading.finish('brief.go')
@@ -1877,6 +1906,7 @@ function updateLensRain(worldSeconds: number): void {
 /** 把戰場畫到畫布，坐在座艙裡時再疊上座艙。暫停時只重畫也走這裡 */
 function drawBattle(): void {
   const overlay = cockpit.active ? cockpit.overlay : null
+  solid.prepare(ctx.camera)
   if (ctx.hdr !== null) {
     ctx.draw(ctx.scene, ctx.camera, overlay)
     return
@@ -2334,7 +2364,7 @@ window.addEventListener('resize', () => menuReel.relayout())
 const drawMenuBackground = createMenuBackgroundFrame({
   ctx, menuReel, getTerrain: () => terrain, getTerrainKind: () => terrainKind,
   sceneWeather, stepEffects, spray, vortex,
-  steamEmission, fireCrowd, groundFires, shipFires, wakes, noShips: NO_SHIPS, emitFirePuff,
+  steamEmission, fireCrowd, groundFires, shipFires, wakes, noShips: NO_SHIPS, emitFirePuff, solid,
   rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, updateLensRain: updateReelLensRain, motionMovers,
 })
 
@@ -2488,6 +2518,8 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
       ctx.hdr.setOptions({ bloom: fx.bloom, motionBlur: fx.motionBlur })
       syncGlowGains(fx.bloom)
       enableReflection(fx.reflection)
+      solid.enable(fx.solidSmoke && solidSmokeAvailable())
+      void solid.load()
     }
     menu.renderPostFx(fx)
   },
@@ -2696,6 +2728,11 @@ if (initialRecoveryFailure !== null) {
   await preloadStartupAssets(loading)
   // 【不擋開場】選單先出來，音效在背景下載；進戰鬥時 `loadBattle` 才等它
   void audio.load()
+  // 【沒有畫面效果的裝置不下載】立體煙要畫進半浮點畫面
+  if (ctx.hdr !== null) {
+    solid.enable(readPostFx().solidSmoke && solidSmokeAvailable())
+    void solid.load()
+  }
   requestAnimationFrame(frame)
 }
 
@@ -3227,6 +3264,15 @@ Object.assign(window, createSceneryInspection({
     }
   }
   return { seat: player.index, drone: drone?.index ?? -1 }
+}
+
+/**
+ * 立體煙的**量測出口**：給 true／false 就當場切換立體與平面。回傳立體特效、這一場的世界與
+ * 爆炸的發射口，讓腳本在指定的地方引爆
+ */
+;(window as unknown as Record<string, unknown>)['__solid'] = (on?: boolean) => {
+  if (on !== undefined) { solid.enable(on); void solid.load() }
+  return { solid, world, blast: blastPresentation, terrain, camera: ctx.camera, renderer: ctx.renderer, scene: ctx.scene }
 }
 
 /** **量測出口**：這一場的風（m/s，只吹煙與塵） */

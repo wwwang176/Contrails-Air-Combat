@@ -157,9 +157,11 @@ export function lightShipFires(
  *
  * @param dt   **畫面時間**，不是物理子步 —— 火是純裝飾
  * @param puff 每一朵迷你爆炸呼叫一次，世界座標
+ * @param covered 1 的格子只計時、不冒煙：那一處由立體煙柱負責（`render/volumeFires.ts`）
  */
 export function stepShipFires(
   fires: ShipFires, ships: readonly Ship[], dt: number, puff: FirePuffFn, crowd?: Float32Array,
+  covered?: Uint8Array,
 ): void {
   const f = fires as Mutable
   for (let i = 0; i < f.capacity; i++) {
@@ -173,6 +175,7 @@ export function stepShipFires(
       continue
     }
     f.left[i] = left
+    if (covered !== undefined && covered[i] === 1) continue
 
     let t = f.puff[i]! - dt
     if (t > 0) { f.puff[i] = t; continue }

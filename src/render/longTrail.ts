@@ -1,13 +1,13 @@
 import { BackSide, BoxGeometry, BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, MeshBasicMaterial, type Color, type Data3DTexture, Vector3 } from 'three'
 import { hash01 } from '../core/hash'
-import { GLOW_GAIN } from '../render/glowGain'
-import { SMOKE_WIND } from '../render/wind'
+import { GLOW_GAIN } from './glowGain'
+import { SMOKE_WIND } from './wind'
 
 /**
  * 飛機拖的長煙：沿路留下節點，兩個節點之間是一節圓柱，著色器算視線穿過這一節多厚。
- * 相鄰兩節以同一個平面為界，厚度剛好接得起來，所以從正後方順著看也是連續的。只給爆炸試驗場用。
+ * 相鄰兩節以同一個平面為界，厚度剛好接得起來，所以從正後方順著看也是連續的。
  */
-const TRAILS = 16, NODES = 128, SEGMENTS = 2048
+const TRAILS = 24, NODES = 128, SEGMENTS = 2048
 /** 節點間隔、煙活多久，s */
 const INTERVAL = 0.1, LIFE = 10
 /** 剛冒出來與散掉時的半徑，m */
@@ -86,7 +86,7 @@ export function createLongTrail(noise: Data3DTexture) {
         float z = far * (viewMatrix * vec4(ray, 0.0)).z;
         gl_FragDepth = clamp(0.5 - 0.5 * (projectionMatrix[2][2] * z + projectionMatrix[3][2]) / z, 0.0, 1.0);`)
   }
-  material.customProgramCacheKey = () => 'long-trail-lab'
+  material.customProgramCacheKey = () => 'long-trail'
   const object = new InstancedMesh(geometry, material, SEGMENTS)
   object.frustumCulled = false
   object.count = 0

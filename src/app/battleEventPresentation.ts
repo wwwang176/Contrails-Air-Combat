@@ -20,6 +20,7 @@ import { lightGroundFires, type GroundFires } from '../render/groundFires'
 import { emitSpray, WAKE_SPRAY_COUNT } from '../render/spray'
 import { emitFlakBursts } from '../render/flakBursts'
 import { emitFlakBlasts, type BlastPools } from '../render/blast'
+import type { SolidEffects } from '../render/solidEffects'
 
 type EventWorld = Pick<World,
   'time' | 'killEvents' | 'groundKillEvents' | 'balloonKillEvents' | 'bombEvents'
@@ -46,6 +47,8 @@ export interface BattleEventSinks {
   readonly spray: Pick<Particles, 'emit'>
   readonly flakBursts: Pick<Particles, 'emit'>
   readonly BLAST_POOLS: BlastPools
+  /** 立體的高砲雲。放掉近的，回傳其餘要用平面版放的 */
+  readonly solid?: Pick<SolidEffects, 'flak'>
 }
 
 /**
@@ -63,7 +66,7 @@ export const HIT_CHIP_MATCH = 20
 /** 每個物理子步把事件交給音效、HUD 與特效，再依原順序排空來源。接收端與暫存只建一次。 */
 export function createBattleEventPresentation({
   camera, damageMarks, nearMarks, battleAudioCues, sparks, dirt, splashes, blastPresentation,
-  debris, debrisColorOf, shipFires, groundFires, spray, flakBursts, BLAST_POOLS,
+  debris, debrisColorOf, shipFires, groundFires, spray, flakBursts, BLAST_POOLS, solid,
 }: BattleEventSinks) {
   const DAMAGE_DIR = new Vector3()
   const DAMAGE_VIEW = new Quaternion()
@@ -204,9 +207,10 @@ export function createBattleEventPresentation({
     clearImpacts(world.torpedoWakeEvents)
     // 【黑雲與火花同一個約定】`World` 只推事件，排空是呼叫端的責任。
     // 傷害那一半 `World` 自己在物理步裡就吃掉了（見 `stepBursts`）。
-    emitFlakBursts(flakBursts, world.burstEvents)
+    const flatBursts = solid === undefined ? world.burstEvents : solid.flak(world.burstEvents)
+    emitFlakBursts(flakBursts, flatBursts)
     // 爆點的閃光與小火球走爆炸那一組池；黑雲留在上面那個池
-    emitFlakBlasts(BLAST_POOLS, world.burstEvents)
+    emitFlakBlasts(BLAST_POOLS, flatBursts)
     blastPresentation.shakeFlakBursts(world.burstEvents)
     clearBursts(world.burstEvents)
   }

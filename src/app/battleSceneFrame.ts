@@ -21,6 +21,7 @@ import type { SceneWeather } from '../render/sceneWeather'
 import type { createEffectStepper } from '../render/effectStepper'
 import type { createBlastPresentation } from '../render/blastPresentation'
 import type { createTerrain, TerrainKind } from '../render/terrain'
+import type { SolidEffects } from '../render/solidEffects'
 import { stepBattleFog } from '../render/heightFog'
 
 type Terrain = ReturnType<typeof createTerrain>
@@ -51,6 +52,8 @@ export interface BattleSceneFrameDependencies {
   readonly orderMarkers: OrderMarkers
   getObjectiveRing(): ObjectiveRing
   readonly sceneWeather: SceneWeather
+  /** 立體的火與白煙；沒開時各支自己退回平面版 */
+  readonly solid: Pick<SolidEffects, 'fires' | 'steam'>
   readonly emitFirePuff: (x: number, y: number, z: number) => void
   readonly burnBalloon: (x: number, y: number, z: number) => void
   readonly rainGroundAt: (x: number, z: number) => number
@@ -77,16 +80,17 @@ export function updateBattleSceneFrame(
     muzzles, turretBarrels, turretMuzzles, flareLights, stepEffects,
     battleScenery, blastPresentation, wakes, vortex, spray,
     orderMarkers, sceneWeather, emitFirePuff,
-    burnBalloon, rainGroundAt, isStillCamera,
+    burnBalloon, rainGroundAt, isStillCamera, solid,
   } = deps
 
   // 【火災走畫面時間，不是物理子步】它是純裝飾 —— 與 `sparks.step` 同一條
   // 【排在兩支 step 之前】這一幀的間隔倍率要先算好，否則兩支火用到的是
   // 上一幀的值；剛熄掉的格子也會慢一幀才歸位
   updateFireCrowd(fireCrowd, groundFires, shipFires, world.ships, worldSeconds)
-  stepShipFires(shipFires, world.ships, worldSeconds, emitFirePuff, fireCrowd.ship)
-  stepGroundFires(groundFires, worldSeconds, emitFirePuff, fireCrowd.ground)
-  steamEmission.emitPlantSteam(worldSeconds, world.groundTargets, terrainKind)
+  const covered = solid.fires(world.ships, worldSeconds)
+  stepShipFires(shipFires, world.ships, worldSeconds, emitFirePuff, fireCrowd.ship, covered?.ship)
+  stepGroundFires(groundFires, worldSeconds, emitFirePuff, fireCrowd.ground, covered?.ground)
+  if (!solid.steam(world.groundTargets, terrainKind)) steamEmission.emitPlantSteam(worldSeconds, world.groundTargets, terrainKind)
   steamEmission.emitFlareSmoke(worldSeconds, world.flares)
   // 【槍焰用內插姿態】它是一個狀態而不是一個瞬間，所以位置在這裡重算 ——
   // 用物理位置的話槍焰會相對機身抖動一個子步的位移（M7 spec §2.1）

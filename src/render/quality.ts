@@ -208,12 +208,19 @@ export interface PostFx {
   bloom: boolean
   reflection: boolean
   motionBlur: MotionBlur
+  /** 爆炸、火與煙用立體的（`solidEffects.ts`）；關掉是平面的 */
+  solidSmoke: boolean
 }
 
-export const DEFAULT_POST_FX: Readonly<PostFx> = { bloom: true, reflection: true, motionBlur: 'objects' }
+/** 立體煙要的運算量手機扛不住，一律用平面的 */
+export function solidSmokeAvailable(): boolean {
+  return typeof matchMedia !== 'function' || !matchMedia('(pointer: coarse)').matches
+}
 
-const ON_OFF_KEYS: Readonly<Record<'bloom' | 'reflection', string>> = {
-  bloom: 'gfx.bloom', reflection: 'gfx.reflection',
+export const DEFAULT_POST_FX: Readonly<PostFx> = { bloom: true, reflection: true, motionBlur: 'objects', solidSmoke: true }
+
+const ON_OFF_KEYS: Readonly<Record<'bloom' | 'reflection' | 'solidSmoke', string>> = {
+  bloom: 'gfx.bloom', reflection: 'gfx.reflection', solidSmoke: 'gfx.solidSmoke',
 }
 const MOTION_BLUR_KEY = 'gfx.motionBlur'
 
@@ -257,7 +264,7 @@ export type PresetName = 'ultra' | 'sharp' | 'balanced' | 'smooth' | 'fast'
  * 【GPU 成本隨像素數走】每 1600×900 個像素一幀（Apple M4）：畫面本身約 0.9 ms、光暈
  * 1.9 ms、多重取樣比 FXAA 多 1.4 ms，FXAA 約 0.1 ms；反光與自動曝光量不出來。動態模糊
  * 完整約 1 ms（空戰時鏡頭一直在轉，平常就是最壞情況）、物體約 0.5 ms。所以清晰以上
- * 動態模糊完整、平衡以下只留物體，流暢以下換 FXAA，極速再關光暈與動態模糊，反光每一檔都開。
+ * 動態模糊完整、平衡以下只留物體，流暢以下換 FXAA，極速再關光暈、動態模糊與立體煙，反光每一檔都開。
  *
  * 【平衡＝沒設定過的各項】新玩家看到的是「平衡」，不是「自訂」
  */
@@ -274,7 +281,7 @@ export const GRAPHICS_PRESETS: readonly { name: PresetName; labelKey: MessageKey
   { name: 'smooth', labelKey: 'settings.quality.smooth', graphics: { pixelRatio: 0.75, antialias: 'fxaa', fx: DEFAULT_POST_FX } },
   {
     name: 'fast', labelKey: 'settings.quality.fast',
-    graphics: { pixelRatio: 0.5, antialias: 'fxaa', fx: { ...DEFAULT_POST_FX, bloom: false, motionBlur: 'off' } },
+    graphics: { pixelRatio: 0.5, antialias: 'fxaa', fx: { ...DEFAULT_POST_FX, bloom: false, motionBlur: 'off', solidSmoke: false } },
   },
 ]
 
@@ -292,6 +299,7 @@ function sameGraphics(a: Graphics, b: Graphics, devicePixelRatio: number, fxMatt
   if (effectiveAntialias(a.antialias, fxMatters) !== effectiveAntialias(b.antialias, fxMatters)) return false
   if (!fxMatters) return true
   return a.fx.bloom === b.fx.bloom && a.fx.reflection === b.fx.reflection && a.fx.motionBlur === b.fx.motionBlur
+    && a.fx.solidSmoke === b.fx.solidSmoke
 }
 
 /**

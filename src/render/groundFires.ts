@@ -95,9 +95,10 @@ export function lightGroundFires(fires: GroundFires, events: ImpactEvents): void
  * @param dt    **畫面時間**，不是物理子步
  * @param puff  每一朵呼叫一次，世界座標
  * @param crowd 逐格的出煙間隔倍率（`render/fireCrowd.ts`）。省略即照原速率
+ * @param covered 1 的格子只計時、不冒煙：那一處由立體煙柱負責（`render/volumeFires.ts`）
  */
 export function stepGroundFires(
-  fires: GroundFires, dt: number, puff: FirePuffFn, crowd?: Float32Array,
+  fires: GroundFires, dt: number, puff: FirePuffFn, crowd?: Float32Array, covered?: Uint8Array,
 ): void {
   const f = fires as Mutable
   for (let i = 0; i < f.capacity; i++) {
@@ -108,6 +109,7 @@ export function stepGroundFires(
       continue
     }
     f.left[i] = left
+    if (covered !== undefined && covered[i] === 1) continue
     let t = f.puff[i]! - dt
     if (t > 0) { f.puff[i] = t; continue }
     // 【倍率必須 ≥ 1】0、負數或 NaN 會讓下面的補放迴圈永遠跳不出去 ——

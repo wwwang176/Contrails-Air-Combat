@@ -13,11 +13,11 @@ import { solveArc, type ArcShot } from './arc'
 import { createArcTrails } from './arcTrails'
 import { hash01 } from '../core/hash'
 import { burstTimesBetween, shotTimesBetween } from './groundBattleSchedule'
-import { groundCannonScale } from './muzzleBlast'
+import { groundCannonScale, muzzleKindOf, type MuzzleKind } from './muzzleBlast'
 
 export interface GroundCannonEffects {
   muzzle(index: number, position: Vector3, direction: Vector3): boolean
-  fire(x: number, y: number, z: number, dx: number, dy: number, dz: number, scale: number): void
+  fire(x: number, y: number, z: number, dx: number, dy: number, dz: number, scale: number, kind: MuzzleKind): void
 }
 
 export { burstTimesBetween, shotTimesBetween, SHOT_JITTER } from './groundBattleSchedule'
@@ -466,7 +466,7 @@ export function createGroundBattle(
       return
     }
     if (modeled) {
-      cannon!.fire(ox, oy, oz, muzzleDirection.x, muzzleDirection.y, muzzleDirection.z, cannonScale)
+      cannon!.fire(ox, oy, oz, muzzleDirection.x, muzzleDirection.y, muzzleDirection.z, cannonScale, muzzleKindOf(me.unit.id))
     } else {
       flash.emit(ox, oy, oz, 0, 0, 0, 1)
       gunSmoke.emit(ox, oy, oz, ux * 2, 0.5, uz * 2, 1)

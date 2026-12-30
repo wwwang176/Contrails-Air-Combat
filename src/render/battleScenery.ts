@@ -1,4 +1,5 @@
 /** 戰場模型與地面戰效果的所有權；每幀更新由呼叫端依原本順序直接使用同一批物件。 */
+import type { MuzzleKind } from './muzzleBlast'
 import type { FogExp2, Scene, Texture } from 'three'
 import type { World } from '../world/World'
 import type { MissionAmbientFog, MissionTheater } from '../battle/missions/types'
@@ -29,7 +30,7 @@ export interface BattleSceneryAssets {
   /** 步兵的槍彈打偏落地（`createGroundBattle` 的 `bulletLanded`） */
   bulletLanded(x: number, y: number, z: number): void
   /** 防空砲與直射砲的模型管口、方向及視覺尺度。 */
-  gunFired?(x: number, y: number, z: number, dx: number, dy: number, dz: number, scale?: number): void
+  gunFired?(x: number, y: number, z: number, dx: number, dy: number, dz: number, scale?: number, kind?: MuzzleKind): void
 }
 
 export interface BattleSceneryBuilders {

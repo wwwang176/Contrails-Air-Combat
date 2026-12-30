@@ -256,6 +256,7 @@ export const en: Record<MessageKey, string> = {
   'settings.bloom': 'Glow',
   'settings.reflection': 'Reflections',
   'settings.motionBlur': 'Motion blur',
+  'settings.solidSmoke': '3D smoke',
   'settings.motionBlur.full': 'Full',
   'settings.motionBlur.objects': 'Objects',
   'settings.volume': 'Volume',

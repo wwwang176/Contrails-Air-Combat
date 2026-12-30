@@ -6,8 +6,8 @@ import {
 import { en } from '../../src/i18n/en'
 import { zh } from '../../src/i18n/zh'
 
-const ALL_ON = { bloom: true, reflection: true, motionBlur: 'full' } as const
-const ALL_OFF = { bloom: false, reflection: false, motionBlur: 'off' } as const
+const ALL_ON = { bloom: true, reflection: true, motionBlur: 'full', solidSmoke: true } as const
+const ALL_OFF = { bloom: false, reflection: false, motionBlur: 'off', solidSmoke: false } as const
 
 describe('畫質預設', () => {
   it('五個預設由高到低，按鈕的字兩種語言都有', () => {
@@ -122,8 +122,8 @@ describe('畫面效果細項的存檔', () => {
     useStore()
     expect(readPostFx()).toEqual(DEFAULT_POST_FX)
     expect(DEFAULT_POST_FX).toEqual({ ...ALL_ON, motionBlur: 'objects' })
-    savePostFx({ bloom: false, reflection: true, motionBlur: 'objects' })
-    expect(readPostFx()).toEqual({ bloom: false, reflection: true, motionBlur: 'objects' })
+    savePostFx({ bloom: false, reflection: true, motionBlur: 'objects', solidSmoke: false })
+    expect(readPostFx()).toEqual({ bloom: false, reflection: true, motionBlur: 'objects', solidSmoke: false })
     store.set('gfx.bloom', 'x')
     expect(readPostFx().bloom).toBe(DEFAULT_POST_FX.bloom)
   })

@@ -1,7 +1,7 @@
 import { BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, MeshBasicMaterial, PlaneGeometry, type Color, type Texture, Vector3 } from 'three'
 import { hash01 } from '../core/hash'
 
-/** 子彈打在水面的水花：同一份立體水柱從四個俯角、兩個方位各拍一輪的動態圖，看的角度落在中間就把相鄰兩張混起來。只給爆炸試驗場用。 */
+/** 子彈打在水面的水花：同一份立體水柱從四個俯角、兩個方位各拍一輪的動態圖，看的角度落在中間就把相鄰兩張混起來。 */
 const CAPACITY = 1024, LIFE = 2.0, COLUMNS = 8, ROWS = 4, FRAMES = COLUMNS * ROWS
 /** 每個方位拍了幾個俯角（0、30、60、90 度）；兩個方位 */
 const TILTS = 4, SHEET_ROWS = ROWS * TILTS * 2
@@ -57,7 +57,7 @@ export function createBulletSplash(sheet: Texture) {
         diffuseColor.a *= mix(smoothstep(0.0, 0.10, vSpot.y + 0.49 - 1.3 * vSpot.x * vSpot.x), 1.0, vHigh);
         if (diffuseColor.a < 0.004) discard;`)
   }
-  material.customProgramCacheKey = () => 'bullet-splash-lab-5'
+  material.customProgramCacheKey = () => 'bullet-splash'
   const object = new InstancedMesh(geometry, material, CAPACITY)
   object.frustumCulled = false
   object.count = 0
@@ -67,7 +67,12 @@ export function createBulletSplash(sheet: Texture) {
   return {
     object,
     lighting: {
-      setLight(d: Vector3, c: Color, k: number): void { uniforms.uSun.value.copy(d).normalize(); uniforms.uSunColor.value.set(c.r, c.g, c.b).multiplyScalar(k) },
+      setLight(d: Vector3, c: Color, k: number): void {
+        uniforms.uSun.value.copy(d).normalize()
+        // 水幾乎是白的，只染上三成陽光的顏色，與炸彈的水柱一致
+        const grey = Math.max(c.r, c.g, c.b)
+        uniforms.uSunColor.value.set(grey + (c.r - grey) * 0.3, grey + (c.g - grey) * 0.3, grey + (c.b - grey) * 0.3).multiplyScalar(k)
+      },
       setAmbient(c: Color, k: number): void { uniforms.uSky.value.set(c.r, c.g, c.b).multiplyScalar(k) },
     },
     /** `tall` 是水花最高多高，m */

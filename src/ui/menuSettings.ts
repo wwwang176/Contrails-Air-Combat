@@ -2,7 +2,7 @@ import { LANGS, LANG_NAME, withLang, type Lang, type MessageKey } from '../i18n'
 import { applyStaticText } from '../i18n/dom'
 import {
   ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_POST_FX, DEFAULT_QUALITY, GRAPHICS_PRESETS, MOTION_BLUR_LEVELS,
-  POST_FX_LEVELS, QUALITY_LEVELS,
+  POST_FX_LEVELS, QUALITY_LEVELS, solidSmokeAvailable,
   antialiasNeedsReload, presetAvailable, presetGraphics, presetOf, qualityAvailable,
   type Antialias, type PostFx, type PresetName,
 } from '../render/quality'
@@ -76,6 +76,7 @@ interface SettingElements {
   readonly bloom: HTMLElement
   readonly reflection: HTMLElement
   readonly motionBlur: HTMLElement
+  readonly solidSmoke: HTMLElement
   readonly volume: HTMLElement
   /** 滑鼠靈敏度的拉桿（`<input type="range">`），範圍與步距寫在 index.html */
   readonly mouse: Pick<HTMLInputElement, 'value' | 'addEventListener'>
@@ -206,6 +207,10 @@ export function createMenuSettings(
     optRow(el.motionBlur,
       MOTION_BLUR_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '', disabled: !effectsAvailable })),
       draftFx.motionBlur, (v) => { draftFx = { ...draftFx, motionBlur: v }; drawSettingRows() })
+    // 【手機一律平面的】按不下去
+    optRow(el.solidSmoke,
+      POST_FX_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.value, sil: '', disabled: !effectsAvailable || !solidSmokeAvailable() })),
+      draftFx.solidSmoke && solidSmokeAvailable(), (v) => { draftFx = { ...draftFx, solidSmoke: v }; drawSettingRows() })
     optRow(el.volume,
       VOLUME_LEVELS.map((lv) => ({ labelKey: lv.labelKey, value: lv.db, sil: '' })),
       draftVolume, (v) => { draftVolume = v; drawSettingRows() })
@@ -275,7 +280,7 @@ export function createMenuSettings(
 
   function fxChanged(): boolean {
     return draftFx.bloom !== appliedFx.bloom || draftFx.reflection !== appliedFx.reflection
-      || draftFx.motionBlur !== appliedFx.motionBlur
+      || draftFx.motionBlur !== appliedFx.motionBlur || draftFx.solidSmoke !== appliedFx.solidSmoke
   }
 
   /**
