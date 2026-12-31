@@ -15,7 +15,7 @@ const INTERVAL = 0.1, LIFE = 10
 const FROM = 0.8, TO = 11
 const RISE = 0.8, WANDER = 0.8
 /** 視線每走幾公尺看一次：`hop` 加上距離的 `far` 倍，最粗是半徑的 `wide` 倍，一節最多看 `most` 次。順著煙看時一節要穿過很長，看得太疏會出現一道道弧線。
- *  看的位置固定在離鏡頭 `hop` 的整數格，頭尾兩格只算落在這一節裡的長度；照每條視線的長度平分的話，次數一變就有一道邊 */
+ *  看的位置從這一節的中心往前後每 `hop` 一格，頭尾兩格只算落在這一節裡的長度。從鏡頭數起的話，鏡頭一動格子就在煙裡滑動，花紋會抖；照每條視線的長度平分的話，次數一變就有一道邊 */
 const LOOK = { hop: 1.2, far: 0.035, wide: 0.45, most: 20 } as const
 
 export function createLongTrail(noise: Data3DTexture) {
@@ -66,11 +66,11 @@ export function createLongTrail(noise: Data3DTexture) {
         if (sa > 1e-5) lo = max(lo, ea / sa); else if (sa < -1e-5) hi = min(hi, ea / sa); else if (ea > 0.0) discard;
         if (sb > 1e-5) hi = min(hi, eb / sb); else if (sb < -1e-5) lo = max(lo, eb / sb); else if (eb < 0.0) discard;
         if (hi <= lo) discard;
-        float hop = max(min(${LOOK.hop.toFixed(2)} + ${LOOK.far.toFixed(3)} * length(0.5 * (vFrom.xyz + vTo.xyz) - cameraPosition), ${LOOK.wide.toFixed(2)} * wide), (2.0 * wide + length(vTo.xyz - vFrom.xyz)) / ${LOOK.most}.0);
-        float first = floor(lo / hop), part, left = 1.0, far = 0.0, seen = 0.0, heat = 0.0;
+        float mid = length(0.5 * (vFrom.xyz + vTo.xyz) - cameraPosition), hop = max(min(${LOOK.hop.toFixed(2)} + ${LOOK.far.toFixed(3)} * mid, ${LOOK.wide.toFixed(2)} * wide), (2.0 * wide + length(vTo.xyz - vFrom.xyz)) / ${LOOK.most}.0);
+        float first = floor((lo - mid) / hop), part, left = 1.0, far = 0.0, seen = 0.0, heat = 0.0;
         vec3 sum = vec3(0.0);
         for (int i = 0; i < ${LOOK.most + 2}; i++) {
-          float a0 = max(lo, (first + float(i)) * hop), a1 = min(hi, (first + float(i) + 1.0) * hop), t = 0.5 * (a0 + a1);
+          float a0 = max(lo, mid + (first + float(i)) * hop), a1 = min(hi, mid + (first + float(i) + 1.0) * hop), t = 0.5 * (a0 + a1);
           if (a0 >= hi || left < 0.02) break;
           part = max(a1 - a0, 0.0);
           grain = log2(max(max(t * pixel, 0.15 * hop), 1e-3));
@@ -82,7 +82,7 @@ export function createLongTrail(noise: Data3DTexture) {
           float d = smoothstep(0.0, 0.55, body * 1.15 + (n - 0.5) * mix(2.6, 4.6, min(1.0, 2.0 * old)) - 0.2 - 0.6 * old) * smoothstep(0.0, 0.25, body) * rich * pow(1.0 - old, 1.2);
           if (d <= 0.001) continue;
           float a = 1.0 - exp(-d * part * 3.4 / (0.35 * r + 0.8));
-          float lit = clamp(0.42 + 0.5 * dot(out_, uSun) + (left * a > 0.03 ? n - lumps(y + uSun * 0.35 * r) : 0.0) * 1.8, 0.0, 1.0);
+          float lit = clamp(0.42 + 0.5 * dot(out_, uSun) + (left * a > 0.01 ? (n - lumps(y + uSun * 0.35 * r)) * smoothstep(0.01, 0.04, left * a) : 0.0) * 1.8, 0.0, 1.0);
           sum += left * a * vec3(0.024, 0.022, 0.0205) * (uSunColor * lit + uSky * (0.55 + 0.45 * out_.y));
           float young = max(0.0, 1.0 - old * ${(LIFE / 0.24).toFixed(1)});
           heat += fire * left * a * rich * young * young * smoothstep(0.42, 0.66, n + 0.12 * young) * smoothstep(1.0, 0.8, young) * 1.5;
