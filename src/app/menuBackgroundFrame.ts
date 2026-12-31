@@ -11,6 +11,7 @@ import type { createWakes } from '../render/wake'
 import type { createGroundFires } from '../render/groundFires'
 import { stepShipFires, type createShipFires } from '../render/shipFires'
 import type { createFireCrowd } from '../render/fireCrowd'
+import type { CloudSky } from '../render/solidClouds'
 import type { SolidEffects } from '../render/solidEffects'
 import { DAY_PALETTES } from '../render/timeOfDay'
 import { applyFlash, stepStorm } from '../render/storm'
@@ -31,6 +32,7 @@ export interface MenuBackgroundFrameDeps {
   readonly wakes: ReturnType<typeof createWakes>
   /** 立體的爆炸與火。省略 = 一律平面的 */
   readonly solid?: Pick<SolidEffects, 'fires' | 'prepare' | 'steam'>
+  readonly clouds?: Pick<CloudSky, 'prepare'>
   readonly emitFirePuff: (x: number, y: number, z: number) => void
   readonly rainGroundAt: (x: number, z: number) => number
   readonly updateFireCrowd: typeof import('../render/fireCrowd').updateFireCrowd
@@ -47,7 +49,7 @@ export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
   const {
     ctx, menuReel, getTerrain, getTerrainKind, sceneWeather, stepEffects, spray, vortex,
     steamEmission, fireCrowd, groundFires, shipFires, wakes, emitFirePuff,
-    rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, updateLensRain, motionMovers, solid,
+    rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, updateLensRain, motionMovers, solid, clouds,
   } = deps
 
   return function drawMenuBackground(frameSeconds: number, elapsed: number): void {
@@ -86,6 +88,7 @@ export function createMenuBackgroundFrame(deps: MenuBackgroundFrameDeps) {
     if (menuReel.preparing) return
     updateLensRain(fx)
     solid?.prepare(ctx.camera)
+    clouds?.prepare(ctx.scene, ctx.camera, motionMovers)
     ctx.draw(ctx.scene, ctx.camera)
   }
 }

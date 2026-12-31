@@ -1,0 +1,368 @@
+import {
+  AddEquation, BackSide, BoxGeometry, Color, CustomBlending, Data3DTexture, FloatType, GLSL3, Group, HalfFloatType, InstancedBufferAttribute,
+  InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, RedFormat, RGFormat, RepeatWrapping,
+  Scene, ShaderMaterial, UnsignedByteType, Vector2, Vector3, WebGLRenderTarget,
+  type FogExp2, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Texture, type WebGLRenderer,
+} from 'three'
+import { BAND, HALF, LOW, LX, LY, LZ, NOISE, NX, NY, NZ, SHAPES, SIGMA, TALL, type CloudShapes, type SunDir } from './cloudVolumeData'
+import { CLOUD_DRAW_FADE, CLOUD_DRAW_FAR, CLOUD_RENDER_ORDER, CLOUD_TINT, cloudColorOf, createClouds, type Clouds, type CloudSpec, type CloudSun } from './clouds'
+import type { SolidSmoke } from './quality'
+import { DAY_PALETTES, paletteSunDir, type DayPalette } from './timeOfDay'
+
+/**
+ * # 立體的雲
+ *
+ * 全部的雲先由遠到近疊到一張小圖，再一次貼回畫面。資料在背景執行緒算（`cloudVolumeData.ts`）；
+ * **還沒算好、裝置畫不了、玩家選最低檔時走貼片的雲**（`clouds.ts`），呼叫端不必分辨。
+ * 兩種不能同時畫：貼片的雲先寫深度，後面的立體雲會被挖出洞。
+ *
+ * 【飛機在雲裡慢慢變淡】雲裡面或貼著雲的飛機另外畫一張距離圖，視線走到飛機就停。只比前後的話，
+ * 飛機穿過雲的中段時會整架跳到雲前或雲後。
+ */
+
+/** 一次最多畫幾朵。最密的一場視野內約 140 朵 */
+const CAP = 256
+/** 每個檔次畫幾分之幾解析度 */
+const SCALES: Readonly<Record<Exclude<SolidSmoke, 'off'>, number>> = { low: 0.35, medium: 0.5, high: 0.7 }
+/** 細節把雲面推進推出多少、雲面有多鬆、最細的一步，都是倍半徑；最後是細節多密 */
+const ROUGH = 0.09, LOOSE = 0.016, STEP = 0.008, GRAIN = 1.9
+/** 雲心比雲底高多少、飛機離雲心多近算貼著雲，倍半徑；後者再加機身長，m */
+const MIDDLE = 0.4, TOUCH = 1.35, PLANE_REACH = 25
+
+const f2 = (v: number): string => v.toFixed(2)
+
+/**
+ * 一條視線走過一朵雲。`kind` 是第幾種雲形；`plane` 是附近幾個像素裡最近的飛機，走到它時記下
+ * 目前為止的顏色（`front`）。底部的細節小一點，雲底才平；`nook` 是旁邊朝太陽那一點離雲面多遠，
+ * 雲團之間的凹縫暗下去。`uStep` 隨走過的濃度放大
+ */
+const MARCH = /* glsl */ `
+  precision highp sampler3D;
+  in vec3 vAt; flat in vec4 spot; flat in vec2 kind;
+  layout(location = 0) out vec4 oAll; layout(location = 1) out vec4 oFront; layout(location = 2) out vec4 oAllFar; layout(location = 3) out vec4 oFrontFar;
+  uniform sampler3D uSdf; uniform sampler3D uLit; uniform sampler3D uNoise; uniform sampler2D uPlane; uniform float uFlying; uniform float uScale;
+  uniform vec3 uSun; uniform vec3 uSunColor; uniform vec3 uSkyColor; uniform vec3 uGroundColor; uniform vec3 uFogColor; uniform float uFog; uniform float uPixel;
+  vec3 cellOf(vec3 p) { return vec3(p.x / ${f2(2 * HALF)} + 0.5, (p.y - ${f2(LOW)}) / ${f2(TALL)}, (clamp(p.z / ${f2(2 * HALF)} + 0.5, 0.004, 0.996) + kind.x) / ${SHAPES.toFixed(1)}); }
+  float away(vec3 p) { return (textureLod(uSdf, cellOf(p), 0.0).r * 2.0 - 1.0) * ${f2(BAND)}; }
+  void main() {
+    float R = spot.w;
+    vec3 rd = normalize(vAt - cameraPosition), ro = (cameraPosition - spot.xyz) / R;
+    vec3 low = vec3(${f2(-HALF)}, ${f2(LOW)}, ${f2(-HALF)}), high = vec3(${f2(HALF)}, ${f2(LOW + TALL)}, ${f2(HALF)});
+    vec3 a = (low - ro) / rd, b = (high - ro) / rd, n = min(a, b), f = max(a, b);
+    float t = max(max(n.x, max(n.y, n.z)), 0.3 / R), stop = min(f.x, min(f.y, f.z));
+    if (stop <= t) discard;
+    float plane = 1e9;
+    if (uFlying > 0.5) {
+      ivec2 q = ivec2(gl_FragCoord.xy * uScale), most = textureSize(uPlane, 0) - 1;
+      for (int i = 0; i < 9; i++) {
+        float d = texelFetch(uPlane, clamp(q + ivec2(i % 3 - 1, i / 3 - 1) * int(max(uScale, 1.0)), ivec2(0), most), 0).r;
+        if (d > 0.0) plane = min(plane, d / R);
+      }
+    }
+    float phase = 0.85 + 0.0324 / pow(1.64 - 1.6 * dot(rd, uSun), 1.5);
+    vec3 own = fract(spot.xyz * vec3(0.0137, 0.0211, 0.0173));
+    float left = 1.0, dist = 0.0; vec3 sum = vec3(0.0);
+    vec4 front = vec4(0.0); float frontFar = 0.0; bool passed = false;
+    for (int i = 0; i < 110; i++) {
+      if (!passed && t > plane) { passed = true; front = vec4(sum, 1.0 - left); frontFar = dist; }
+      if (t > stop || left < 0.012) break;
+      vec3 p = ro + rd * t;
+      float d = away(p), wide = t * uPixel;
+      if (d > ${ROUGH}) { t += max(d - ${(ROUGH * 0.8).toFixed(3)}, max(0.012, wide)); continue; }
+      vec3 g = p * ${f2(GRAIN)} + own;
+      float bump = textureLod(uNoise, g, 0.0).r;
+      bump += (textureLod(uNoise, g * 3.7 + 0.2, 0.0).r - 0.45) * 0.42 * (1.0 - smoothstep(0.004, 0.014, wide));
+      bump += (textureLod(uNoise, g * 13.0 + 0.6, 0.0).r - 0.45) * 0.2 * (1.0 - smoothstep(0.0008, 0.003, wide));
+      d += (bump - 0.42) * ${(ROUGH * 1.7).toFixed(3)} * mix(0.35, 1.0, smoothstep(0.0, 0.25, p.y));
+      float loose = max(${LOOSE}, wide * 1.2);
+      if (d > loose) { t += clamp(d * 0.6, max(0.007, wide), max(0.05, wide)); continue; }
+      float hop = max(mix(${STEP}, 0.05, 1.0 - left), wide * ${(STEP * 190).toFixed(2)});
+      float gone = exp(-smoothstep(loose, -loose * 2.0, d) * ${(SIGMA * 1.6).toFixed(1)} * hop), took = left * (1.0 - gone);
+      vec2 e = textureLod(uLit, cellOf(p), 0.0).rg;
+      float nook = clamp((away(p + uSun * 0.05) - away(p)) * 10.0 + 0.5, 0.0, 1.0), cave = clamp(bump * 1.25, 0.0, 1.0);
+      float direct = pow(e.x, 5.0) * phase * mix(0.5, 1.0, nook) + 0.34 * pow(e.x, 1.6) + 0.1 * e.x;
+      sum += took * (uSunColor * direct * mix(1.03, 0.76, cave) + mix(uGroundColor, uSkyColor, smoothstep(0.1, 0.9, e.y)) * mix(0.55, 1.0, e.y));
+      dist += took * t * R;
+      left *= gone;
+      t += hop;
+    }
+    vec4 all = vec4(sum, 1.0 - left);
+    if (all.a < 0.003) discard;
+    if (!passed) { front = all; frontFar = dist; }
+    float mean = dist / max(all.a, 1e-4), haze = 1.0 - exp(-uFog * uFog * mean * mean);
+    all.rgb = mix(all.rgb, uFogColor * all.a, haze); front.rgb = mix(front.rgb, uFogColor * front.a, haze);
+    oAll = all * kind.y; oFront = front * kind.y;
+    oAllFar = vec4(dist, 0.0, 0.0, all.a) * kind.y; oFrontFar = vec4(frontFar, 0.0, 0.0, front.a) * kind.y;
+  }`
+
+/**
+ * 貼回畫面。畫面存的是 sRGB 編碼值，所以除回不透明度、編碼、再乘回去。雲記的是沿視線的距離，深度要的是
+ * 正前方的距離；不換算的話畫面越靠邊越遠，會被判成在地面底下。`least` 以下的不透明度丟掉
+ */
+const pasteFragment = (least: string): string => /* glsl */ `
+  in vec2 vUv; out vec4 oColor;
+  uniform sampler2D uAll; uniform sampler2D uFront; uniform sampler2D uAllFar; uniform sampler2D uFrontFar; uniform sampler2D uPlane; uniform float uFlying; uniform mat4 projectionMatrix;
+  void main() {
+    bool plane = uFlying > 0.5 && texelFetch(uPlane, ivec2(gl_FragCoord.xy), 0).r > 0.0;
+    vec4 c = plane ? texture(uFront, vUv) : texture(uAll, vUv), f = plane ? texture(uFrontFar, vUv) : texture(uAllFar, vUv);
+    if (c.a < ${least}) discard;
+    vec2 side = (vUv * 2.0 - 1.0 + vec2(projectionMatrix[2][0], projectionMatrix[2][1])) / vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
+    float z = -max(f.x / max(f.w, 1e-4) / length(vec3(side, 1.0)), 0.05);
+    gl_FragDepth = clamp(0.5 - 0.5 * (projectionMatrix[2][2] * z + projectionMatrix[3][2]) / z, 0.0, 1.0);
+    oColor = vec4(sRGBTransferOETF(vec4(c.rgb / c.a, 1.0)).rgb * c.a, c.a);
+  }`
+
+function volume(data: Uint8Array<ArrayBuffer>, x: number, y: number, z: number, two = false): Data3DTexture {
+  const t = new Data3DTexture(data, x, y, z)
+  t.format = two ? RGFormat : RedFormat
+  t.type = UnsignedByteType
+  t.minFilter = t.magFilter = LinearFilter
+  t.unpackAlignment = 1
+  t.needsUpdate = true
+  return t
+}
+
+/** 立體雲的網格與貼圖。`glow` 換太陽方向時整份換掉 */
+function build(shapes: CloudShapes, glow: Uint8Array<ArrayBuffer>) {
+  const lit = volume(glow, LX, LY, LZ * SHAPES, true), noise = volume(shapes.noise, NOISE, NOISE, NOISE)
+  noise.wrapS = noise.wrapT = noise.wrapR = RepeatWrapping
+  const target = new WebGLRenderTarget(1, 1, { count: 4, type: HalfFloatType, depthBuffer: false })
+  const planeTarget = new WebGLRenderTarget(1, 1, { type: FloatType, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter })
+  const uniforms = {
+    uSdf: { value: volume(shapes.far, NX, NY, NZ * SHAPES) }, uLit: { value: lit }, uNoise: { value: noise }, uPlane: { value: planeTarget.texture }, uFlying: { value: 0 },
+    uSun: { value: new Vector3(0, 1, 0) }, uSunColor: { value: new Color() }, uSkyColor: { value: new Color() }, uGroundColor: { value: new Color() },
+    uFogColor: { value: new Color() }, uFog: { value: 0 }, uPixel: { value: 0.001 }, uScale: { value: 2 },
+  }
+  const box = new BoxGeometry(2 * HALF, TALL, 2 * HALF).translate(0, LOW + TALL / 2, 0), geometry = new InstancedBufferGeometry()
+  geometry.index = box.index
+  geometry.setAttribute('position', box.getAttribute('position'))
+  const spots = new InstancedBufferAttribute(new Float32Array(CAP * 4), 4), kinds = new InstancedBufferAttribute(new Float32Array(CAP * 2), 2)
+  geometry.setAttribute('aSpot', spots)
+  geometry.setAttribute('aKind', kinds)
+  geometry.instanceCount = 0
+  const clouds = new Mesh(geometry, new ShaderMaterial({
+    glslVersion: GLSL3, uniforms, side: BackSide, depthTest: false, depthWrite: false, transparent: true,
+    blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
+    vertexShader: /* glsl */ `
+      in vec4 aSpot; in vec2 aKind; out vec3 vAt; flat out vec4 spot; flat out vec2 kind;
+      void main() { spot = aSpot; kind = aKind; vAt = aSpot.xyz + position * aSpot.w; gl_Position = projectionMatrix * viewMatrix * vec4(vAt, 1.0); }`,
+    fragmentShader: MARCH,
+  }))
+  clouds.frustumCulled = false
+  const alone = new Scene()
+  alone.add(clouds)
+  alone.matrixWorldAutoUpdate = false
+
+  const object = new Group(), screen = new PlaneGeometry(2, 2)
+  object.name = 'solidClouds'
+  const shared = {
+    uAll: { value: target.textures[0] }, uFront: { value: target.textures[1] }, uAllFar: { value: target.textures[2] }, uFrontFar: { value: target.textures[3] },
+    uPlane: uniforms.uPlane, uFlying: uniforms.uFlying,
+  }
+  // 第二張只在濃的地方補寫深度：之後才畫的半透明東西（螺旋槳、曳光、煙）在雲後面的會被擋住
+  for (const depthOnly of [false, true]) {
+    const m = new Mesh(screen, new ShaderMaterial({
+      glslVersion: GLSL3, uniforms: shared, transparent: true, premultipliedAlpha: true, depthWrite: depthOnly, colorWrite: !depthOnly,
+      vertexShader: 'out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: pasteFragment(depthOnly ? '0.85' : '0.004'),
+    }))
+    m.frustumCulled = false
+    m.renderOrder = CLOUD_RENDER_ORDER + (depthOnly ? 0.1 : 0)
+    object.add(m)
+  }
+
+  const flying = new Scene()
+  flying.matrixWorldAutoUpdate = false
+  flying.overrideMaterial = new ShaderMaterial({
+    vertexShader: 'varying float vZ; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); vZ = length(p.xyz); gl_Position = projectionMatrix * p; }',
+    fragmentShader: 'varying float vZ; void main() { gl_FragColor = vec4(vZ); }',
+  })
+  return { object, uniforms, target, planeTarget, spots, kinds, geometry, alone, flying, lit }
+}
+type Parts = ReturnType<typeof build>
+
+/** 半透明的零件（螺旋槳的圓盤、座艙罩）：畫飛機的距離時要藏起來，不然圓盤那一圈的雲會不見 */
+const clearParts = new WeakMap<Object3D, Object3D[]>()
+function clearPartsOf(o: Object3D): Object3D[] {
+  let list = clearParts.get(o)
+  if (list === undefined) {
+    list = []
+    o.traverse((m) => { const s = (m as Mesh).material as Material | Material[] | undefined; if (s !== undefined && (Array.isArray(s) ? s : [s]).some((x) => x.transparent)) list!.push(m) })
+    clearParts.set(o, list)
+  }
+  return list
+}
+
+export type CloudSky = ReturnType<typeof createCloudSky>
+
+export function createCloudSky(renderer: WebGLRenderer, atlas: Texture, sun: CloudSun) {
+  const flat: Clouds = createClouds(atlas, undefined, sun), object = new Group()
+  object.name = 'cloudSky'
+  object.add(flat.object)
+  let parts: Parts | null = null, shapes: CloudShapes | null = null, wanted = false, scale = SCALES.medium, worker: Worker | null = null, broken = false
+  let list: readonly CloudSpec[] = [], key = '', palette: DayPalette | null = null
+  /** 每個太陽方向的受光；選單短片換段時立刻要用，所以算過的都留著 */
+  const glows = new Map<string, Uint8Array<ArrayBuffer>>(), asked = new Set<string>()
+  const direction = new Vector3(), tint = new Color(), color = new Color(), sky = new Color(), sunlight = new Color(), waiting: (() => void)[] = []
+  /** 貼片的雲與它的顏色：這一批鋪過了沒 */
+  let laid = '', spread = true
+
+  function settle(): void { while (waiting.length > 0) waiting.pop()!() }
+  function fail(): void { broken = true; worker?.terminate(); worker = null; settle() }
+  const nameOf = (p: DayPalette): string => paletteSunDir(p, direction).toArray().map((v) => v.toFixed(3)).join()
+  /** 請背景執行緒算這個時段的受光；問過就不再問 */
+  function ask(p: DayPalette): void {
+    const name = nameOf(p)
+    if (broken || asked.has(name)) return
+    asked.add(name)
+    start().postMessage({ key: name, sun: [direction.x, direction.y, direction.z] satisfies SunDir })
+  }
+  /** 背景執行緒：一開就先算雲形，之後要哪個太陽方向算哪個 */
+  function start(): Worker {
+    if (worker === null) {
+      worker = new Worker(new URL('./cloudVolume.worker.ts', import.meta.url), { type: 'module', name: 'cloud-volume' })
+      worker.onmessage = (e: MessageEvent<{ shapes: CloudShapes } | { key: string; glow: Uint8Array<ArrayBuffer> }>) => {
+        if ('shapes' in e.data) { shapes = e.data.shapes; return }
+        glows.set(e.data.key, e.data.glow)
+        if (glows.has(key)) settle()
+        // 【眼前這個先算完】其餘時段一起排的話，要等的那一個可能排在最後，載入畫面就多等一兩秒
+        for (const p of Object.values(DAY_PALETTES)) ask(p)
+      }
+      worker.onerror = fail
+    }
+    return worker
+  }
+
+  /** 立體的這一刻畫得了就回它，順便把這個時段的受光換上 */
+  function ready(): Parts | null {
+    if (!wanted || shapes === null) return null
+    const glow = glows.get(key)
+    if (glow === undefined) return null
+    if (parts === null) { parts = build(shapes, glow); object.add(parts.object); laid = key }
+    if (laid !== key) { laid = key; parts.lit.image.data = glow; parts.lit.needsUpdate = true }
+    const u = parts.uniforms
+    u.uSun.value.copy(toSun); u.uSunColor.value.copy(sunlight); u.uSkyColor.value.copy(sky); u.uGroundColor.value.copy(sky).multiplyScalar(0.62)
+    return parts
+  }
+
+  const toSun = new Vector3(0, 1, 0), full = new Vector2(), oldClear = new Color(), at = new Vector3()
+  const near = new Int32Array(CAP), reach = new Float64Array(CAP)
+
+  /** 視野內的雲由遠到近寫進去，回傳幾朵 */
+  function arrange(p: Parts, camera: PerspectiveCamera): number {
+    const eye = camera.position, m = camera.matrixWorldInverse.elements
+    let n = 0
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i]!, y = c.y + MIDDLE * c.radius, ahead = -(m[2]! * c.x + m[6]! * y + m[10]! * c.z + m[14]!), room = c.radius * 1.6
+      if (ahead < -room) continue
+      const d = Math.hypot(c.x - eye.x, y - eye.y, c.z - eye.z)
+      if (d > CLOUD_DRAW_FAR || (n === CAP && d >= reach[0]!)) continue
+      // 滿了就丟最遠的（第 0 朵）
+      if (n === CAP) { near.copyWithin(0, 1); reach.copyWithin(0, 1); n-- }
+      let k = n++
+      for (; k > 0 && reach[k - 1]! < d; k--) { reach[k] = reach[k - 1]!; near[k] = near[k - 1]! }
+      reach[k] = d; near[k] = i
+    }
+    for (let k = 0; k < n; k++) {
+      const c = list[near[k]!]!, fade = Math.min(1, Math.max(0, (CLOUD_DRAW_FAR - reach[k]!) / (CLOUD_DRAW_FAR - CLOUD_DRAW_FADE)))
+      p.spots.setXYZW(k, c.x, c.y, c.z, c.radius)
+      p.kinds.setXY(k, near[k]! % SHAPES, fade * fade * (3 - 2 * fade))
+    }
+    p.spots.needsUpdate = p.kinds.needsUpdate = true
+    p.geometry.instanceCount = n
+    return n
+  }
+
+  /** 挑出貼著雲的飛機。大多數時候一架也沒有，那一趟就省下來 */
+  function pick(p: Parts, count: number, movers: readonly Object3D[]): boolean {
+    const chosen = p.flying.children
+    chosen.length = 0
+    for (let i = 0; i < movers.length; i++) {
+      const o = movers[i]!
+      // 成批畫的（槍管、炸彈）位置在實例裡，這一趟的著色器讀不到
+      if (!o.visible || (o as InstancedMesh).isInstancedMesh) continue
+      o.updateWorldMatrix(true, false)
+      at.setFromMatrixPosition(o.matrixWorld)
+      for (let k = 0; k < count; k++) {
+        const c = list[near[k]!]!, r = c.radius * TOUCH + PLANE_REACH
+        if (Math.abs(at.x - c.x) > r || Math.abs(at.z - c.z) > r || Math.abs(at.y - c.y - MIDDLE * c.radius) > r) continue
+        o.updateWorldMatrix(false, true)
+        chosen.push(o)
+        break
+      }
+    }
+    return chosen.length > 0
+  }
+
+  return {
+    object,
+    /** 玩家的選擇；跟爆炸與煙同一個檔次 */
+    choose(value: SolidSmoke): void {
+      wanted = value !== 'off' && typeof Worker !== 'undefined'
+      if (value !== 'off') scale = SCALES[value]
+      if (!wanted || broken) return
+      start()
+      if (palette !== null) ask(palette)
+    },
+    /** 目前這個時段的立體雲備好了（或確定備不成）。載入畫面收掉前等它 */
+    load(): Promise<void> {
+      return !wanted || broken || key === '' || glows.has(key) ? Promise.resolve() : new Promise((resolve) => { waiting.push(resolve) })
+    },
+    /** 換成這一批雲（世界座標）。建場與短片換段時呼叫，不在幀迴圈裡 */
+    set(next: readonly CloudSpec[], p: DayPalette): void {
+      list = next
+      palette = p
+      cloudColorOf(p, color)
+      spread = false
+      flat.clear()
+      paletteSunDir(p, toSun)
+      sunlight.set(p.sunColor).multiplyScalar(0.8 * Math.min(1, p.sunIntensity / 2.2))
+      sky.set(p.hemiSky).multiplyScalar(0.5 * p.hemiIntensity).add(tint.set(p.ambientColor).multiplyScalar(p.ambientIntensity))
+      // 暴風雨的雲比天空暗：底色由天光給，太陽只留一點，看得出一團一團
+      const dark = p.id === 'storm' ? CLOUD_TINT.storm : undefined
+      if (dark !== undefined) { sky.lerp(tint.set(dark.color).multiplyScalar(0.8), dark.mix); sunlight.lerp(tint.multiplyScalar(0.35), dark.mix) }
+      key = nameOf(p)
+      if (wanted) ask(p)
+    },
+    clear(): void { list = []; spread = true; flat.clear() },
+    /** 主畫面之前每幀一次。`movers` 是會飛進雲裡的東西 */
+    prepare(scene: Scene, camera: PerspectiveCamera, movers: readonly Object3D[]): void {
+      const p = ready()
+      flat.object.visible = p === null
+      // 上萬團雲塊，要顯示才鋪
+      if (p === null && !spread) { spread = true; flat.set(list, color) }
+      // 上一次疊好的那張圖還在，沒重畫就不能貼出來
+      if (parts !== null) parts.object.visible = false
+      if (p === null) return
+      camera.updateMatrixWorld()
+      const count = list.length === 0 ? 0 : arrange(p, camera)
+      if (count === 0) return
+      p.object.visible = true
+      renderer.getDrawingBufferSize(full)
+      const u = p.uniforms, w = Math.ceil(full.x * scale), h = Math.ceil(full.y * scale), fog = scene.fog as FogExp2 | null
+      p.target.setSize(w, h)
+      u.uScale.value = full.x / w
+      u.uPixel.value = 2 / (camera.projectionMatrix.elements[5]! * h)
+      u.uFog.value = fog?.density ?? 0
+      if (fog !== null) u.uFogColor.value.copy(fog.color)
+      const before = renderer.getRenderTarget(), alpha = renderer.getClearAlpha(), flying = pick(p, count, movers)
+      renderer.getClearColor(oldClear)
+      renderer.setClearColor(0x000000, 0)
+      u.uFlying.value = flying ? 1 : 0
+      if (flying) {
+        p.planeTarget.setSize(full.x, full.y)
+        for (const o of p.flying.children) for (const m of clearPartsOf(o)) { m.userData['shown'] = m.visible; m.visible = false }
+        renderer.setRenderTarget(p.planeTarget)
+        renderer.clear()
+        renderer.render(p.flying, camera)
+        for (const o of p.flying.children) for (const m of clearPartsOf(o)) m.visible = m.userData['shown'] as boolean
+        p.flying.children.length = 0
+      }
+      renderer.setRenderTarget(p.target)
+      renderer.clear()
+      renderer.render(p.alone, camera)
+      renderer.setRenderTarget(before)
+      renderer.setClearColor(oldClear, alpha)
+    },
+  }
+}

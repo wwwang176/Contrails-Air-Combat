@@ -512,6 +512,9 @@ export function createClouds(
       })
       object.count = n
       depth.count = n
+      // 【先清掉】進場前各畫一次（`drawEachOnce`）會留下只傳第 0 格的範圍；雲藏著沒畫的話它一直在，
+      // 整批重鋪也只傳那一格，其餘的雲都不見
+      object.instanceMatrix.clearUpdateRanges()
       object.instanceMatrix.needsUpdate = true
       if (object.instanceColor) object.instanceColor.needsUpdate = true
       tiles.needsUpdate = true

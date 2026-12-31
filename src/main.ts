@@ -15,12 +15,13 @@ import { createSteamEmission } from './render/steamEmission'
 import { createBlastPresentation, CRASH_BLAST_HEIGHT } from './render/blastPresentation'
 import { createBattleScenery } from './render/battleScenery'
 import { createSceneWeather } from './render/sceneWeather'
-import { Color, Euler, Quaternion, Vector3, Vector4, type Object3D, type ShaderMaterial } from 'three'
+import { Euler, Quaternion, Vector3, Vector4, type Object3D, type ShaderMaterial } from 'three'
 import { createGraphicsDiagnostics } from './app/graphicsDiagnostics'
 import {
-  CLOUD_ATLAS_URL, CLOUD_BACKLIT_UNIFORM, cloudColorOf, cloudFieldSpecs, createClouds, type CloudSpec,
+  CLOUD_ATLAS_URL, CLOUD_BACKLIT_UNIFORM, cloudFieldSpecs, type CloudSpec,
 } from './render/clouds'
 import { skySun } from './render/sky'
+import { createCloudSky } from './render/solidClouds'
 import { skirmishCloudField } from './world/cloudField'
 import { REEL_WIND, SMOKE_WIND, windOf } from './render/wind'
 import { FixedStepAccumulator, MAX_FRAME_SECONDS, clampFrameSeconds } from './core/loop'
@@ -873,12 +874,11 @@ ctx.scene.add(blastDust.object)
 const reelTrackDust = createDust(256, 1, smokeTexture)
 ctx.scene.add(reelTrackDust.object)
 /**
- * 天上的靜止雲朵（`render/clouds.ts`）。戰鬥由建場（`buildBattleTerrain`）鋪這一場的雲場；
+ * 天上的靜止雲朵（`render/solidClouds.ts`，畫不了立體的走 `render/clouds.ts`）。戰鬥由建場（`buildBattleTerrain`）鋪這一場的雲場；
  * 短片換段時由舞台的 `setClouds` 換一批
  */
-const clouds = createClouds(new TextureLoader().load(assetUrl(CLOUD_ATLAS_URL)), undefined, skySun(ctx.sky))
+const clouds = createCloudSky(ctx.renderer, new TextureLoader().load(assetUrl(CLOUD_ATLAS_URL)), skySun(ctx.sky))
 ctx.scene.add(clouds.object)
-const CLOUD_COLOR = new Color()
 const blastMist = createWaterMist(undefined, BLAST_PACE, smokeTexture)
 ctx.scene.add(blastMist.object)
 const blastJets = createWaterJets({
@@ -1534,6 +1534,7 @@ async function loadBattle(): Promise<void> {
     })
     // 【立體煙的資料要在編著色器之前到】晚到的話第一次爆炸才編，那一幀會卡
     await solid.load()
+    await clouds.load()
     await battleLoadStep('loading.shaders')
     // 船與地面單位擺到定位，會動的砲塔這時才有數量；數量是 0 的東西畫了等於沒畫
     battleScenery.shipModels?.update(world.ships, () => {}, 0, undefined, spawn)
@@ -1541,6 +1542,7 @@ async function loadBattle(): Promise<void> {
     ctx.camera.position.copy(spawn)
     ctx.camera.quaternion.copy(player.aircraft.state.orientation)
     const endRehearsal = solid.rehearse(ctx.camera)
+    clouds.prepare(ctx.scene, ctx.camera, visuals.get(player) === undefined ? [] : [visuals.get(player)!.model.group])
     await warmBattleGraphics(ctx, battle.cfg, spawn, player.aircraft.state.orientation, cameraSmoke,
       () => battleLoadStep('loading.view'), (f) => battleLoadWithin('loading.view', f),
       () => drawCockpitOnce(spawn, player.aircraft.state.orientation))
@@ -1611,7 +1613,7 @@ function buildBattleTerrain(): void {
     arenaBounds,
     card !== null ? card.id : `skirmish:${terrainKind}:${timeOfDay}`,
   )
-  clouds.set(battleClouds, cloudColorOf(paletteOf(timeOfDay, terrainKind), CLOUD_COLOR))
+  clouds.set(battleClouds, paletteOf(timeOfDay, terrainKind))
 }
 
 /** 這一場鋪的雲（世界座標）。只給量測出口 `__clouds` 讀 */
@@ -1909,6 +1911,7 @@ function updateLensRain(worldSeconds: number): void {
 function drawBattle(): void {
   const overlay = cockpit.active ? cockpit.overlay : null
   solid.prepare(ctx.camera)
+  clouds.prepare(ctx.scene, ctx.camera, motionMovers)
   if (ctx.hdr !== null) {
     ctx.draw(ctx.scene, ctx.camera, overlay)
     return
@@ -2255,7 +2258,7 @@ const menuReel: MenuReel = createMenuReel({
   },
   setClouds(list) {
     if (list.length === 0) clouds.clear()
-    else clouds.set(list, cloudColorOf(paletteOf(menuTimeOfDay, terrainKind), CLOUD_COLOR))
+    else clouds.set(list, paletteOf(menuTimeOfDay, terrainKind))
   },
   fade: document.getElementById('reel-fade') as HTMLElement,
   subjectX() {
@@ -2378,7 +2381,7 @@ window.addEventListener('resize', () => menuReel.relayout())
 const drawMenuBackground = createMenuBackgroundFrame({
   ctx, menuReel, getTerrain: () => terrain, getTerrainKind: () => terrainKind,
   sceneWeather, stepEffects, spray, vortex,
-  steamEmission, fireCrowd, groundFires, shipFires, wakes, emitFirePuff, solid,
+  steamEmission, fireCrowd, groundFires, shipFires, wakes, emitFirePuff, solid, clouds,
   rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, updateLensRain: updateReelLensRain, motionMovers,
 })
 
@@ -2390,6 +2393,8 @@ async function prepareMenuBackground(): Promise<void> {
   await solid.load()
   motionMovers.length = 0
   drawMenuBackground(0, elapsed)
+  await clouds.load()
+  clouds.prepare(ctx.scene, ctx.camera, motionMovers)
   while (!shadersReady()) await new Promise((resolve) => setTimeout(resolve, 10))
   const endRehearsal = solid.rehearse(ctx.camera)
   ctx.draw(ctx.scene, ctx.camera)
@@ -2554,6 +2559,7 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
       enableReflection(fx.reflection)
       solid.choose(solidSmokeAvailable() ? fx.solidSmoke : 'off')
       void solid.load()
+      clouds.choose(fx.solidSmoke)
     }
     menu.renderPostFx(fx)
   },
@@ -2738,6 +2744,8 @@ function frame(now: number) {
         logTelemetry()
       }
     } else {
+      // 【暫停時也要】雲裡的飛機靠這一份名單變淡，空的話整架跳到雲前面
+      fillBattleMotion(!input.godView && !missionIntro.active)
       drawBattle()
     }
   } else {
@@ -2769,6 +2777,7 @@ if (initialRecoveryFailure !== null) {
   if (ctx.hdr !== null) {
     solid.choose(solidSmokeAvailable() ? readPostFx().solidSmoke : 'off')
     void solid.load()
+    clouds.choose(readPostFx().solidSmoke)
   }
   await preloadStartupAssets(loading, prepareMenuBackground)
   // 【不擋開場】選單先出來，音效在背景下載；進戰鬥時 `loadBattle` 才等它
