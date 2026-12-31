@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three'
 import {
-  createTracers, TRACER_LENGTH, TRACER_RADIUS, TRACER_TAPER,
+  createTracers, TRACER_LENGTH, TRACER_RADIUS,
 } from '../../src/render/tracers'
 import { Projectiles, PROJECTILE_LIFETIME } from '../../src/world/Projectiles'
 
@@ -72,24 +72,34 @@ describe('曳光彈的幾何', () => {
     t.dispose()
   })
 
-  it('頭端比尾端粗（錐狀，讀得出方向）', () => {
-    expect(TRACER_TAPER).toBeGreaterThan(0)
-    expect(TRACER_TAPER).toBeLessThan(1)
+  it('頭粗尾尖：頭端是 TRACER_RADIUS，尾端收成一點', () => {
     const t = createTracers(1)
     const pos = t.object.geometry.getAttribute('position')
-    // 幾何沿 +Z：找出 z 最大與最小那一圈的半徑
-    let headR = 0
-    let tailR = 0
-    let zMax = -Infinity
-    let zMin = Infinity
-    for (let i = 0; i < pos.count; i++) {
-      const z = pos.getZ(i)
-      const r = Math.hypot(pos.getX(i), pos.getY(i))
-      if (z > zMax) { zMax = z; headR = r }
-      if (z < zMin) { zMin = z; tailR = r }
+    const radii = (z: number): number[] => [...Array(pos.count).keys()]
+      .filter((i) => pos.getZ(i) === z).map((i) => Math.hypot(pos.getX(i), pos.getY(i)))
+    expect(radii(0.5)).toHaveLength(3)
+    for (const r of radii(0.5)) expect(r).toBeCloseTo(TRACER_RADIUS, 5)
+    expect(radii(-0.5)).toEqual([0])
+    t.dispose()
+  })
+
+  it('是封閉的，每一面都朝外：缺一面或翻面的話，從那個方向看是破洞', () => {
+    const t = createTracers(1)
+    const g = t.object.geometry
+    const pos = g.getAttribute('position')
+    const at = (i: number): Vector3 => new Vector3().fromBufferAttribute(pos, i)
+    const index = [...g.getIndex()!.array]
+    expect(index).toHaveLength(4 * 3)
+    const edges = new Set<string>()
+    for (let f = 0; f < index.length; f += 3) {
+      const [a, b, c] = index.slice(f, f + 3) as [number, number, number]
+      for (const e of [[a, b], [b, c], [c, a]]) edges.add(e.join())
+      const normal = at(b).sub(at(a)).cross(at(c).sub(at(a)))
+      expect(normal.dot(at(a).add(at(b)).add(at(c)))).toBeGreaterThan(0)
     }
-    expect(headR).toBeCloseTo(TRACER_RADIUS, 5)
-    expect(tailR).toBeCloseTo(TRACER_RADIUS * TRACER_TAPER, 5)
+    // 每條邊兩側各有一面，方向相反
+    expect(edges.size).toBe(index.length)
+    for (const e of edges) expect(edges.has(e.split(',').reverse().join())).toBe(true)
     t.dispose()
   })
 })

@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, CustomBlending, CylinderGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MaxEquation,
+  AdditiveBlending, BufferGeometry, CustomBlending, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, Matrix4, MaxEquation,
   MeshBasicMaterial, OneFactor, Quaternion, Vector2, Vector3,
 } from 'three'
 import { PROJECTILE_CAPACITY, type Projectiles } from '../world/Projectiles'
@@ -29,17 +29,22 @@ export const TRACER_LENGTH = 14
  */
 export const TRACER_RADIUS = 0.12
 
-/** 尾端相對頭端的半徑比。錐狀讓它讀得出方向，而不是一根棍子。 */
-export const TRACER_TAPER = 0.3
-
 /**
- * 稜柱的側面數。
+ * 一發的形狀：頭是一個三角面，三條稜往後收成一點，共四個三角形。沿 +Z、長 1、以原點為中心，
+ * +Z 端是頭；長度由每個實例的 Z 縮放給，粗細不跟著被拉長。
  *
- * 4 面 = 8 個三角形，滿載 4,000 發是 32,000 個三角形 —— 與整個場景的機體
- * 幾何同一個量級（瀏覽器實測 40 架時全場 84,303）。曳光彈是發光的細線，
- * 再多面數在畫面上看不出差別。
+ * 【一定要封閉】材質只畫正面，少了頭端那一面，從前方看會看穿到裡面，是一個破洞。
  */
-const RADIAL_SEGMENTS = 4
+function tracerGeometry(radius: number): BufferGeometry {
+  const corner = [0, 1, 2].map((i) => {
+    const a = Math.PI / 2 + i * Math.PI * 2 / 3
+    return [radius * Math.cos(a), radius * Math.sin(a), 0.5]
+  })
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute([...corner, [0, 0, -0.5]].flat(), 3))
+  geometry.setIndex([0, 1, 2, 1, 0, 3, 2, 1, 3, 0, 2, 3])
+  return geometry
+}
 
 /**
  * 畫面上的最小寬度，px（繪圖緩衝的像素）。
@@ -47,11 +52,11 @@ const RADIAL_SEGMENTS = 4
  * 【為什麼要有】1,600 m 外只剩四分之一像素，抗鋸齒把它淡成幾乎看不見；遠方的
  * 火線是戰場資訊。細於它就把截面放粗到它、不透明度同比例調淡，總亮度不變。
  *
- * 【換算成半徑要除以 √2】截面是四邊形（`RADIAL_SEGMENTS`），投影寬度在半徑的
- * √2～2 倍之間轉；取窄面也有 1 px
+ * 【換算成半徑要除以 1.5】截面是三角形，投影寬度在半徑的 1.5～√3 倍之間轉；
+ * 取窄面也有 1 px
  */
 export const TRACER_MIN_WIDTH_PX = 1
-const TRACER_MIN_RADIUS_PX = TRACER_MIN_WIDTH_PX / Math.SQRT2
+const TRACER_MIN_RADIUS_PX = TRACER_MIN_WIDTH_PX / 1.5
 
 /**
  * 光暈開著時曳光彈推亮多少，依畫面上的粗細調（所有曳光共用同一組 uniform）。
@@ -171,20 +176,10 @@ const ZERO = new Vector3(0, 0, 0)
  * 「慢一點」，那是掉到個位數 FPS。整池共用一份幾何與一份實例矩陣緩衝、
  * 一次上傳，空槽位縮放到 0——畫不出東西，也不必另外剔除。
  *
- * 【從 LineSegments 換成 InstancedMesh 的代價】每幀要寫 16 個 float 而不是
- * 6 個，並多出 32,000 個三角形。draw call 仍然是 1。換到的是正確的透視粗細
- * （見 `TRACER_RADIUS`）。
+ * 每幀每發寫 16 個 float，滿載 4,000 發是 16,000 個三角形，draw call 是 1。
  */
 export function createTracers(capacity: number = PROJECTILE_CAPACITY, widthScale = 1): Tracers {
-  // 【高度取 1、半徑烘進幾何】長度由每個實例的 Z 縮放給，粗細不跟著被拉長。
-  //
-  // CylinderGeometry 的軸沿 +Y，rotateX(π/2) 把它轉到 +Z：較粗的
-  // radiusTop 因此落在 +Z 端。把 +Z 對齊「由尾指向頭」就得到頭粗尾細。
-  const radius = TRACER_RADIUS * widthScale
-  const geometry = new CylinderGeometry(
-    radius, radius * TRACER_TAPER, 1, RADIAL_SEGMENTS, 1, true,
-  )
-  geometry.rotateX(Math.PI / 2)
+  const geometry = tracerGeometry(TRACER_RADIUS * widthScale)
 
   const halfHeight = { value: 540 }
   const material = tracerMaterial(widthScale, halfHeight, false)
