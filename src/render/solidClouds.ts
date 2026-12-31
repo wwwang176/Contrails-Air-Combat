@@ -4,7 +4,7 @@ import {
   Scene, ShaderMaterial, UnsignedByteType, Vector2, Vector3, WebGLRenderTarget,
   type FogExp2, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Texture, type WebGLRenderer,
 } from 'three'
-import { BAND, HALF, LOW, LX, LY, LZ, NOISE, NX, NY, NZ, SHAPES, SIGMA, TALL, type CloudShapes, type SunDir } from './cloudVolumeData'
+import { BAND, HALF, LOW, LX, LY, LZ, NOISE, NX, NY, NZ, SHAPES, SHEET_NY, SHEET_TALL, SIGMA, SPAN, TALL, type CloudShapes, type SunDir } from './cloudVolumeData'
 import { CLOUD_DRAW_FADE, CLOUD_DRAW_FAR, CLOUD_RENDER_ORDER, CLOUD_TINT, cloudColorOf, createClouds, type Clouds, type CloudSpec, type CloudSun } from './clouds'
 import type { SolidSmoke } from './quality'
 import { DAY_PALETTES, paletteSunDir, type DayPalette } from './timeOfDay'
@@ -22,12 +22,26 @@ import { DAY_PALETTES, paletteSunDir, type DayPalette } from './timeOfDay'
 
 /** 一次最多畫幾朵。最密的一場視野內約 140 朵 */
 const CAP = 256
-/** 每個檔次畫幾分之幾解析度 */
-const SCALES: Readonly<Record<Exclude<SolidSmoke, 'off'>, number>> = { low: 0.35, medium: 0.5, high: 0.7 }
+/** 每個檔次畫幾分之幾解析度。雲沒有銳利的邊，畫細了看不出來 */
+const SCALES: Readonly<Record<Exclude<SolidSmoke, 'off'>, number>> = { low: 0.22, medium: 0.33, high: 0.5 }
 /** 細節把雲面推進推出多少、雲面有多鬆、最細的一步，都是倍半徑；最後是細節多密 */
 const ROUGH = 0.09, LOOSE = 0.016, STEP = 0.008, GRAIN = 1.9
 /** 雲心比雲底高多少、飛機離雲心多近算貼著雲，倍半徑；後者再加機身長，m */
 const MIDDLE = 0.4, TOUCH = 1.35, PLANE_REACH = 25
+
+/**
+ * 暴風雨的天空是滿天的積層雲：雲底高度與一塊的大小，m。雲底壓在多數空戰之上，看得到地面目標。
+ * 滿到幾成（越大越沒有破洞）
+ */
+const COVER_Y = 1900, COVER_SIZE = 500, COVER_FULL = 0.72
+/** 那一層的解析度再打幾折：它佔滿整個畫面 */
+const COVER_SCALE = 0.7
+/** 閃電時雲比天空多亮幾成 */
+const COVER_FLASH = 0.8
+/** 那一層畫到多遠，倍一塊的大小；盒子跟著鏡頭走，花樣釘在世界上 */
+const COVER_FAR = 32
+/** 這個時段的雲是滿天的一層 */
+const covered = (p: DayPalette): boolean => p.id === 'storm'
 
 const f2 = (v: number): string => v.toFixed(2)
 
@@ -35,19 +49,23 @@ const f2 = (v: number): string => v.toFixed(2)
  * 一條視線走過一朵雲。`kind` 是第幾種雲形；`plane` 是附近幾個像素裡最近的飛機，走到它時記下
  * 目前為止的顏色（`front`）。底部的細節小一點，雲底才平；`nook` 是旁邊朝太陽那一點離雲面多遠，
  * 雲團之間的凹縫暗下去。`uStep` 隨走過的濃度放大
+ *
+ * `whole` 是滿天那一層：大片的厚薄與挪動讓同一塊重複鋪也看不出來。【越遠步子越大】貼著雲頂看出去要走
+ * 十幾公里，步子不放大的話步數先用完，遠方會破洞。`sag` 讓雲底一垂一垂的；少了它雲會長出盒子底下，
+ * 被切成一片平的天花板
  */
-const MARCH = /* glsl */ `
+const march = (whole: boolean): string => /* glsl */ `
   precision highp sampler3D;
   in vec3 vAt; flat in vec4 spot; flat in vec2 kind;
   layout(location = 0) out vec4 oAll; layout(location = 1) out vec4 oFront; layout(location = 2) out vec4 oAllFar; layout(location = 3) out vec4 oFrontFar;
   uniform sampler3D uSdf; uniform sampler3D uLit; uniform sampler3D uNoise; uniform sampler2D uPlane; uniform float uFlying; uniform float uScale;
   uniform vec3 uSun; uniform vec3 uSunColor; uniform vec3 uSkyColor; uniform vec3 uGroundColor; uniform vec3 uFogColor; uniform float uFog; uniform float uPixel;
-  vec3 cellOf(vec3 p) { return vec3(p.x / ${f2(2 * HALF)} + 0.5, (p.y - ${f2(LOW)}) / ${f2(TALL)}, (clamp(p.z / ${f2(2 * HALF)} + 0.5, 0.004, 0.996) + kind.x) / ${SHAPES.toFixed(1)}); }
+  ${whole ? `vec3 cellOf(vec3 p) { return vec3(p.x / ${f2(SPAN)}, clamp((p.y - ${f2(LOW)}) / ${f2(SHEET_TALL)}, 0.016, 0.984), p.z / ${f2(SPAN)}); }` : `vec3 cellOf(vec3 p) { return vec3(p.x / ${f2(2 * HALF)} + 0.5, (p.y - ${f2(LOW)}) / ${f2(TALL)}, (clamp(p.z / ${f2(2 * HALF)} + 0.5, 0.004, 0.996) + kind.x) / ${SHAPES.toFixed(1)}); }`}
   float away(vec3 p) { return (textureLod(uSdf, cellOf(p), 0.0).r * 2.0 - 1.0) * ${f2(BAND)}; }
   void main() {
     float R = spot.w;
     vec3 rd = normalize(vAt - cameraPosition), ro = (cameraPosition - spot.xyz) / R;
-    vec3 low = vec3(${f2(-HALF)}, ${f2(LOW)}, ${f2(-HALF)}), high = vec3(${f2(HALF)}, ${f2(LOW + TALL)}, ${f2(HALF)});
+    vec3 high = vec3(${f2(whole ? COVER_FAR : HALF)}, ${f2(LOW + (whole ? SHEET_TALL : TALL))}, ${f2(whole ? COVER_FAR : HALF)}), low = vec3(-high.x, ${f2(LOW)}, -high.z);
     vec3 a = (low - ro) / rd, b = (high - ro) / rd, n = min(a, b), f = max(a, b);
     float t = max(max(n.x, max(n.y, n.z)), 0.3 / R), stop = min(f.x, min(f.y, f.z));
     if (stop <= t) discard;
@@ -63,20 +81,26 @@ const MARCH = /* glsl */ `
     vec3 own = fract(spot.xyz * vec3(0.0137, 0.0211, 0.0173));
     float left = 1.0, dist = 0.0; vec3 sum = vec3(0.0);
     vec4 front = vec4(0.0); float frontFar = 0.0; bool passed = false;
-    for (int i = 0; i < 110; i++) {
+    for (int i = 0; i < ${whole ? 260 : 110}; i++) {
       if (!passed && t > plane) { passed = true; front = vec4(sum, 1.0 - left); frontFar = dist; }
       if (t > stop || left < 0.012) break;
       vec3 p = ro + rd * t;
-      float d = away(p), wide = t * uPixel;
-      if (d > ${ROUGH}) { t += max(d - ${(ROUGH * 0.8).toFixed(3)}, max(0.012, wide)); continue; }
+      ${whole ? `p.xz += spot.xz / R;
+      float swell = textureLod(uNoise, vec3(p.xz * 0.055, 0.3), 0.0).r, drift = textureLod(uNoise, vec3(p.zx * 0.0385, 0.7), 0.0).r;
+      p.xz += vec2(swell, drift) * 1.6;
+      float d = away(p) + (swell * 0.6 + drift * 0.4 - ${f2(COVER_FULL)}) * 0.42, far = t;
+      float sag = textureLod(uNoise, vec3(p.xz * 0.21, 0.5), 0.0).r * 0.7 + textureLod(uNoise, vec3(p.zx * 0.53, 0.1), 0.0).r * 0.3;
+      d = max(d, ${f2(LOW + 0.03)} + sag * 0.3 - p.y);` : 'float d = away(p), far = 0.0;'}
+      float wide = t * uPixel;
+      if (d > ${ROUGH}) { t += max(d - ${(ROUGH * 0.8).toFixed(3)}, max(max(0.012, wide), far * 0.008)); continue; }
       vec3 g = p * ${f2(GRAIN)} + own;
       float bump = textureLod(uNoise, g, 0.0).r;
       bump += (textureLod(uNoise, g * 3.7 + 0.2, 0.0).r - 0.45) * 0.42 * (1.0 - smoothstep(0.004, 0.014, wide));
       bump += (textureLod(uNoise, g * 13.0 + 0.6, 0.0).r - 0.45) * 0.2 * (1.0 - smoothstep(0.0008, 0.003, wide));
       d += (bump - 0.42) * ${(ROUGH * 1.7).toFixed(3)} * mix(0.35, 1.0, smoothstep(0.0, 0.25, p.y));
       float loose = max(${LOOSE}, wide * 1.2);
-      if (d > loose) { t += clamp(d * 0.6, max(0.007, wide), max(0.05, wide)); continue; }
-      float hop = max(mix(${STEP}, 0.05, 1.0 - left), wide * ${(STEP * 190).toFixed(2)});
+      if (d > loose) { t += clamp(d * 0.6, max(max(0.007, wide), far * 0.004), max(max(0.05, wide), far * 0.008)); continue; }
+      float hop = max(mix(${STEP}, 0.05, 1.0 - left), max(wide * ${(STEP * 190).toFixed(2)}, far * 0.004));
       float gone = exp(-smoothstep(loose, -loose * 2.0, d) * ${(SIGMA * 1.6).toFixed(1)} * hop), took = left * (1.0 - gone);
       vec2 e = textureLod(uLit, cellOf(p), 0.0).rg;
       float nook = clamp((away(p + uSun * 0.05) - away(p)) * 10.0 + 0.5, 0.0, 1.0), cave = clamp(bump * 1.25, 0.0, 1.0);
@@ -90,6 +114,7 @@ const MARCH = /* glsl */ `
     if (all.a < 0.003) discard;
     if (!passed) { front = all; frontFar = dist; }
     float mean = dist / max(all.a, 1e-4), haze = 1.0 - exp(-uFog * uFog * mean * mean);
+    ${whole ? 'haze = max(haze, smoothstep(3500.0, 14000.0, mean)); float gone = 1.0 - smoothstep(13000.0, 16000.0, mean); all *= gone; front *= gone; dist *= gone; frontFar *= gone;' : ''}
     all.rgb = mix(all.rgb, uFogColor * all.a, haze); front.rgb = mix(front.rgb, uFogColor * front.a, haze);
     oAll = all * kind.y; oFront = front * kind.y;
     oAllFar = vec4(dist, 0.0, 0.0, all.a) * kind.y; oFrontFar = vec4(frontFar, 0.0, 0.0, front.a) * kind.y;
@@ -122,9 +147,9 @@ function volume(data: Uint8Array<ArrayBuffer>, x: number, y: number, z: number, 
   return t
 }
 
-/** 立體雲的網格與貼圖。`glow` 換太陽方向時整份換掉 */
-function build(shapes: CloudShapes, glow: Uint8Array<ArrayBuffer>) {
-  const lit = volume(glow, LX, LY, LZ * SHAPES, true), noise = volume(shapes.noise, NOISE, NOISE, NOISE)
+/** 立體雲的網格與貼圖。受光（`lit`、`coverLit`）換太陽方向時整份換掉 */
+function build(shapes: CloudShapes) {
+  const lit = volume(new Uint8Array(LX * LY * LZ * SHAPES * 2), LX, LY, LZ * SHAPES, true), noise = volume(shapes.noise, NOISE, NOISE, NOISE)
   noise.wrapS = noise.wrapT = noise.wrapR = RepeatWrapping
   const target = new WebGLRenderTarget(1, 1, { count: 4, type: HalfFloatType, depthBuffer: false })
   const planeTarget = new WebGLRenderTarget(1, 1, { type: FloatType, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter })
@@ -133,24 +158,35 @@ function build(shapes: CloudShapes, glow: Uint8Array<ArrayBuffer>) {
     uSun: { value: new Vector3(0, 1, 0) }, uSunColor: { value: new Color() }, uSkyColor: { value: new Color() }, uGroundColor: { value: new Color() },
     uFogColor: { value: new Color() }, uFog: { value: 0 }, uPixel: { value: 0.001 }, uScale: { value: 2 },
   }
-  const box = new BoxGeometry(2 * HALF, TALL, 2 * HALF).translate(0, LOW + TALL / 2, 0), geometry = new InstancedBufferGeometry()
-  geometry.index = box.index
-  geometry.setAttribute('position', box.getAttribute('position'))
-  const spots = new InstancedBufferAttribute(new Float32Array(CAP * 4), 4), kinds = new InstancedBufferAttribute(new Float32Array(CAP * 2), 2)
-  geometry.setAttribute('aSpot', spots)
-  geometry.setAttribute('aKind', kinds)
-  geometry.instanceCount = 0
-  const clouds = new Mesh(geometry, new ShaderMaterial({
-    glslVersion: GLSL3, uniforms, side: BackSide, depthTest: false, depthWrite: false, transparent: true,
+  /** `count` 個盒子，每個盒子走一趟視線 */
+  const boxes = (half: number, tall: number, count: number, material: ShaderMaterial) => {
+    const box = new BoxGeometry(2 * half, tall, 2 * half).translate(0, LOW + tall / 2, 0), geometry = new InstancedBufferGeometry()
+    geometry.index = box.index
+    geometry.setAttribute('position', box.getAttribute('position'))
+    const spots = new InstancedBufferAttribute(new Float32Array(count * 4), 4), kinds = new InstancedBufferAttribute(new Float32Array(count * 2), 2)
+    geometry.setAttribute('aSpot', spots)
+    geometry.setAttribute('aKind', kinds)
+    geometry.instanceCount = 0
+    const mesh = new Mesh(geometry, material)
+    mesh.frustumCulled = false
+    return { mesh, geometry, spots, kinds }
+  }
+  const marcher = (whole: boolean, own: typeof uniforms): ShaderMaterial => new ShaderMaterial({
+    glslVersion: GLSL3, uniforms: own, side: BackSide, depthTest: false, depthWrite: false, transparent: true,
     blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
     vertexShader: /* glsl */ `
       in vec4 aSpot; in vec2 aKind; out vec3 vAt; flat out vec4 spot; flat out vec2 kind;
       void main() { spot = aSpot; kind = aKind; vAt = aSpot.xyz + position * aSpot.w; gl_Position = projectionMatrix * viewMatrix * vec4(vAt, 1.0); }`,
-    fragmentShader: MARCH,
-  }))
-  clouds.frustumCulled = false
+    fragmentShader: march(whole),
+  })
+  const sheet = volume(shapes.sheet, NX, SHEET_NY, NZ), coverLit = volume(new Uint8Array(LX * SHEET_NY / 2 * LZ * 2), LX, SHEET_NY / 2, LZ, true)
+  for (const t of [sheet, coverLit]) t.wrapS = t.wrapR = RepeatWrapping
+  const clouds = boxes(HALF, TALL, CAP, marcher(false, uniforms))
+  const cover = boxes(COVER_FAR, SHEET_TALL, 1, marcher(true, { ...uniforms, uSdf: { value: sheet }, uLit: { value: coverLit } }))
+  cover.kinds.setXY(0, 0, 1)
+  cover.geometry.instanceCount = 1
   const alone = new Scene()
-  alone.add(clouds)
+  alone.add(clouds.mesh, cover.mesh)
   alone.matrixWorldAutoUpdate = false
 
   const object = new Group(), screen = new PlaneGeometry(2, 2)
@@ -177,7 +213,7 @@ function build(shapes: CloudShapes, glow: Uint8Array<ArrayBuffer>) {
     vertexShader: 'varying float vZ; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); vZ = length(p.xyz); gl_Position = projectionMatrix * p; }',
     fragmentShader: 'varying float vZ; void main() { gl_FragColor = vec4(vZ); }',
   })
-  return { object, uniforms, target, planeTarget, spots, kinds, geometry, alone, flying, lit }
+  return { object, uniforms, target, planeTarget, clouds, cover, alone, flying, lit, coverLit }
 }
 type Parts = ReturnType<typeof build>
 
@@ -195,27 +231,28 @@ function clearPartsOf(o: Object3D): Object3D[] {
 
 export type CloudSky = ReturnType<typeof createCloudSky>
 
-export function createCloudSky(renderer: WebGLRenderer, atlas: Texture, sun: CloudSun) {
+/** `horizon` 是天空此刻的地平線顏色，每幀讀它：閃電時天空變亮，雲跟著亮 */
+export function createCloudSky(renderer: WebGLRenderer, atlas: Texture, sun: CloudSun, horizon: Color) {
   const flat: Clouds = createClouds(atlas, undefined, sun), object = new Group()
   object.name = 'cloudSky'
   object.add(flat.object)
   let parts: Parts | null = null, shapes: CloudShapes | null = null, wanted = false, scale = SCALES.medium, worker: Worker | null = null, broken = false
-  let list: readonly CloudSpec[] = [], key = '', palette: DayPalette | null = null
+  let list: readonly CloudSpec[] = [], whole = false, key = '', palette: DayPalette | null = null
   /** 每個太陽方向的受光；選單短片換段時立刻要用，所以算過的都留著 */
   const glows = new Map<string, Uint8Array<ArrayBuffer>>(), asked = new Set<string>()
-  const direction = new Vector3(), tint = new Color(), color = new Color(), sky = new Color(), sunlight = new Color(), waiting: (() => void)[] = []
+  const direction = new Vector3(), tint = new Color(), color = new Color(), sky = new Color(), sunlight = new Color(), calm = new Color(), waiting: (() => void)[] = []
   /** 貼片的雲與它的顏色：這一批鋪過了沒 */
   let laid = '', spread = true
 
   function settle(): void { while (waiting.length > 0) waiting.pop()!() }
   function fail(): void { broken = true; worker?.terminate(); worker = null; settle() }
-  const nameOf = (p: DayPalette): string => paletteSunDir(p, direction).toArray().map((v) => v.toFixed(3)).join()
+  const nameOf = (p: DayPalette): string => (covered(p) ? 'cover,' : '') + paletteSunDir(p, direction).toArray().map((v) => v.toFixed(3)).join()
   /** 請背景執行緒算這個時段的受光；問過就不再問 */
   function ask(p: DayPalette): void {
     const name = nameOf(p)
     if (broken || asked.has(name)) return
     asked.add(name)
-    start().postMessage({ key: name, sun: [direction.x, direction.y, direction.z] satisfies SunDir })
+    start().postMessage({ key: name, sun: [direction.x, direction.y, direction.z] satisfies SunDir, whole: covered(p) })
   }
   /** 背景執行緒：一開就先算雲形，之後要哪個太陽方向算哪個 */
   function start(): Worker {
@@ -238,10 +275,12 @@ export function createCloudSky(renderer: WebGLRenderer, atlas: Texture, sun: Clo
     if (!wanted || shapes === null) return null
     const glow = glows.get(key)
     if (glow === undefined) return null
-    if (parts === null) { parts = build(shapes, glow); object.add(parts.object); laid = key }
-    if (laid !== key) { laid = key; parts.lit.image.data = glow; parts.lit.needsUpdate = true }
+    if (parts === null) { parts = build(shapes); object.add(parts.object) }
+    if (laid !== key) { const lit = whole ? parts.coverLit : parts.lit; laid = key; lit.image.data = glow; lit.needsUpdate = true }
     const u = parts.uniforms
-    u.uSun.value.copy(toSun); u.uSunColor.value.copy(sunlight); u.uSkyColor.value.copy(sky); u.uGroundColor.value.copy(sky).multiplyScalar(0.62)
+    u.uSun.value.copy(toSun); u.uSunColor.value.copy(sunlight); u.uSkyColor.value.copy(sky)
+    if (whole) u.uSkyColor.value.add(tint.copy(horizon).sub(calm).multiplyScalar(COVER_FLASH))
+    u.uGroundColor.value.copy(u.uSkyColor.value).multiplyScalar(0.62)
     return parts
   }
 
@@ -265,11 +304,11 @@ export function createCloudSky(renderer: WebGLRenderer, atlas: Texture, sun: Clo
     }
     for (let k = 0; k < n; k++) {
       const c = list[near[k]!]!, fade = Math.min(1, Math.max(0, (CLOUD_DRAW_FAR - reach[k]!) / (CLOUD_DRAW_FAR - CLOUD_DRAW_FADE)))
-      p.spots.setXYZW(k, c.x, c.y, c.z, c.radius)
-      p.kinds.setXY(k, near[k]! % SHAPES, fade * fade * (3 - 2 * fade))
+      p.clouds.spots.setXYZW(k, c.x, c.y, c.z, c.radius)
+      p.clouds.kinds.setXY(k, near[k]! % SHAPES, fade * fade * (3 - 2 * fade))
     }
-    p.spots.needsUpdate = p.kinds.needsUpdate = true
-    p.geometry.instanceCount = n
+    p.clouds.spots.needsUpdate = p.clouds.kinds.needsUpdate = true
+    p.clouds.geometry.instanceCount = n
     return n
   }
 
@@ -283,6 +322,7 @@ export function createCloudSky(renderer: WebGLRenderer, atlas: Texture, sun: Clo
       if (!o.visible || (o as InstancedMesh).isInstancedMesh) continue
       o.updateWorldMatrix(true, false)
       at.setFromMatrixPosition(o.matrixWorld)
+      if (whole && Math.abs(at.y - COVER_Y - 0.2 * COVER_SIZE) < 0.4 * COVER_SIZE + PLANE_REACH) { o.updateWorldMatrix(false, true); chosen.push(o); continue }
       for (let k = 0; k < count; k++) {
         const c = list[near[k]!]!, r = c.radius * TOUCH + PLANE_REACH
         if (Math.abs(at.x - c.x) > r || Math.abs(at.z - c.z) > r || Math.abs(at.y - c.y - MIDDLE * c.radius) > r) continue
@@ -312,6 +352,8 @@ export function createCloudSky(renderer: WebGLRenderer, atlas: Texture, sun: Clo
     set(next: readonly CloudSpec[], p: DayPalette): void {
       list = next
       palette = p
+      whole = covered(p)
+      calm.set(p.skyHorizon)
       cloudColorOf(p, color)
       spread = false
       flat.clear()
@@ -320,7 +362,7 @@ export function createCloudSky(renderer: WebGLRenderer, atlas: Texture, sun: Clo
       sky.set(p.hemiSky).multiplyScalar(0.5 * p.hemiIntensity).add(tint.set(p.ambientColor).multiplyScalar(p.ambientIntensity))
       // 暴風雨的雲比天空暗：底色由天光給，太陽只留一點，看得出一團一團
       const dark = p.id === 'storm' ? CLOUD_TINT.storm : undefined
-      if (dark !== undefined) { sky.lerp(tint.set(dark.color).multiplyScalar(0.8), dark.mix); sunlight.lerp(tint.multiplyScalar(0.35), dark.mix) }
+      if (dark !== undefined) { sky.lerp(tint.set(dark.color).multiplyScalar(0.8), dark.mix); sunlight.lerp(tint.multiplyScalar(0.35), 0.4 * dark.mix) }
       key = nameOf(p)
       if (wanted) ask(p)
     },
@@ -335,16 +377,21 @@ export function createCloudSky(renderer: WebGLRenderer, atlas: Texture, sun: Clo
       if (parts !== null) parts.object.visible = false
       if (p === null) return
       camera.updateMatrixWorld()
-      const count = list.length === 0 ? 0 : arrange(p, camera)
-      if (count === 0) return
+      // 滿天那一層在的時候不畫一朵一朵的
+      const over = whole && list.length > 0, count = list.length === 0 || over ? 0 : arrange(p, camera)
+      p.cover.mesh.visible = over
+      p.clouds.mesh.visible = !over
+      if (over) { p.cover.spots.setXYZW(0, camera.position.x, COVER_Y, camera.position.z, COVER_SIZE); p.cover.spots.needsUpdate = true }
+      else if (count === 0) return
       p.object.visible = true
       renderer.getDrawingBufferSize(full)
-      const u = p.uniforms, w = Math.ceil(full.x * scale), h = Math.ceil(full.y * scale), fog = scene.fog as FogExp2 | null
+      const u = p.uniforms, share = over ? scale * COVER_SCALE : scale, w = Math.ceil(full.x * share), h = Math.ceil(full.y * share), fog = scene.fog as FogExp2 | null
       p.target.setSize(w, h)
       u.uScale.value = full.x / w
       u.uPixel.value = 2 / (camera.projectionMatrix.elements[5]! * h)
       u.uFog.value = fog?.density ?? 0
       if (fog !== null) u.uFogColor.value.copy(fog.color)
+      if (over) u.uFogColor.value.add(tint.copy(horizon).sub(calm))
       const before = renderer.getRenderTarget(), alpha = renderer.getClearAlpha(), flying = pick(p, count, movers)
       renderer.getClearColor(oldClear)
       renderer.setClearColor(0x000000, 0)

@@ -16,6 +16,8 @@ export const NOISE = 64
 /** 盒子半寬、底、高，倍雲的半徑；一格 0.02 倍半徑 */
 export const HALF = 1.28, LOW = -0.1, TALL = 1.28
 const CELL = 0.02
+/** 滿天的積層雲：一塊接一塊重複，格子高度比單朵少一半 */
+export const SHEET_NY = 32, SHEET_TALL = SHEET_NY * CELL, SPAN = 2 * HALF
 /** 距離存到正負多少，倍半徑 */
 export const BAND = 0.16
 /** 每走一個半徑的濃雲擋光多少 */
@@ -71,9 +73,44 @@ function buildShape(seed: number): Float32Array {
   return sdf
 }
 
+/** 滿天那一層的一塊：前後左右都接得起來 */
+function buildSheet(): Float32Array {
+  let n = 90001
+  const rnd = (): number => hash01(++n), sdf = new Float32Array(NX * SHEET_NY * NZ)
+  const lumps: number[] = [], side = 7
+  for (let i = 0; i < side * side; i++) {
+    const x = ((i % side) + 0.15 + 0.7 * rnd()) / side * SPAN, z = (((i / side) | 0) + 0.15 + 0.7 * rnd()) / side * SPAN, r = 0.15 + 0.11 * rnd()
+    lumps.push(x, 0.1 + 0.05 * rnd(), z, r)
+    for (let k = 0; k < 9; k++) {
+      const a = rnd() * Math.PI * 2, up = 0.1 + 0.85 * rnd(), flat = Math.sqrt(1 - up * up)
+      lumps.push(x + Math.cos(a) * flat * r * 0.9, 0.12 + up * r * 0.85, z + Math.sin(a) * flat * r * 0.9, r * (0.25 + 0.2 * rnd()))
+    }
+  }
+  for (let z = 0; z < NZ; z++) for (let y = 0; y < SHEET_NY; y++) for (let x = 0; x < NX; x++) sdf[(z * SHEET_NY + y) * NX + x] = Math.abs((y + 0.5) * CELL + LOW - 0.12) - 0.045
+  for (let b = 0; b < lumps.length; b += 4) {
+    const bx = lumps[b]!, by = lumps[b + 1]!, bz = lumps[b + 2]!, r = lumps[b + 3]!, reach = Math.ceil((r + BAND) / CELL), cx = Math.floor(bx / CELL), cz = Math.floor(bz / CELL)
+    for (let gz = cz - reach; gz <= cz + reach; gz++) for (let gx = cx - reach; gx <= cx + reach; gx++) {
+      const dx = (gx + 0.5) * CELL - bx, dz = (gz + 0.5) * CELL - bz, q = dx * dx + dz * dz, col = ((gx % NX) + NX) % NX, row = ((gz % NZ) + NZ) % NZ
+      if (q > (r + BAND) ** 2) continue
+      for (let y = 0; y < SHEET_NY; y++) {
+        const dy = (y + 0.5) * CELL + LOW - by, d = Math.sqrt(q + dy * dy) - r, i = (row * SHEET_NY + y) * NX + col
+        if (d < sdf[i]!) sdf[i] = d
+      }
+    }
+  }
+  for (let z = 0; z < NZ; z++) for (let x = 0; x < NX; x++) {
+    const a = x / NX * Math.PI * 2, c = z / NZ * Math.PI * 2, floor = 0.045 + 0.022 * Math.sin(a * 3 + 1.7 * Math.sin(c * 2)) * Math.cos(c * 4) + 0.012 * Math.sin(a * 7 + c * 5)
+    for (let y = 0; y < SHEET_NY; y++) {
+      const i = (z * SHEET_NY + y) * NX + x
+      sdf[i] = Math.max(-BAND, Math.min(BAND, Math.max(sdf[i]!, floor - ((y + 0.5) * CELL + LOW))))
+    }
+  }
+  return sdf
+}
+
 /** 每一格往太陽、往天空走一趟，記下穿過多少雲 */
-function bakeLight(sdf: Float32Array, sun: SunDir, out: Uint8Array<ArrayBuffer>, at: number): void {
-  const thick = new Float32Array(LX * LY * LZ)
+function bakeLight(sdf: Float32Array, sun: SunDir, out: Uint8Array<ArrayBuffer>, at: number, LY = NY / 2, wrap = false): void {
+  const NY = LY * 2, thick = new Float32Array(LX * LY * LZ)
   for (let z = 0; z < LZ; z++) for (let y = 0; y < LY; y++) for (let x = 0; x < LX; x++) {
     let s = 0
     for (let k = 0; k < 8; k++) s += Math.min(1, Math.max(0, 0.5 - sdf[((z * 2 + (k >> 2)) * NY + y * 2 + ((k >> 1) & 1)) * NX + x * 2 + (k & 1)]! / 0.03))
@@ -84,7 +121,9 @@ function bakeLight(sdf: Float32Array, sun: SunDir, out: Uint8Array<ArrayBuffer>,
     let sum = 0, t = 0.6, step = 1
     for (let k = 0; k < 26; k++) {
       const fy = y + dy * t, iy = Math.floor(fy)
-      const fx = x + dx * t, fz = z + dz * t
+      let fx = x + dx * t, fz = z + dz * t
+      // 接起來的那一塊從另一邊繞回來；最後一格不內插到對面，差半格看不出來
+      if (wrap) { fx -= Math.floor(fx / (LX - 1)) * (LX - 1); fz -= Math.floor(fz / (LZ - 1)) * (LZ - 1) }
       const ix = Math.floor(fx), iz = Math.floor(fz)
       if (ix < 0 || iy < 0 || iz < 0 || ix >= LX - 1 || iy >= LY - 1 || iz >= LZ - 1) break
       const a = fx - ix, b = fy - iy, c = fz - iz, i = (iz * LY + iy) * LX + ix, j = i + LX * LY
@@ -128,19 +167,26 @@ function buildNoise(size: number): Uint8Array<ArrayBuffer> {
 export interface CloudShapes {
   /** 離雲面多遠，幾種雲形沿 z 接在一起 */
   readonly far: Uint8Array<ArrayBuffer>
+  /** 滿天那一層的一塊 */
+  readonly sheet: Uint8Array<ArrayBuffer>
   readonly noise: Uint8Array<ArrayBuffer>
 }
 
 export function createCloudBaker() {
-  const shapes = Array.from({ length: SHAPES }, (_, i) => buildShape(i + 1))
+  const shapes = Array.from({ length: SHAPES }, (_, i) => buildShape(i + 1)), sheet = buildSheet()
   return {
     shapes(): CloudShapes {
       const far = new Uint8Array(NX * NY * NZ * SHAPES)
       shapes.forEach((sdf, k) => { for (let i = 0, o = k * NX * NY * NZ; i < sdf.length; i++) far[o + i] = Math.round((sdf[i]! / BAND * 0.5 + 0.5) * 255) })
-      return { far, noise: buildNoise(NOISE) }
+      return { far, sheet: Uint8Array.from(sheet, (d) => Math.round((d / BAND * 0.5 + 0.5) * 255)), noise: buildNoise(NOISE) }
     },
-    /** 這個太陽方向的受光：兩個通道是太陽、天空各剩多少 */
-    light(sun: SunDir): Uint8Array<ArrayBuffer> {
+    /** 這個太陽方向的受光：兩個通道是太陽、天空各剩多少。`whole` 是滿天那一層的 */
+    light(sun: SunDir, whole = false): Uint8Array<ArrayBuffer> {
+      if (whole) {
+        const out = new Uint8Array(LX * SHEET_NY / 2 * LZ * 2)
+        bakeLight(sheet, sun, out, 0, SHEET_NY / 2, true)
+        return out
+      }
       const out = new Uint8Array(LX * LY * LZ * SHAPES * 2)
       shapes.forEach((sdf, k) => { bakeLight(sdf, sun, out, k * LX * LY * LZ) })
       return out

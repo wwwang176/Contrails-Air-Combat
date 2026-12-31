@@ -15,7 +15,7 @@ import { createSteamEmission } from './render/steamEmission'
 import { createBlastPresentation, CRASH_BLAST_HEIGHT } from './render/blastPresentation'
 import { createBattleScenery } from './render/battleScenery'
 import { createSceneWeather } from './render/sceneWeather'
-import { Euler, Quaternion, Vector3, Vector4, type Object3D, type ShaderMaterial } from 'three'
+import { Euler, Quaternion, Vector3, Vector4, type Color, type Object3D, type ShaderMaterial } from 'three'
 import { createGraphicsDiagnostics } from './app/graphicsDiagnostics'
 import {
   CLOUD_ATLAS_URL, CLOUD_BACKLIT_UNIFORM, cloudFieldSpecs, type CloudSpec,
@@ -877,7 +877,8 @@ ctx.scene.add(reelTrackDust.object)
  * 天上的靜止雲朵（`render/solidClouds.ts`，畫不了立體的走 `render/clouds.ts`）。戰鬥由建場（`buildBattleTerrain`）鋪這一場的雲場；
  * 短片換段時由舞台的 `setClouds` 換一批
  */
-const clouds = createCloudSky(ctx.renderer, new TextureLoader().load(assetUrl(CLOUD_ATLAS_URL)), skySun(ctx.sky))
+const clouds = createCloudSky(ctx.renderer, new TextureLoader().load(assetUrl(CLOUD_ATLAS_URL)), skySun(ctx.sky),
+  (ctx.sky.material as ShaderMaterial).uniforms['horizon']!.value as Color)
 ctx.scene.add(clouds.object)
 const blastMist = createWaterMist(undefined, BLAST_PACE, smokeTexture)
 ctx.scene.add(blastMist.object)
