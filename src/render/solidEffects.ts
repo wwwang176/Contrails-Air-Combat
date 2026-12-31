@@ -209,6 +209,7 @@ export function createSolidEffects(d: SolidEffectsDeps) {
       object.visible = p !== null
       if (p === null) return
       p.bullets.arrange(camera.position.x, camera.position.y, camera.position.z)
+      p.trails.arrange(camera.position)
       p.volume.prepare(d.renderer, d.scene, camera)
     },
     step(dt: number): void {

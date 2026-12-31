@@ -1,6 +1,7 @@
 import { BackSide, BoxGeometry, BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, MeshBasicMaterial, type Color, type Data3DTexture, Vector3 } from 'three'
 import { hash01 } from '../core/hash'
 import { GLOW_GAIN } from './glowGain'
+import { NOISE_SIZE } from './smokeVolumeData'
 import { SMOKE_WIND } from './wind'
 
 /**
@@ -13,6 +14,9 @@ const INTERVAL = 0.1, LIFE = 10
 /** 剛冒出來與散掉時的半徑，m */
 const FROM = 0.8, TO = 11
 const RISE = 0.8, WANDER = 0.8
+/** 視線每走幾公尺看一次：`hop` 加上距離的 `far` 倍，最粗是半徑的 `wide` 倍，一節最多看 `most` 次。順著煙看時一節要穿過很長，看得太疏會出現一道道弧線。
+ *  看的位置固定在離鏡頭 `hop` 的整數格，頭尾兩格只算落在這一節裡的長度；照每條視線的長度平分的話，次數一變就有一道邊 */
+const LOOK = { hop: 1.2, far: 0.035, wide: 0.45, most: 20 } as const
 
 export function createLongTrail(noise: Data3DTexture) {
   const size = TRAILS * NODES
@@ -20,7 +24,9 @@ export function createLongTrail(noise: Data3DTexture) {
   const count = new Uint16Array(TRAILS), head = new Uint16Array(TRAILS), seed = new Float32Array(TRAILS), girth = new Float32Array(TRAILS), open = new Uint8Array(TRAILS)
   const names = ['aFrom', 'aTo', 'aIn', 'aOut'] as const
   const parts = names.map(() => { const a = new InstancedBufferAttribute(new Float32Array(SEGMENTS * 4), 4); a.setUsage(DynamicDrawUsage); return a })
-  const [from, to, enter, leave] = parts as [InstancedBufferAttribute, InstancedBufferAttribute, InstancedBufferAttribute, InstancedBufferAttribute]
+  /** 每一節的資料照產生的順序放（`names` 那四項各四格），`arrange` 再由遠到近抄進 `parts` */
+  const made = new Float32Array(SEGMENTS * 16), away = new Float32Array(SEGMENTS), order = new Uint16Array(SEGMENTS)
+  let segments = 0
   const geometry = new BoxGeometry(2, 2, 1)
   names.forEach((n, i) => geometry.setAttribute(n, parts[i] as BufferAttribute))
   const uniforms = {
@@ -47,10 +53,11 @@ export function createLongTrail(noise: Data3DTexture) {
       precision highp sampler3D;
       uniform sampler3D uNoise; uniform vec3 uSun; uniform vec3 uSunColor; uniform vec3 uSky; uniform vec3 uDrift; uniform float uGlowFire; uniform mat4 projectionMatrix; ${shared}
       float richOf(float w) { float k = floor(w); return (k - 1000.0 * step(500.0, k)) * 0.01; }
-      float lumps(vec3 x) { return 0.6 * textureLod(uNoise, x * 0.035, 0.0).a + 0.4 * textureLod(uNoise, x.zxy * 0.11, 0.0).a; }`)
+      float grain = 0.0;
+      float lumps(vec3 x) { return 0.6 * textureLod(uNoise, x * 0.035, grain + ${Math.log2(0.035 * NOISE_SIZE).toFixed(3)}).a + 0.4 * textureLod(uNoise, x.zxy * 0.11, grain + ${Math.log2(0.11 * NOISE_SIZE).toFixed(3)}).a; }`)
       .replace('#include <color_fragment>', `
         vec3 ray = normalize(vAt - cameraPosition), way = normalize(vTo.xyz - vFrom.xyz), o = cameraPosition - vFrom.xyz;
-        float wide = max(vFrom.w, vTo.w);
+        float wide = max(vFrom.w, vTo.w), pixel = max(length(dFdx(ray)), length(dFdy(ray)));
         vec3 k = ray - way * dot(ray, way), m = o - way * dot(o, way);
         float A = max(dot(k, k), 1e-6), B = dot(k, m), C = dot(m, m) - wide * wide, D = B * B - A * C;
         if (D <= 0.0) discard;
@@ -59,19 +66,23 @@ export function createLongTrail(noise: Data3DTexture) {
         if (sa > 1e-5) lo = max(lo, ea / sa); else if (sa < -1e-5) hi = min(hi, ea / sa); else if (ea > 0.0) discard;
         if (sb > 1e-5) hi = min(hi, eb / sb); else if (sb < -1e-5) lo = max(lo, eb / sb); else if (eb < 0.0) discard;
         if (hi <= lo) discard;
-        float part = (hi - lo) / 4.0, left = 1.0, far = 0.0, seen = 0.0, heat = 0.0;
+        float hop = max(min(${LOOK.hop.toFixed(2)} + ${LOOK.far.toFixed(3)} * length(0.5 * (vFrom.xyz + vTo.xyz) - cameraPosition), ${LOOK.wide.toFixed(2)} * wide), (2.0 * wide + length(vTo.xyz - vFrom.xyz)) / ${LOOK.most}.0);
+        float first = floor(lo / hop), part, left = 1.0, far = 0.0, seen = 0.0, heat = 0.0;
         vec3 sum = vec3(0.0);
-        for (int i = 0; i < 4; i++) {
-          float t = lo + part * (float(i) + 0.5);
+        for (int i = 0; i < ${LOOK.most + 2}; i++) {
+          float a0 = max(lo, (first + float(i)) * hop), a1 = min(hi, (first + float(i) + 1.0) * hop), t = 0.5 * (a0 + a1);
+          if (a0 >= hi || left < 0.02) break;
+          part = max(a1 - a0, 0.0);
+          grain = log2(max(max(t * pixel, 0.15 * hop), 1e-3));
           vec3 x = cameraPosition + ray * t;
           float da = dot(x - vFrom.xyz, vIn.xyz), db = dot(vTo.xyz - x, vOut.xyz), at = clamp(da / max(da + db, 1e-4), 0.0, 1.0);
           float r = mix(vFrom.w, vTo.w, at), old = mix(fract(vIn.w), fract(vOut.w), at), rich = mix(richOf(vIn.w), richOf(vOut.w), at), fire = 1.0 - mix(step(500.0, vIn.w), step(500.0, vOut.w), at);
           vec3 out_ = (x - mix(vFrom.xyz, vTo.xyz, at)) / r, y = x - uDrift;
           float n = lumps(y), body = 1.0 - dot(out_, out_);
-          float d = smoothstep(0.0, 0.55, body * 1.15 + (n - 0.5) * mix(2.6, 4.6, min(1.0, 2.0 * old)) - 0.2 - 0.6 * old) * rich * pow(1.0 - old, 1.2);
+          float d = smoothstep(0.0, 0.55, body * 1.15 + (n - 0.5) * mix(2.6, 4.6, min(1.0, 2.0 * old)) - 0.2 - 0.6 * old) * smoothstep(0.0, 0.25, body) * rich * pow(1.0 - old, 1.2);
           if (d <= 0.001) continue;
           float a = 1.0 - exp(-d * part * 3.4 / (0.35 * r + 0.8));
-          float lit = clamp(0.42 + 0.5 * dot(out_, uSun) + (n - lumps(y + uSun * 0.35 * r)) * 1.8, 0.0, 1.0);
+          float lit = clamp(0.42 + 0.5 * dot(out_, uSun) + (left * a > 0.03 ? n - lumps(y + uSun * 0.35 * r) : 0.0) * 1.8, 0.0, 1.0);
           sum += left * a * vec3(0.024, 0.022, 0.0205) * (uSunColor * lit + uSky * (0.55 + 0.45 * out_.y));
           float young = max(0.0, 1.0 - old * ${(LIFE / 0.24).toFixed(1)});
           heat += fire * left * a * rich * young * young * smoothstep(0.42, 0.66, n + 0.12 * young) * smoothstep(1.0, 0.8, young) * 1.5;
@@ -142,13 +153,31 @@ export function createLongTrail(noise: Data3DTexture) {
             const s = along[i]! * 0.06 + seed[t]!, puff = 1 + 0.28 * Math.sin(s) * Math.sin(s * 0.37 + 1) + 0.16 * Math.sin(s * 2.3)
             return (FROM + (TO - FROM) * Math.sqrt(old(i))) * puff * girth[t]!
           }
-          from.setXYZW(k, p[a * 3]!, p[a * 3 + 1]!, p[a * 3 + 2]!, wide(a)); to.setXYZW(k, p[b * 3]!, p[b * 3 + 1]!, p[b * 3 + 2]!, wide(b))
-          enter.setXYZW(k, T[0].x, T[0].y, T[0].z, Math.round(strong[a]! * 100) + old(a)); leave.setXYZW(k++, T[1].x, T[1].y, T[1].z, Math.round(strong[b]! * 100) + old(b))
+          const o = k++ * 16
+          made[o] = p[a * 3]!; made[o + 1] = p[a * 3 + 1]!; made[o + 2] = p[a * 3 + 2]!; made[o + 3] = wide(a)
+          made[o + 4] = p[b * 3]!; made[o + 5] = p[b * 3 + 1]!; made[o + 6] = p[b * 3 + 2]!; made[o + 7] = wide(b)
+          made[o + 8] = T[0].x; made[o + 9] = T[0].y; made[o + 10] = T[0].z; made[o + 11] = Math.round(strong[a]! * 100) + old(a)
+          made[o + 12] = T[1].x; made[o + 13] = T[1].y; made[o + 14] = T[1].z; made[o + 15] = Math.round(strong[b]! * 100) + old(b)
         }
       }
-      object.count = k
-      for (const a of parts) { a.clearUpdateRanges(); a.addUpdateRange(0, k * 4); a.needsUpdate = true }
+      segments = k
     },
-    reset(): void { count.fill(0); open.fill(0); object.count = 0 },
+    /** 每幀畫之前照鏡頭的位置由遠到近排好，不然遠處的煙與火光會蓋到近處的煙上面。
+     *  遠近用兩端距離的平均：相鄰兩節比的正好是鏡頭在它們交界面的哪一側 */
+    arrange(eye: Vector3): void {
+      for (let i = 0; i < segments; i++) {
+        const o = i * 16
+        order[i] = i
+        away[i] = Math.hypot(made[o]! - eye.x, made[o + 1]! - eye.y, made[o + 2]! - eye.z) + Math.hypot(made[o + 4]! - eye.x, made[o + 5]! - eye.y, made[o + 6]! - eye.z)
+      }
+      order.subarray(0, segments).sort((a, b) => away[b]! - away[a]!)
+      for (let m = 0; m < 4; m++) {
+        const a = parts[m]!, list = a.array
+        for (let i = 0; i < segments; i++) for (let e = 0, o = order[i]! * 16 + m * 4; e < 4; e++) list[i * 4 + e] = made[o + e]!
+        a.clearUpdateRanges(); a.addUpdateRange(0, segments * 4); a.needsUpdate = true
+      }
+      object.count = segments
+    },
+    reset(): void { count.fill(0); open.fill(0); segments = 0; object.count = 0 },
   }
 }
