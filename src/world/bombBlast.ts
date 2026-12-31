@@ -88,7 +88,7 @@ export function applyBombBlast(
     const local = BLAST_P.set(x, y, z).sub(sh.position).applyQuaternion(INV)
 
     let near = Infinity
-    for (const box of sh.cls.hull) {
+    for (const box of sh.cls.solids) {
       const d = pointBoxDistance(local.x, local.y, local.z, box)
       if (d < near) near = d
     }

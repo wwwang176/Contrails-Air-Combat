@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from 'three'
 import { hash01 } from '../core/hash'
 import { DEG } from '../core/math'
 import { boundingRadius, type Box } from './hit'
+import { SHIP_SOLIDS, box } from './shipSolids'
 import { SHIP_AA_ZONES, type ShipAAZone } from './shipAA'
 import type { RandomBurstCycle } from '../weapons/burst'
 import type { ShipGunSpec } from './shipGuns'
@@ -30,24 +31,17 @@ export interface ShipClass {
   /** 瀏覽器取得 GLB 的路徑。放 `public/` 底下才會進 `vite build` 的產物。 */
   readonly url: string
   /**
-   * 船體命中盒，**艦體座標**。驅逐艦與巡洋艦各一個（艦體），航母六個
-   * （艦體＋飛行甲板＋艦島四層）。**第一個恆是艦體** —— 投放窗與雷擊的
-   * 命中窗用它的半長半寬。
-   *
-   * 【砲位不得在任何盒裡面、也不得在正下方】見 `SHIP_CLASSES` 的註解 ——
-   * 包住或蓋住砲位的話，砲位永遠打不掉而且不報錯。有測試守著。
-   *
-   * 【艦體盒的底是吃水，不是水線】水下沒有盒的話，定深 1 m 的魚雷會從每
-   * 一艘船的底下穿過去 —— 而那個失效的樣子是「魚雷安靜地穿過去繼續跑」。
-   * 對炸彈是零影響：垂直距離只跟盒頂有關，而炸彈的爆心到不了水線之下
-   * （`ship-draft.test.ts` 逐位元守著）。
+   * 船的粗外廓，**艦體座標**：AI 的投放窗、雷擊命中窗、掃射瞄點、甲板高度、浪花都讀它。
+   * **第一個恆是艦體** —— 全長 × 全寬 × 吃水到主甲板。命中判定比的是 `solids`
    */
   readonly hull: readonly Box[]
+  /** 碰撞盒，**艦體座標**：子彈、炸彈、魚雷、近失爆炸、撞船都比這一組（`shipSolids.ts`） */
+  readonly solids: readonly Box[]
   /**
    * 包圍球半徑，m。**必須是上界。**
    *
    * 【算小了不會報錯】子彈穿過艦艏卻不扣血，而且只在特定角度發生 ——
-   * 與 `hit.ts` 的 `boundingRadius` 同一條規則。所以取「船體盒最遠角」與
+   * 與 `hit.ts` 的 `boundingRadius` 同一條規則。所以取「船體盒與碰撞盒的最遠角」與
    * 「最遠砲位」兩者的最大值再加餘裕，而且有測試守著。
    */
   readonly radius: number
@@ -220,26 +214,15 @@ export interface Ship extends StrikeTarget {
 
 const UP = /* @__PURE__ */ new Vector3(0, 1, 0)
 
-/** 以兩個角點建盒。與 `hit.ts` 的 `makeHitBox` 同一個形式，但不帶部位。 */
-function box(
-  min: readonly [number, number, number],
-  max: readonly [number, number, number],
-): Box {
-  return {
-    center: new Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2),
-    half: new Vector3((max[0] - min[0]) / 2, (max[1] - min[1]) / 2, (max[2] - min[2]) / 2),
-  }
-}
-
 /**
- * 包圍球：船體盒的最遠角與最遠砲位取大，再加 5 m 餘裕。
+ * 包圍球：船體盒與碰撞盒的最遠角與最遠砲位取大，再加 5 m 餘裕。
  *
  * 【餘裕不是保守，是必要】砲位盒本身有半邊長（最大 3 m），而這個半徑是拿來
  * 對**線段**做粗篩的 —— 只算到砲口的話，砲位盒朝外那一面在球外。
  */
-function radiusOf(hull: readonly Box[], zones: readonly ShipAAZone[]): number {
-  let r = boundingRadius(hull)
-  for (const z of zones) r = Math.max(r, z.position.length())
+function radiusOf(cls: ShipClass): number {
+  let r = Math.max(boundingRadius(cls.hull), boundingRadius(cls.solids))
+  for (const z of cls.zones) r = Math.max(r, z.position.length())
   return r + 5
 }
 
@@ -250,17 +233,8 @@ function radiusOf(hull: readonly Box[], zones: readonly ShipAAZone[]): number {
  * Wichita 185.42×18.82。高度帶則由 `shipAA.ts` 量到的砲位包絡推 ——
  * 砲位就架在甲板與上層建築上，它們的 y 範圍就是那兩層的高度。
  *
- * 【它們是碰撞用的粗體積，不是外型】兩三個盒不可能貼合艦體，也不需要 ——
- * 與飛機的 `hitBoxes` 同一個性質（那也比機體小）。
- *
- * 【砲位不得在任何盒裡面、也不得在任何盒的正下方 —— 硬性不變量，有測試
- * 守著】盒子含住或蓋住砲位的話，從上方來的子彈會在更早的物理步就被船體
- * 吃掉，**砲位永遠打不掉而且不報錯** —— 同一個物理步之內的優先權救不了
- * 跨步的問題。
- *
- * 所以驅逐艦與巡洋艦的船體盒只到**主甲板**，甲板以上交給砲位自己的盒，
- * 子彈會穿過它們的艦橋。Essex 的砲位全在甲板邊緣的砲廊上，甲板盒因此只鋪
- * 中央那一條、艦島另有盒 —— 兩者都不蓋到任何砲位。
+ * 【`hull` 是粗外廓，不是命中判定用的】驅逐艦與巡洋艦只到**主甲板**；Essex 是艦體、
+ * 飛行甲板與艦島。命中判定比 `solids`（`shipSolids.ts`）。
  */
 export const SHIP_CLASSES: Readonly<Record<ShipClassId, ShipClass>> = {
   essex: {
@@ -272,10 +246,8 @@ export const SHIP_CLASSES: Readonly<Record<ShipClassId, ShipClass>> = {
     hull: [
       // 艦體。頂 12.0 在最低的砲位（14.18）之下
       box([-14.2, -8.5, -133.0], [14.2, 12.0, 133.0]),
-      // 飛行甲板：**只鋪中央那一條**。GLB 的甲板寬到 x −19.5…15.75，但砲位
-      // 全掛在 |x| ≥ 12.9 的砲廊上、比甲板面低 —— 鋪滿的話砲位在盒的正下方，
-      // 從上方來的子彈先被甲板吃掉（見檔頭的不變量）。薄板貼在真甲板的高度，
-      // 炸彈的落點面因此是看得到的那一片甲板
+      // 飛行甲板：中央那一條，貼在真甲板的高度，轟炸解算的落點面因此是看得到的
+      // 那一片甲板
       box([-12.0, 17.7, -130.0], [12.0, 18.3, 130.0]),
       // 艦島四層：主體、艦橋層、前射控塔、煙囪。裡面沒有火力區的基準點；最近的一個在
       // z −37，在盒外
@@ -290,6 +262,7 @@ export const SHIP_CLASSES: Readonly<Record<ShipClassId, ShipClass>> = {
     // 機庫甲板 3 吋、舷側裝甲帶 4 吋。取薄的那一層
     armour: 76,
     zones: SHIP_AA_ZONES.essex!,
+    solids: SHIP_SOLIDS.essex,
   },
   fletcher: {
     id: 'fletcher',
@@ -304,6 +277,7 @@ export const SHIP_CLASSES: Readonly<Record<ShipClassId, ShipClass>> = {
     // 沒有裝甲帶，船殼是半吋級的鋼板 —— 20 mm 打得動它
     armour: 13,
     zones: SHIP_AA_ZONES.fletcher!,
+    solids: SHIP_SOLIDS.fletcher,
   },
   wichita: {
     id: 'wichita',
@@ -318,6 +292,7 @@ export const SHIP_CLASSES: Readonly<Record<ShipClassId, ShipClass>> = {
     // 舷側裝甲帶 6 吋
     armour: 152,
     zones: SHIP_AA_ZONES.wichita!,
+    solids: SHIP_SOLIDS.wichita,
   },
   // 【搶灘擱淺的，不會動】日 M2 灘頭一排（`world/leyte.ts` 的 `LEYTE_LSTS`）。
   // 數字與 `lst.glb` 一致：水線在龍骨上 1.5、主甲板 6.67、
@@ -339,6 +314,7 @@ export const SHIP_CLASSES: Readonly<Record<ShipClassId, ShipClass>> = {
     // 沒有裝甲，船殼是 3/8 吋級的鋼板
     armour: 10,
     zones: SHIP_AA_ZONES.lst!,
+    solids: SHIP_SOLIDS.lst,
   },
 }
 
@@ -383,7 +359,7 @@ export function hullAimPoints(hull: readonly Box[], spacing = HULL_AIM_SPACING):
 
 // 【半徑與瞄點就地補上】寫在字面值裡的話 `hull` 與 `zones` 還沒成形。
 for (const cls of Object.values(SHIP_CLASSES)) {
-  (cls as { radius: number }).radius = radiusOf(cls.hull, cls.zones)
+  (cls as { radius: number }).radius = radiusOf(cls)
   ;(cls as { aimPoints: readonly Vector3[] }).aimPoints = hullAimPoints(cls.hull)
 }
 

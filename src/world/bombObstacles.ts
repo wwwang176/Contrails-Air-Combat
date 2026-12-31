@@ -45,7 +45,7 @@ export function createBombObstacleQuery(
         best = t
         result.ship = sh
       }
-      for (const box of sh.cls.hull) {
+      for (const box of sh.cls.solids) {
         const t = segmentBox(a.x, a.y, a.z, b.x, b.y, b.z, box)
         if (t === NO_HIT || (best !== NO_HIT && t >= best)) continue
         best = t

@@ -896,7 +896,7 @@ export class World {
       if (!sh.alive) continue
       const reach = c.hitRadius + sh.cls.radius
       if (pos.distanceToSquared(sh.position) > reach * reach) continue
-      for (const box of sh.cls.hull) {
+      for (const box of sh.cls.solids) {
         // 船體盒的中心要轉到世界：船有艏向
         HULL_C.copy(box.center).applyQuaternion(sh.orientation).add(sh.position)
         for (const hb of c.aircraft.spec.hitBoxes) {

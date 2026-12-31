@@ -232,18 +232,9 @@ export async function dressShipModel(id: string, root: Object3D): Promise<void> 
 /**
  * 每個艦級的模型最高點，m（艦體座標，水線為 0）。**HUD 的標記高度用它。**
  *
- * 【為什麼不能用碰撞盒推】`world/ships.ts` 的船體盒止於主甲板、砲位盒只包
- * 到砲塔 —— 桅杆與測距儀不在任何一個盒裡。兩者差了兩三倍：
- *
- * ```
- *              碰撞盒   模型
- *   Fletcher    12.7    27.0
- *   Wichita     13.7    38.2
- *   Essex       23.1    45.2
- * ```
- *
- * 標記畫在 13.7 m 的話，貼近看時它插在艦橋中間。**「物體的最高點」只有
- * 模型答得出來**，所以這一格住在算繪層。
+ * 【為什麼不能用碰撞盒推】`world/shipSolids.ts` 的盒子不含桅杆與天線。標記照盒頂
+ * 畫的話，貼近看時它插在桅杆中間。**「物體的最高點」只有模型答得出來**，所以這一格
+ * 住在算繪層。
  */
 const modelTops = new Map<ShipClassId, number>()
 const BOX = /* @__PURE__ */ new Box3()

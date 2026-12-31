@@ -96,7 +96,7 @@ export function createTorpedoContacts(world: TorpedoContactWorld) {
       const a = S.v[0]!.set(x0, y0, z0).sub(sh.position).applyQuaternion(SHIP_INV)
       const b = S.v[1]!.set(x1, y1, z1).sub(sh.position).applyQuaternion(SHIP_INV)
 
-      for (const box of sh.cls.hull) {
+      for (const box of sh.cls.solids) {
         const t = segmentBox(a.x, a.y, a.z, b.x, b.y, b.z, box)
         if (t === NO_HIT || (best !== NO_HIT && t >= best)) continue
         best = t

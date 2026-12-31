@@ -247,10 +247,10 @@ describe('跳彈接進命中判定', () => {
       const ship = createShip(0, SHIP_CLASSES.fletcher!, 'red', 0, 0, 0, 0)
       w.ships.push(ship)
       const before = ship.hp
-      const top = ship.position.y + 4.5
-      // 10° 往下打在甲板中段：起點在甲板前 60 m
-      const slots = salvo(w, 40, -60 + 0, 0, top + 60 * Math.tan(10 * DEG), -4, 10, caliber, 0)
-      for (let k = 0; k < slots.length; k++) w.projectiles.z[slots[k]!] = -4 + k * 0.2
+      const top = ship.position.y + 3.5
+      // 10° 往下打在艉甲板，那一段上面沒有東西擋：起點在 60 m 外
+      const slots = salvo(w, 40, -60 + 0, 0, top + 60 * Math.tan(10 * DEG), 43, 10, caliber, 0)
+      for (let k = 0; k < slots.length; k++) w.projectiles.z[slots[k]!] = 43 + k * 0.2
       run(w, 40)
       const p = w.projectiles
       const alive = slots.filter(i => p.owner[i] !== -1)

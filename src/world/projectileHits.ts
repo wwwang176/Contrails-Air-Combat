@@ -294,7 +294,7 @@ export class ProjectileHits {
           }
           if (shipGun >= 0) continue
 
-          for (const box of sh.cls.hull) {
+          for (const box of sh.cls.solids) {
             const t = segmentBox(a.x, a.y, a.z, b.x, b.y, b.z, box, FACE)
             if (t === NO_HIT || t >= bestT) continue
             bestT = t
