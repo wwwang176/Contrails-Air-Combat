@@ -197,7 +197,8 @@ export function createSolidEffects(d: SolidEffectsDeps) {
       camera.updateMatrixWorld(true)
       camera.getWorldDirection(along).multiplyScalar(80).add(camera.position)
       p.volume.fire(along.x, along.y, along.z, 0, 0, 0, 14, 1)
-      p.volume.burn(along.x, along.y - 20, along.z, 0.5, 10, 1)
+      // 先燒過 4 秒：飄出來的煙朵走另外兩支著色器，也要先畫到
+      p.volume.burn(along.x, along.y - 20, along.z, 0.5, 10, 1, 4)
       p.volume.step(0.5)
       p.volume.prepare(d.renderer, d.scene, camera)
       return reset

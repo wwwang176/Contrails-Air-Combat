@@ -11,6 +11,7 @@ import { FIRE_FOG } from './fireFog'
 import { AIR_CLOUD_RADIUS, DIRT_LOOK, FIRE_LOOK } from './fireClouds'
 import { GLOW_GAIN } from './glowGain'
 import { BLAST_SMOKE_FALLOFF, BLAST_SMOKE_GAIN } from './smokeLighting'
+import { createSmokeSheet } from './smokeSheet'
 import { SMOKE_WIND } from './wind'
 import { BOUND, CUBES, NOISE_SIZE, type VolumeData, type VolumeMeta } from './smokeVolumeData'
 
@@ -95,6 +96,9 @@ const LEVELS: Readonly<Record<'high' | 'medium' | 'low', Fineness>> = {
   medium: { scale: 0.7, budget: 380_000, coarsest: 0.3, stride: 3.3 },
   low: { scale: 0.56, budget: 200_000, coarsest: 0.25, stride: 4 },
 }
+/** 煙朵離開火幾秒後改成先壓成一張圖（`smokeSheet`）：更早還帶著火光，圖上沒有存。
+ *  `load` 是煙朵蓋到的畫面算幾層：算少了解析度會自動升上去，省下來的就不會變成 FPS */
+const SHEET = { from: 1, load: 3 } as const
 /** 排在水面與地面之後、其他半透明的東西（0 以上）之前 */
 const PASTE_ORDER = -0.5
 const DIR = new Vector3()
@@ -211,8 +215,31 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
     uCorner: { value: new Vector2() },
     /** 整張小圖上往右、往上一個像素，視線偏多少 */
     uAside: { value: new Vector3() }, uAbove: { value: new Vector3() },
+    /** 壓成一張圖的煙朵從上一幀到這一幀飄了多遠：圖上分不出是哪一朵，一起用平均的 */
+    uFlow: { value: new Vector3() },
     ...blast,
   }
+  const flowed = new Vector3()
+  /** 從貼圖取一團的資料、轉到煙自己的座標，視線與 `smokeSheet` 的著色器共用 */
+  const reading = `float reachAt(int i) { return uReach[i / 4][i % 4]; }
+      float middleAt(int i) { return uMiddle[i / 4][i % 4]; }
+      vec3 slot(float f, vec3 q, vec3 n, float rows) {
+        q = clamp(vec3(q.x + 0.5, q.y, q.z + 0.5), 0.5 / n, 1.0 - 0.5 / n);
+        return vec3((mod(f, ${C}.0) + q.x) / ${C}.0, (floor(f / ${C}.0) + q.y) / rows, q.z);
+      }
+      float grain(int kind) { return kind < 4 ? ${one.density}.0 : ${plume.density}.0; }
+      vec2 smokeAt(int kind, float f, vec3 q) {
+        if (kind >= 4) return tap(uTallDensity, slot(f, q, vec3(${plume.density}.0, ${plume.tall}.0, ${plume.density}.0), ${R}.0)).rg;
+        return tap(uDensity, slot(f + float(kind * ${F}), q, vec3(${one.density}.0), ${R * CUBES}.0)).rg;
+      }
+      vec4 lightAt(int kind, float f, vec3 q) {
+        if (kind >= 4) return tap(uTallLight, slot(f, q, vec3(${plume.light}.0, ${plume.tall! / 2}.0, ${plume.light}.0), ${R}.0));
+        return tap(uLight, slot(f + float(kind * ${F}), q, vec3(${one.light}.0), ${R * CUBES}.0));
+      }`
+  const placing = `float inBox(vec3 q) { vec3 e = step(abs(vec3(q.x, q.y - 0.5, q.z)), vec3(0.5)); return e.x * e.y * e.z; }
+      vec3 turned(vec3 p, vec4 turn) { return vec3(turn.x * p.x - turn.y * p.z, p.y, turn.y * p.x + turn.x * p.z); }
+      vec3 dived(vec3 p, vec2 d) { return vec3(p.x, d.x * p.y + d.y * p.z, d.x * p.z - d.y * p.y); }`
+  const flattened = createSmokeSheet({ uniforms, reading, placing, spans: reaches.length / 4, frames: F, kind: FIRE, density: one.density, texels: TEXELS })
   const material = new MeshBasicMaterial({ depthWrite: false, depthTest: false, blending: NoBlending, transparent: true, premultipliedAlpha: true })
   // 一條視線同時算 HITS 團，走完或看不透的那一團讓出位置，換後面的補上。每一步：
   // 1. 先問每一團在這裡有沒有煙，決定走多遠。前面擋掉越多、或上一步幾乎沒有煙，步伐就放大；
@@ -240,7 +267,7 @@ export function createSmokeVolume(source: VolumeData, blast: BlastLightUniforms,
   // 有多深、還剩多少透光；`cell` 是兩格時間資料與各自的縮放、`lift` 是各自的上移；`stand` 是煙柱頂端長到哪、
   // 底部收到哪、火多旺、柱子有幾個資料那麼高；`bows` 是煙柱彎離斜線多少；`unit` 是這一步裡一格有多深、`ratio` 是盒子的高寬比。
   material.onBeforeCompile = (s): void => {
-    Object.assign(s.uniforms, uniforms)
+    Object.assign(s.uniforms, uniforms, flattened.uniforms)
     // 頂點放在鏡頭前 1 m 的平面上：內插出來的視線乘上深度就是世界位置，霧也照同一個比例
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       varying vec3 vRay; varying vec2 vTile;
@@ -261,25 +288,13 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
       uniform float uStride; uniform float uDark; uniform float uContrast; uniform float uGlowFire; uniform float uRelief[6]; uniform float uSolid[6]; uniform float uDepth[6]; uniform float uBlaze; uniform float uVein; uniform float uEnough; uniform float uRoll; uniform float uThrift; uniform vec2 uCorner; uniform float uShift; uniform vec3 uAside; uniform vec3 uAbove;
       varying vec3 vRay; varying vec2 vTile;
       uniform highp sampler2D uTiles; uniform highp sampler2D uNames;
+      uniform vec3 uBlastLightPos[${BLAST_LIGHT_COUNT}]; uniform vec3 uBlastLightColor[${BLAST_LIGHT_COUNT}]; uniform float uBlastLightRadius[${BLAST_LIGHT_COUNT}];
+      uniform bool uLaid; uniform highp sampler2D uSheetThick; uniform highp sampler2D uSheetLook; uniform vec3 uFlow;
       #define tap(s, c) textureLod(s, c, 0.0)
       layout(location = 1) out highp vec4 gFar; layout(location = 2) out highp vec4 gMove;
       #define VOXEL ${(1 / one.density).toFixed(5)}
       #define HITS ${HITS}
-      float reachAt(int i) { return uReach[i / 4][i % 4]; }
-      float middleAt(int i) { return uMiddle[i / 4][i % 4]; }
-      vec3 slot(float f, vec3 q, vec3 n, float rows) {
-        q = clamp(vec3(q.x + 0.5, q.y, q.z + 0.5), 0.5 / n, 1.0 - 0.5 / n);
-        return vec3((mod(f, ${C}.0) + q.x) / ${C}.0, (floor(f / ${C}.0) + q.y) / rows, q.z);
-      }
-      float grain(int kind) { return kind < 4 ? ${one.density}.0 : ${plume.density}.0; }
-      vec2 smokeAt(int kind, float f, vec3 q) {
-        if (kind >= 4) return tap(uTallDensity, slot(f, q, vec3(${plume.density}.0, ${plume.tall}.0, ${plume.density}.0), ${R}.0)).rg;
-        return tap(uDensity, slot(f + float(kind * ${F}), q, vec3(${one.density}.0), ${R * CUBES}.0)).rg;
-      }
-      vec4 lightAt(int kind, float f, vec3 q) {
-        if (kind >= 4) return tap(uTallLight, slot(f, q, vec3(${plume.light}.0, ${plume.tall! / 2}.0, ${plume.light}.0), ${R}.0));
-        return tap(uLight, slot(f + float(kind * ${F}), q, vec3(${one.light}.0), ${R * CUBES}.0));
-      }
+      ${reading}
       vec2 filledAt(int kind, float f, vec3 q) {
         if (kind >= 4) return tap(uTallFilled, slot(f, q, vec3(${plume.density / 4}.0, ${plume.tall! / 4}.0, ${plume.density / 4}.0), ${R}.0)).rg;
         return tap(uFilled, slot(f + float(kind * ${F}), q, vec3(${one.density / 4}.0), ${R * CUBES}.0)).rg;
@@ -294,10 +309,8 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
       float rowAt(float v, float part) { return pow(clamp(v * pow(${GROW.toFixed(2)}, -part), 0.0, 1.0), ${(1 / plume.bend!).toFixed(4)}); }
       float frameAt(float f, float part) { return part > 0.0 ? mod(f + ${SHIFT}.0 * part, ${F}.0) : f; }
       float airyAt(float y, float top) { return smoothstep(0.28, 0.85, y / clamp(top, 0.15, 1.0)); }
-      float inBox(vec3 q) { vec3 e = step(abs(vec3(q.x, q.y - 0.5, q.z)), vec3(0.5)); return e.x * e.y * e.z; }
-      vec3 turned(vec3 p, vec4 turn) { return vec3(turn.x * p.x - turn.y * p.z, p.y, turn.y * p.x + turn.x * p.z); }
-      vec3 upright(vec3 p, vec3 rise) { vec3 both = vec3(rise.x, rise.y + 1.0, rise.z); return p - both * dot(p, both) / both.y + vec3(0.0, 2.0 * dot(p, rise), 0.0); }
-      vec3 dived(vec3 p, vec2 d) { return vec3(p.x, d.x * p.y + d.y * p.z, d.x * p.z - d.y * p.y); }`)
+      ${placing}
+      vec3 upright(vec3 p, vec3 rise) { vec3 both = vec3(rise.x, rise.y + 1.0, rise.z); return p - both * dot(p, both) / both.y + vec3(0.0, 2.0 * dot(p, rise), 0.0); }`)
       .replace('#include <color_fragment>', `
         int kinds[HITS];
         vec4 states[HITS];
@@ -320,6 +333,13 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         float most_hid = 0.0;
         float left = 1.0, heat = 0.0, fresh = 0.0, seenAt = 0.0, shaded = 0.0, t = 0.0, first = -1.0, hot = 0.0, calm = 0.0;
         vec3 sum = vec3(0.0);
+        float glow = 0.0;
+        vec4 sheet = vec4(0.0);
+        if (uLaid) {
+          vec4 look = texelFetch(uSheetLook, spot, 0);
+          sheet = vec4(1.0 - exp(-texelFetch(uSheetThick, spot, 0).x), look.yz / max(look.x, 1e-6), 100.0 * look.w / max(look.x, 1e-6));
+        }
+        bool due = sheet.x > 0.004;
         for (int step = 0; step < ${MAX_STEPS * 3}; step++) {
           float hop = 1e9;
           float seen = smoothstep(0.10, 0.80, left), pace = (1.0 + uSkim * (1.0 - seen)) * (1.0 + 0.6 * uSkim * calm);
@@ -418,6 +438,8 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
             live |= 1 << h;
           }
           taken = last;
+          bool laid = due && sheet.w <= t + 1e-3;
+          if (laid) { due = false; hop = min(hop, 1e-3); } else if (due) hop = min(hop, sheet.w - t);
           if (hop > 1e8) break;
           if (first < 0.0) first = t;
           hot = 0.0;
@@ -511,8 +533,18 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
             weight += a;
             through *= 1.0 - a;
           }
+          float sheetShare = 0.0;
+          if (laid) {
+            float a = min(sheet.x, 0.999);
+            color += a * uTint[${FIRE}] * ${(1 + CLOUD.shade).toFixed(3)} * mix(1.0, 0.4 + 2.4 * sheet.y, uContrast) * (uSunColor * sheet.y + mix(uSky, vec3(dot(uSky, vec3(0.2126, 0.7152, 0.0722))), 0.25) * vec3(${SOOT_SKY.join(', ')}) * sheet.z);
+            sheetShare = a * (0.25 + 0.75 * sheet.z);
+            if (left * a > most_hid) { most_hid = left * a; main_one = -2; }
+            weight += a;
+            through *= 1.0 - a;
+          }
           if (weight > 0.0) {
             float a = 1.0 - through;
+            glow += left * a * sheetShare / weight;
             sum += left * a * color / weight;
             shaded += left * a;
             seenAt += left * a * max(t - ahead, 0.5);
@@ -526,6 +558,13 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         fresh /= max(heat, 1e-4);
         heat = min(heat, 1.0);
         if (cover < 0.004 && heat < 0.004) discard;
+        if (glow > 0.002) {
+          vec3 there = cameraPosition + sight * seenAt / max(shaded, 1e-3);
+          for (int l = 0; l < ${BLAST_LIGHT_COUNT}; l++) {
+            float range = max(uBlastLightRadius[l], 1.0), gap = max(0.0, 1.0 - dot(there - uBlastLightPos[l], there - uBlastLightPos[l]) / (range * range));
+            sum += glow * uBlastLightColor[l] * pow(gap, ${BLAST_SMOKE_FALLOFF.toFixed(1)}) * ${(BLAST_SMOKE_GAIN * 0.3).toFixed(3)};
+          }
+        }
         diffuseColor.rgb = sum / max(shaded, 1e-3);
         diffuseColor.a = cover;
         float shownAt = cover > 0.004 ? seenAt / max(shaded, 1e-3) : max(first, 0.5);`)
@@ -541,6 +580,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
           moved = was.xyz - at.xyz + (was.w / at.w - 1.0) * reach;
           moved -= texelFetch(uList, ivec2(6, main_one), 0).w * cross(vec3(turn.x, 0.0, -turn.y), reach - vec3(0.0, 0.5 * at.w * turn.z, 0.0));
         }
+        if (main_one == -2) moved = -uFlow;
         gMove = vec4(moved * known, 1.0);`)
   }
   material.customProgramCacheKey = () => 'smoke-volume'
@@ -730,6 +770,10 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     return true
   }
 
+  /** 壓成一張圖的煙朵在清單的第幾列起、共幾列 */
+  let laidFrom = 0, laid = 0
+  const onSheet = (s: typeof slots[number]): boolean => s.cloud > 0 && s.age !== Infinity && s.age > SHEET.from
+
   function write(camera: Camera): void {
     piled = 0; drawing++
     for (const s of slots) s.far = s.age === Infinity || s.age < 0 ? Infinity : s.at.distanceTo(eye) - s.size * 0.5
@@ -742,12 +786,18 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     for (;;) {
       const s = order[a], c = standing[b], sf = s?.far ?? Infinity, cf = c?.far ?? Infinity
       if (sf === Infinity && cf === Infinity) break
+      if (sf < cf && onSheet(s!)) { a++; continue }
       if (cf <= sf) { b++; if ((c!.kind !== COLUMN || !clouds.value) && writeColumn(camera, c!, n)) place(n++) } else { a++; if (writeSlot(camera, s!, n)) place(n++) }
     }
     // 負的是名單放不下，每一區都問全部
     uniforms.uCount.value = n
     if (n > 0 && !deal(n)) { for (let t = 0; t < tiles.length; t += 2) { tiles[t] = 0; tiles[t + 1] = n } uniforms.uCount.value = -n }
-    list.needsUpdate = tileMap.needsUpdate = rollMap.needsUpdate = n > 0
+    const own = piled
+    laidFrom = n; laid = 0
+    for (const s of slots) if (onSheet(s) && writeSlot(camera, s, n)) { n++; laid++ }
+    if (laid > 0) piled = own + Math.min(piled - own, Math.max(0, (rect.z - rect.x) * (rect.w - rect.y)) / 4) * SHEET.load
+    list.needsUpdate = n > 0
+    tileMap.needsUpdate = rollMap.needsUpdate = n > 0
   }
   function emit(
     kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, delay: number, seed: number,
@@ -914,7 +964,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   function prepare(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
     camera.updateMatrixWorld()
     write(camera)
-    object.visible = uniforms.uCount.value !== 0
+    object.visible = uniforms.uCount.value !== 0 || laid > 0
     if (!object.visible) { seenBefore = false; return }
     renderer.getDrawingBufferSize(full)
     const want = Math.sqrt(budget.value / Math.max(1, piled * full.x * full.y)) / scale.value
@@ -936,9 +986,11 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     pasted.uniforms.uFog!.value = (scene.fog as FogExp2 | null)?.density ?? 0
     const before = renderer.getRenderTarget(), alpha = renderer.getClearAlpha(), auto = renderer.autoClear
     renderer.getClearColor(oldClear)
-    renderer.setRenderTarget(target)
     renderer.setClearColor(0x000000, 0)
     renderer.autoClear = true
+    flattened.lay(renderer, camera, eye, data, laidFrom, laid, target.width, target.height)
+    uniforms.uFlow.value.copy(flowed); flowed.set(0, 0, 0)
+    renderer.setRenderTarget(target)
     renderer.render(alone, camera)
     const old = olds[turnOf]!, now = olds[1 - turnOf]!, u = joined.uniforms
     now.setSize(full.x, full.y)
@@ -962,6 +1014,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     const l = LEVELS[level]
     scale.value = l.scale; budget.value = l.budget; coarsest.value = l.coarsest
     uniforms.uStride.value = l.stride
+    flattened.refine(l.stride / LEVELS.high.stride)
   }
   function flare(c: (typeof columns)[number]): void {
     const n = ++flares * 11, a = hash01(n) * Math.PI * 2, away = Math.sqrt(hash01(n + 1)) * 2.6 * c.size, wide = (22 + 9 * hash01(n + 2)) * c.size * FLAME.wide
@@ -1076,6 +1129,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     /** 煙囪的白煙，一出現就是長成的 */
     steam(x: number, y: number, z: number, size: number, seed: number): number { return light(STEAM, x, y, z, size, 1e9, seed, 60) },
     step(dt: number): void {
+      flowed.x += SMOKE_WIND.x * dt; flowed.y += COLUMN_RISE * dt; flowed.z += SMOKE_WIND.z * dt
       if ((sinceThin += dt) >= CROWD.every) { sinceThin = 0; thinOut() }
       for (const c of columns) {
         if (c.age === Infinity) continue
