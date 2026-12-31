@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>特效試驗場 — Contrails Air: Combat</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1620;
+        font: 13px/1.5 ui-monospace, Consolas, monospace; color: #cfe0ef; }
+      canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; }
+      #panel { position: fixed; top: 12px; left: 12px; width: 320px; padding: 12px 14px;
+        max-height: calc(100vh - 50px); overflow-y: auto; box-sizing: border-box;
+        background: rgba(10,18,26,0.85); border: 1px solid #2b3f52; border-radius: 6px; }
+      #panel h1 { margin: 0 0 8px; font-size: 13px; letter-spacing: .08em; color: #8fb8d8; }
+      .row { display: flex; align-items: center; gap: 6px; margin: 7px 0; }
+      .row > label { flex: 0 0 56px; color: #8ea6bb; }
+      .row > div { flex: 1; display: flex; flex-wrap: wrap; gap: 5px; }
+      .row input[type=range] { flex: 1; min-width: 0; }
+      .row .val { flex: 0 0 62px; text-align: right; color: #e6f0f8; }
+      button { font: inherit; color: #cfe0ef; background: #16283a; border: 1px solid #2b3f52;
+        border-radius: 4px; padding: 3px 8px; cursor: pointer; white-space: nowrap; }
+      button:hover { background: #1e364c; }
+      button.on { background: #2d5a86; border-color: #4f8ec0; }
+      button.fire { background: #6a2020; border-color: #a34040; padding: 7px; flex: 1; font-size: 14px; }
+      button.fire:hover { background: #8a2a2a; }
+      [hidden] { display: none !important; }
+      #topic { display: flex; gap: 5px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid #2b3f52; }
+      #topic button { flex: 1; padding: 7px 0; font-size: 14px; }
+      details { margin-top: 8px; padding-top: 6px; border-top: 1px solid #2b3f52; }
+      summary { cursor: pointer; color: #8fb8d8; }
+      #stats { margin-top: 8px; padding-top: 8px; border-top: 1px solid #2b3f52; color: #8ea6bb; white-space: pre-line; }
+      #hint { position: fixed; bottom: 10px; right: 14px; color: #dbe8f2; text-shadow: 0 1px 3px #000; }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="panel">
+      <div id="topic"></div>
+      <div class="row"><label>種類</label><div id="kind"></div></div>
+      <div class="row"><label>雲量</label><div id="cloudCount"></div></div>
+      <div class="row"><label>畫法</label><div id="cloudView"></div></div>
+      <div class="row"><label>濃度</label><div id="cloudDense"></div></div>
+      <div class="row"><label>品質</label><div id="cloudSharp"></div></div>
+      <div class="row"><label>飛機穿雲</label><div id="pierce"></div></div>
+      <div class="row"><label>船</label><div id="hull"></div></div>
+      <div class="row"><label>數量</label><div id="count"></div></div>
+      <div class="row"><label>威力</label><input type="range" id="power" min="0.3" max="2" step="0.05" value="1" /><span class="val" id="powerV"></span></div>
+      <div class="row"><button class="fire" id="fire">發射（空白鍵）</button></div>
+      <div class="row"><label>速度</label><div id="speed"></div></div>
+      <div class="row"><label>定格在</label><input type="range" id="at" min="0" max="80" step="0.1" value="0" /><span class="val" id="atV"></span></div>
+      <div class="row"><label>品質</label><div id="level"></div></div>
+      <div class="row"><label>時段</label><div id="tod"></div></div>
+      <details id="more"><summary>更多選項</summary>
+      <div class="row"><label>畫法</label><div id="jar"></div></div>
+      <div class="row"><label>煙與火</label><div id="mode"></div></div>
+      <div class="row"><label>翻滾</label><div id="tumble"></div></div>
+      <div class="row"><label>近看細節</label><div id="near"></div></div>
+      <div class="row"><label>風</label><div id="wind"></div></div>
+      <div class="row"><label>測試飛機</label><div id="dummy"></div></div>
+      <div class="row"><label>飛機高度</label><input type="range" id="high" min="15" max="150" step="1" value="55" /><span class="val" id="highV"></span></div>
+      <div class="row"><label>土色深淺</label><input type="range" id="dark" min="0.3" max="1.5" step="0.05" value="1" /><span class="val" id="darkV"></span></div>
+      <div class="row"><label>土的明暗</label><input type="range" id="contrast" min="0" max="1" step="0.05" value="0" /><span class="val" id="contrastV"></span></div>
+      <div class="row"><label>顯示</label><div id="show"></div></div>
+      <div class="row"><label>成本</label><div><button id="measure">量各檔次的煙</button></div></div>
+      </details>
+      <details><summary>鏡頭數值</summary>
+      <div class="row"><label>俯角</label><input type="range" id="pitch" min="0" max="90" step="1" value="10" /><span class="val" id="pitchV"></span></div>
+      <div class="row"><label>方位</label><input type="range" id="yaw" min="-180" max="180" step="1" value="0" /><span class="val" id="yawV"></span></div>
+      <div class="row"><label>距離</label><input type="range" id="dist" min="10" max="1200" step="5" value="170" /><span class="val" id="distV"></span></div>
+      </details>
+      <div id="stats"></div>
+    </div>
+    <div id="hint">左鍵旋轉　滾輪縮放　右鍵平移　P 暫停</div>
+    <script type="module" src="/src/tools/effectsLab.ts"></script>
+  </body>
+</html>

@@ -22,6 +22,7 @@ const TOOLS = {
   clipmap: 'tools/clipmap.html',
   dirt: 'tools/dirt.html',
   audioDistance: 'tools/audio-distance.html',
+  effectsLab: 'tools/effects-lab.html',
 }
 
 export default defineConfig(({ command, mode }) => ({
