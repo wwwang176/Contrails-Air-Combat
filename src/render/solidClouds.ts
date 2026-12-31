@@ -53,6 +53,8 @@ const f2 = (v: number): string => v.toFixed(2)
  * `whole` 是滿天那一層：大片的厚薄與挪動讓同一塊重複鋪也看不出來。【越遠步子越大】貼著雲頂看出去要走
  * 十幾公里，步子不放大的話步數先用完，遠方會破洞。`sag` 讓雲底一垂一垂的；少了它雲會長出盒子底下，
  * 被切成一片平的天花板
+ *
+ * `own` 讓每朵雲的細紋不同。【滿天那一層一定是 0】它的盒子跟著鏡頭走，照位置算的話鏡頭一動細紋就跟著滑
  */
 const march = (whole: boolean): string => /* glsl */ `
   precision highp sampler3D;
@@ -78,7 +80,7 @@ const march = (whole: boolean): string => /* glsl */ `
       }
     }
     float phase = 0.85 + 0.0324 / pow(1.64 - 1.6 * dot(rd, uSun), 1.5);
-    vec3 own = fract(spot.xyz * vec3(0.0137, 0.0211, 0.0173));
+    vec3 own = ${whole ? 'vec3(0.0)' : 'fract(spot.xyz * vec3(0.0137, 0.0211, 0.0173))'};
     float left = 1.0, dist = 0.0; vec3 sum = vec3(0.0);
     vec4 front = vec4(0.0); float frontFar = 0.0; bool passed = false;
     for (int i = 0; i < ${whole ? 260 : 110}; i++) {
