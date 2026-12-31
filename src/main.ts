@@ -52,7 +52,8 @@ import { STRIKE_HEIGHT, applyFlash, createStorm, stepStorm } from './render/stor
 import { rollThunder } from './audio/thunderVoice'
 import { createRain, RAIN_VELOCITY } from './render/rain'
 import { createLensRain } from './render/lensRain'
-import { DAY_PALETTES, paletteOf, applyTimeOfDay, type TimeOfDay } from './render/timeOfDay'
+import { SkySight } from './world/skySight'
+import { DAY_PALETTES, paletteOf, paletteSunDir, applyTimeOfDay, type TimeOfDay } from './render/timeOfDay'
 import { flatSeaCrashPolicy } from './world/seaCrash'
 import { arenaKills, createArenaState, SKIRMISH_ARENA, stepArena, type ArenaBounds } from './world/arena'
 import { createTerrain, preloadTerrainScenery, type TerrainGfx, type TerrainKind } from './render/terrain'
@@ -1683,6 +1684,13 @@ function startWorld(cfg: BattleConfig): void {
   // 【彈丸的陸地】撞到山就爆火花並回收。玩家、AI 與砲塔的槍全部走同一個
   // 彈丸池，所以這一行就涵蓋三者
   world.land = terrain.land
+  // 【雲與太陽擋視線】與畫面上同一批雲、同一顆太陽；暴風雨的太陽在雲上面，夜裡那顆是月亮
+  const sightTime = mode === 'mission' && pendingMission !== null ? pendingMission.battle.timeOfDay ?? 'noon' : setup.timeOfDay
+  const sightPalette = paletteOf(sightTime, terrainKind)
+  world.sky = new SkySight({
+    clouds: battleClouds, cover: sightPalette.id === 'storm',
+    sun: sightPalette.id === 'storm' || sightPalette.id === 'night' ? null : paletteSunDir(sightPalette, new Vector3()),
+  })
   // 【炸彈的地面與水面】與 `crashPolicy` 同一個注入方式：規則的權威在
   // `render/terrain.ts`，`World` 不抄第二份。放在這裡就自動涵蓋換地形 ——
   // 這一段每一場都重跑

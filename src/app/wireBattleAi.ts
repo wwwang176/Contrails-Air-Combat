@@ -26,13 +26,14 @@ function blastRadiusFor(loadout: Loadout | null): number {
  * 只有地形不同或強制重開時才清鎖存；不建立每幀暫存物件。
  */
 export function wireBattleAi(
-  world: Pick<World, 'combatants' | 'ships' | 'groundTargets' | 'bombDrag'>,
+  world: Pick<World, 'combatants' | 'ships' | 'groundTargets' | 'bombDrag' | 'sky'>,
   tuning: Pick<MissionTuning, 'priorityGroundUnit' | 'airOnly' | 'shipPriority'>,
   player: Pick<Combatant, 'bombBay' | 'loadout' | 'team' | 'priorityShipClass' | 'priorityShip'>,
   playerAi: AiController,
   aiTerrain: TerrainSource,
   force = false,
 ): void {
+  if (force) world.sky?.forget()
   for (const c of world.combatants) {
     const ctl = c.controller
     if (!(ctl instanceof AiController)) continue
@@ -40,6 +41,7 @@ export function wireBattleAi(
     // 控制器要換掉、重生也會建新的。分開兩個迴圈只會多一個會漏掉的地方。
     ctl.ships = world.ships
     ctl.groundTargets = world.groundTargets
+    ctl.sky = world.sky
     // 重生可能換一顆控制器；任務優先權與地形一樣必須在這個唯一接線點補上。
     ctl.priorityGroundUnit = c.team === 'blue'
       ? tuning.priorityGroundUnit ?? null
@@ -68,6 +70,7 @@ export function wireBattleAi(
   // 舊席位的值蓋掉現在這一席的
   playerAi.priorityShip = player.priorityShip ?? -1
   playerAi.groundTargets = world.groundTargets
+  playerAi.sky = world.sky
   // 【代飛與友軍 AI 投彈的方式相同】接的是玩家那一架的彈艙（`playerBay` 就是
   // 它），發動走 `World.releaseBombs` 讀 `command.bombing` —— 與友軍 AI 同一條
   // 路。給 null 的話代飛看不到彈艙，只會掃射。在迴圈之外寫：代飛不在座位上

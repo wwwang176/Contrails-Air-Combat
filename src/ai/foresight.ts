@@ -67,10 +67,10 @@ export class Foresight {
 
   reset(): void { this.target = null }
 
-  /** 每個物理步呼叫一次。`lag` 是反應延遲，s；`read` 是他的轉彎算進去幾成。熱路徑，不配置 */
-  watch(target: Aircraft, lag: number, dt: number, read = 1): void {
+  /** 每個物理步呼叫一次。`key` 是哪一架：看不到時 `target` 是猜的那一架，還是同一個人。`lag` 是反應延遲，s；`read` 是他的轉彎算進去幾成。熱路徑，不配置 */
+  watch(target: Aircraft, lag: number, dt: number, read = 1, key = target): void {
     const p = target.state.position, v = target.state.velocity, k = this.track
-    if (target !== this.target) { this.target = target; this.write = 0; this.count = 0; this.habit.set(0, 0, 0) }
+    if (key !== this.target) { this.target = key; this.write = 0; this.count = 0; this.habit.set(0, 0, 0) }
     const o = this.write * 6
     k[o] = p.x; k[o + 1] = p.y; k[o + 2] = p.z; k[o + 3] = v.x; k[o + 4] = v.y; k[o + 5] = v.z
     const span = Math.max(1, Math.round(FORESEE.watch / dt)), back = Math.min(this.count, SLOTS - 1 - span, Math.round(lag / dt))

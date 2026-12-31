@@ -4,8 +4,8 @@ import type { TimeOfDay } from './timeOfDay'
 /**
  * # 一場的雲場
  *
- * 一群一群的小雲，散在「戰場半徑 + `CLOUD_FIELD_MARGIN`」的圓。只是畫面：不擋 AI 視線、
- * 不擋彈道、不進任何判定。
+ * 一群一群的小雲，散在「戰場半徑 + `CLOUD_FIELD_MARGIN`」的圓。擋 AI 的視線（`skySight.ts`），
+ * 不擋彈道。
  *
  * 【為什麼住在 `world/`】任務卡（battle 層）要帶它，而 battle 層不相依渲染層。擺法
  * （`cloudFieldSpecs`）在 `render/clouds.ts`。
@@ -34,6 +34,11 @@ export function cloudFieldCount(f: CloudField, arenaRadius: number): number {
   const r = arenaRadius + CLOUD_FIELD_MARGIN
   return Math.round(CLOUD_DENSITY[f.amount] * Math.PI * r * r / 1e6)
 }
+
+/**
+ * 暴風雨的天空是滿天的積層雲：雲底高度與一塊的大小，m。雲底壓在多數空戰之上，看得到地面目標
+ */
+export const COVER_Y = 1900, COVER_SIZE = 500
 
 /** 遭遇戰的雲底高度照地形，m：熱帶海上的積雲低、內陸夏天高、秋冬的層積雲在中間 */
 export const SKIRMISH_CLOUD_BASE: Record<TerrainKind, readonly [number, number]> = {

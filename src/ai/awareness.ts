@@ -74,10 +74,11 @@ export class Awareness {
    * @param aimed 他正瞄著我（警戒大於 0）
    * @param firing 他正在開火
    * @param hit 我剛被打中：正在瞄我的當場發現
+   * @param veil 太陽或雲讓他多難看到，0..1；1 = 完全看不到
    */
   observe(
     index: number, capacity: number, self: Aircraft, enemy: Aircraft, range: number,
-    aimed: boolean, firing: boolean, hit: boolean, mates: boolean, dt: number, pilot: Pilot,
+    aimed: boolean, firing: boolean, hit: boolean, mates: boolean, dt: number, pilot: Pilot, veil = 0,
   ): boolean {
     if (pilot.vigilance === Infinity) return true
     if (this.seen.length < capacity) {
@@ -90,6 +91,13 @@ export class Awareness {
     }
     let level = this.seen[index]!
     this.lost[index] = this.lost[index]! + dt
+    if (veil >= 1 && !(aimed && hit)) {
+      // 剛剛還看得到的，過幾秒才算跟丟
+      if (level < 1) level = Math.max(0, level - dt / AWARENESS.forget)
+      else if (this.lost[index]! > AWARENESS.recall) { level = 0; this.lost[index] = 0 }
+      this.seen[index] = level
+      return level >= 1
+    }
     if (aimed) this.lost[index] = 0
     if (aimed && hit) level = 1
     else {
@@ -116,7 +124,7 @@ export class Awareness {
         if (mates) rear *= AWARENESS.warned
         seconds = clear + (Math.max(clear, rear) - clear) * blind
       } else seconds = -AWARENESS.forget
-      level += dt / seconds
+      level += seconds > 0 ? dt / seconds * (1 - veil) : dt / seconds
     }
     this.seen[index] = level < 0 ? 0 : level > 1 ? 1 : level
     return level >= 1

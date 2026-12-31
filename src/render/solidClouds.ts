@@ -8,6 +8,7 @@ import { cloudVeil } from './cloudVeil'
 import { BAND, HALF, LOW, LX, LY, LZ, NOISE, NX, NY, NZ, FLAT_SHAPES, SHAPES, SHEET_NY, SHEET_TALL, SIGMA, SPAN, TALL, type CloudShapes, type SunDir } from './cloudVolumeData'
 import { CLOUD_DRAW_FADE, CLOUD_DRAW_FAR, CLOUD_RENDER_ORDER, CLOUD_TINT, cloudColorOf, createClouds, type Clouds, type CloudSpec, type CloudSun } from './clouds'
 import type { SolidSmoke } from './quality'
+import { COVER_SIZE, COVER_Y } from '../world/cloudField'
 import { DAY_PALETTES, paletteSunDir, type DayPalette } from './timeOfDay'
 
 /**
@@ -32,11 +33,8 @@ const WISPY = 0.085
 /** 雲心比雲底高多少、飛機離雲心多近算貼著雲，倍半徑；後者再加機身長，m */
 const MIDDLE = 0.4, TOUCH = 1.35, PLANE_REACH = 25
 
-/**
- * 暴風雨的天空是滿天的積層雲：雲底高度與一塊的大小，m。雲底壓在多數空戰之上，看得到地面目標。
- * 滿到幾成（越大越沒有破洞）
- */
-const COVER_Y = 1900, COVER_SIZE = 500, COVER_FULL = 0.72
+/** 滿天那一層滿到幾成（越大越沒有破洞） */
+const COVER_FULL = 0.72
 /** 那一層的解析度再打幾折：它佔滿整個畫面 */
 const COVER_SCALE = 0.7
 /** 閃電時雲比天空多亮幾成 */

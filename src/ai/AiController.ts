@@ -1,5 +1,6 @@
 import { AttackManeuvers } from './attackManeuvers'
 import { AWARENESS, Awareness } from './awareness'
+import { LastSeen } from './lastSeen'
 import { DangerField, PICK, pickSeconds } from './dangerField'
 import { DangerGauge, sweepRate } from './dangerGauge'
 import { GAUGES } from './gauges'
@@ -89,6 +90,7 @@ import type { GroundUnitId } from '../specs/ground'
 import { ACE, type DifficultyProfile } from './profile'
 import type { FlightOrder } from './commandTypes'
 import { losBlocked } from '../world/occlusion'
+import type { SkySight } from '../world/skySight'
 import { NO_INTERCEPT } from '../world/lead'
 import { bestSustainedTurnRadiusCached } from '../analysis/envelope'
 import { scanThreat, type ThreatNotice } from './threatScan'
@@ -128,6 +130,7 @@ const STALEMATE_SHOT_RANGE = 800
 const DANGER_TAIL_RANGE = 1000
 /** 隊友在這個距離內會喊「你後面有人」，m */
 const MATE_WARN_RANGE = 2000
+const HEARD_AT = new Vector3(), HEARD_V = new Vector3()
 /** 算敵我人數的範圍，m */
 const ODDS_RANGE = 2500
 const AWAY = new Vector3()
@@ -182,6 +185,12 @@ export class AiController implements Controller, ThreatNotice {
   readonly guard = new DodgeWill(GUARD)
   /** 察覺量表：每一架敵機發現了沒有 */
   readonly awareness = new Awareness()
+  /** 手上這個目標最後在哪裡看到；看不到時追的是猜的位置 */
+  readonly lastSeen = new LastSeen()
+  /** 雲與太陽擋不擋視線。null = 都看得到。由 `wireBattleAi` 接上 */
+  sky: SkySight | null = null
+  /** 上一個決策拍對付的來襲者被雲擋住 */
+  private attackerHidden = false
   /** 附近哪裡危險：其他敵機的槍口、敵方防空區 */
   readonly dangerField = new DangerField()
   /** 挑地面與海上目標時，去打每一個要多少代價 */
@@ -209,6 +218,7 @@ export class AiController implements Controller, ThreatNotice {
   private hadShot = false
   private scanSelf: Aircraft | null = null
   private matesNear = false
+  private wary = false
   /** 這一架的個性。沒有接線時是中性的 */
   pilot: Pilot = NEUTRAL_PILOT
   /**
@@ -230,7 +240,7 @@ export class AiController implements Controller, ThreatNotice {
     : this.offensive.phase !== 'off' ? this.offensive.phase
     : this.gaugeLabel() || this.output.tacticalPhase }
   private gaugeLabel(): string {
-    return this.resolve.leaving ? '先脫離' : this.will.cover >= 0 ? '掩護隊友' : ''
+    return !this.lastSeen.seen ? '找人' : this.resolve.leaving ? '先脫離' : this.will.cover >= 0 ? '掩護隊友' : ''
   }
   /** HUD 顯示的安全接管；`off` 代表原本意圖仍掌握控制權。 */
   get hudOverride(): string { return this.output.controlOverride }
@@ -452,6 +462,8 @@ export class AiController implements Controller, ThreatNotice {
    */
   resetGauges(): void {
     this.awareness.reset()
+    this.lastSeen.reset()
+    this.attackerHidden = false
     this.dangerField.clear()
     this.will.reset()
     this.targetPlan.reset()
@@ -967,8 +979,15 @@ export class AiController implements Controller, ThreatNotice {
       return
     }
 
-    const target = this.target
-    if (!target) {
+    const real = this.target
+    if (decide && this.sky !== null) {
+      this.lastSeen.look(self, real, this.targetIndex, this.selfIndex, real !== null && this.veilOf(self, real) >= 1, this.sky, this.mateRange)
+    }
+    // 【以下全部照看到的飛】看不到他的時候 `target` 是猜的那一架，`real` 只拿來認是不是同一個人
+    const target = real !== null && this.sky !== null
+      ? this.lastSeen.view(real, this.sky.time, Math.max(this.seaHeight, this.output.sense.floor)) : real
+    const seen = target === real
+    if (!target || !real) {
       // 【目標消失就放掉】那條路徑下面有三個 `return`（飛站位、飛集合點、
       // 平飛），走不到下面的 `stepTrack`。少了這一行，閂鎖會帶著上一個目標
       // 的狀態一路殘留到下一次接敵。與同一個分支裡「戰術層在這裡歸零」
@@ -1117,6 +1136,10 @@ export class AiController implements Controller, ThreatNotice {
       const p = self.state.position
       const q = attacker.state.position
       if (losBlocked(p.x, p.y, p.z, q.x, q.y, q.z, land)) { danger = 0; attackerVisible = false }
+    }
+    if (this.sky !== null) {
+      if (decide) this.attackerHidden = attacker === target ? !seen : this.sky.hides(self.state.position, attacker.state.position)
+      if (this.attackerHidden || attacker === target && !seen) { danger = 0; attackerVisible = false }
     }
     if (gauged && GAUGES.danger > 0) {
       const q = attacker.state.position, p = self.state.position
@@ -1279,13 +1302,13 @@ export class AiController implements Controller, ThreatNotice {
     // 【換目標就忘掉要回去的高度】那一層是對上一個目標記的。正在回升的話連鎖
     // 一起放掉 —— 回升的基準是 `anchor`，只清記憶的話它照樣往上一個目標的
     // 那一層爬
-    if (target !== this.bandTarget) {
+    if (real !== this.bandTarget) {
       if (this.band.kind === 'regain') {
         this.band.kind = 'off'
         this.band.hold = 0
       }
       clearBandPerch(this.band)
-      this.bandTarget = target
+      this.bandTarget = real
     }
     // 【飛過頭就往上拉】見 `stepAirPass`：它只設下回升的高度，拉起由下面的
     // `stepBand` 做。閃避與服從命令時不拉；已經有要回去的高度（從上方俯衝的
@@ -1325,7 +1348,7 @@ export class AiController implements Controller, ThreatNotice {
         self, Math.min(mode === 'unload' ? unloadPull(this.sit.stallMargin) : 1, this.sit.pullCeiling), raw.aimWorld,
       )
     }
-    this.foresight.watch(target, this.profile.reactionDelay, dt, FORESEE.read * this.pilot.eye)
+    this.foresight.watch(target, this.profile.reactionDelay, dt, FORESEE.read * this.pilot.eye, real)
     // 【迴轉時不壓機鼻】見 `holdTurnLevel`。只管朝敵人轉的意圖 —— 脫離、防禦、
     // 集合的瞄準方向不是朝敵人的
     if (crossing) {
@@ -1360,7 +1383,7 @@ export class AiController implements Controller, ThreatNotice {
           )
         } else this.turnPlan.reset()
         // 【任務目標與救隊友照直飛過去】其餘的還遠時先往敵群靠，近了才對準他
-        if (gauged && GAUGES.hot > 0 && !intercepting && this.will.cover < 0 && target.spec.role === 'fighter'
+        if (gauged && GAUGES.hot > 0 && seen && !intercepting && this.will.cover < 0 && target.spec.role === 'fighter'
           && (order === null || order.kind === 'focus')) this.hotEdge.steer(self, target, raw.aimWorld)
         // 【他在前方】照推算追瞄：機鼻對他現在的位置，機背朝他接下來要去的方向，遇上時正好順著他拉。
         // 側後方的歸 `turnPlan`
@@ -1402,7 +1425,7 @@ export class AiController implements Controller, ThreatNotice {
       && alarmInstant < 0.35 && this.defend.reversal <= 0
     const pressing = this.intent === 'engage' || this.intent === 'approach' || this.intent === 'merge'
     // 【僵持量表排在小幅換招前面】它滿了才接手，平常那些小幅修正照做
-    const shooting = this.basis.interceptTime !== NO_INTERCEPT && this.sit.range < STALEMATE_SHOT_RANGE
+    const shooting = seen && this.basis.interceptTime !== NO_INTERCEPT && this.sit.range < STALEMATE_SHOT_RANGE
       && this.aim.error < DEFAULT_FIRE.trackingCone
     if (decide) this.hadShot = shooting
     const breaking = this.gaugesEnabled && GAUGES.stalemate > 0 && this.stalemate.update(
@@ -1439,7 +1462,7 @@ export class AiController implements Controller, ThreatNotice {
     // `shouldFire` 是純函數而且被一整支單元測試逐條釘住，把跨格狀態塞進去
     // 會讓「幾何上打不打得到」與「現在該不該扣」混成一件事。見 `AI_BURST_ON`。
     //
-    raw.firing = burstOpen
+    raw.firing = burstOpen && seen
       && (this.intent === 'rally'
         ? false
         : shouldFire(this.sit, this.basis, self, undefined, this.terrain?.land ?? null, this.aim))
@@ -1492,14 +1515,15 @@ export class AiController implements Controller, ThreatNotice {
     group?.beginScan(dt)
     // 【俯衝轟炸機沒有後方死角】後座的機槍手就面向那邊
     const wary = group !== undefined && !self.spec.diveBomber && this.gauged(self) && GAUGES.aware > 0
+    this.scanSelf = self
+    this.wary = wary
     if (wary) {
-      this.scanSelf = self
       this.matesNear = this.board!.candidates.some((c) => c.alive && c.index !== this.selfIndex
         && c.team === this.board!.candidates[this.selfIndex]?.team
         && c.aircraft.state.position.distanceTo(self.state.position) < MATE_WARN_RANGE)
     }
     const source = scanThreat(
-      this.board, this.selfIndex, self, this.sit, group, this.terrain?.land ?? null, wary ? this : null,
+      this.board, this.selfIndex, self, this.sit, group, this.terrain?.land ?? null, wary || this.sky !== null ? this : null,
     )
     this.hitSinceDecision = false
     group?.endScan()
@@ -1565,10 +1589,28 @@ export class AiController implements Controller, ThreatNotice {
 
   /** `scanThreat` 對每一架敵機問一次：我知道他在嗎 */
   notices(index: number, enemy: Aircraft, range: number, alarm: number, firing: boolean): boolean {
-    return this.awareness.observe(
-      index, this.board!.assignments.length, this.scanSelf!, enemy, range,
-      alarm > 0, firing, this.hitSinceDecision, this.matesNear, 1 / AI_DECISION_HZ, this.pilot,
+    const self = this.scanSelf!, sky = this.sky, near = range < AWARENESS.far
+    const hidden = sky !== null && near && sky.hides(self.state.position, enemy.state.position)
+    const veil = hidden ? 1 : sky !== null && near ? sky.glare(self.state.position, enemy.state.position) : 0
+    const known = !this.wary || this.awareness.observe(
+      index, this.board!.assignments.length, self, enemy, range,
+      alarm > 0 && !hidden, firing, this.hitSinceDecision, this.matesNear, 1 / AI_DECISION_HZ, this.pilot, veil,
     )
+    if (sky !== null && known && near && veil < 1) sky.report(index, this.selfIndex, enemy.state.position, enemy.state.velocity)
+    return known && !hidden
+  }
+
+  /** 雲或太陽讓我多看不到他，0..1 */
+  private veilOf(self: Aircraft, enemy: Aircraft): number {
+    const p = self.state.position, q = enemy.state.position
+    return this.sky === null ? 0 : this.sky.hides(p, q) ? 1 : this.sky.glare(p, q)
+  }
+
+  /** 第幾架隊友離我多遠，m；不在了就是無限遠 */
+  private readonly mateRange = (by: number): number => {
+    const c = this.board?.candidates[by], me = this.board?.candidates[this.selfIndex]
+    return c === undefined || me === undefined || !c.alive || c.team !== me.team ? Infinity
+      : c.aircraft.state.position.distanceTo(me.aircraft.state.position)
   }
 
   /** 每步比一次血量：掉了就是被打中 */
@@ -1612,6 +1654,7 @@ export class AiController implements Controller, ThreatNotice {
       }
     }
     this.dangerField.ready()
+    if (this.sky !== null && this.targetIndex >= 0 && this.lastSeen.gone(this.sky.time)) this.giveUp(board, p, n)
     if (GAUGES.flak > 0) {
       for (const s of this.ships) if (s.alive && s.team !== me.team) this.dangerField.addGuns(s, p)
       for (const t of this.groundTargets) if (t.guns.length > 0 && t.alive && t.team !== me.team) this.dangerField.addGuns(t, p)
@@ -1629,8 +1672,22 @@ export class AiController implements Controller, ThreatNotice {
     }
   }
 
+  /** 手上這個目標說不出在哪了：附近還有別的就放掉他，沒有就留在那一帶繞 */
+  private giveUp(board: TargetBoard, p: Vector3, n: number): void {
+    const lost = this.targetIndex
+    for (let i = 0; i < n; i++) {
+      if (i === lost || this.known[i] !== 1 || board.candidates[i]!.aircraft.state.position.distanceTo(p) > AWARENESS.far) continue
+      this.known[lost] = 0
+      this.will.reset()
+      this.targetState.current = this.wingmanState.current = -1
+      return
+    }
+  }
+
   /** 附近有隊友正在打他：無線電會報 */
   private called(board: TargetBoard, me: TargetBoard['candidates'][number], enemy: number): boolean {
+    // 有雲的場次照真的目擊：看到的人講得出來、晚一點才聽到
+    if (this.sky !== null) return this.sky.heard(enemy, this.mateRange, HEARD_AT, HEARD_V) > -Infinity
     for (let i = 0; i < board.candidates.length; i++) {
       const c = board.candidates[i]!
       if (c !== me && c.alive && c.team === me.team && board.assignments[i] === enemy

@@ -10,6 +10,7 @@ import type { RandomBurstCycle } from '../weapons/burst'
 import { NO_INTERCEPT, solveLead } from './lead'
 import { PROJECTILE_LIFETIME } from './Projectiles'
 import { losBlocked, type LandField } from './occlusion'
+import type { SkySight } from './skySight'
 import type { Ship } from './ships'
 import type { Projectiles } from './Projectiles'
 import type { Turret } from '../weapons/turret'
@@ -217,6 +218,7 @@ export function stepTurrets(
   land: LandField | null = null,
   ships: readonly Ship[] = [],
   holdFire = false,
+  sky: SkySight | null = null,
 ): void {
   const turrets = c.aircraft.spec.turrets
   if (turrets.length === 0 || !c.alive || c.hp <= 0) return
@@ -242,7 +244,7 @@ export function stepTurrets(
     // 選目標。搜尋一律受冷卻節流，**與現在有沒有目標無關**
     s.searchCooldown -= dt
     if (s.searchCooldown <= 0) {
-      pickTarget(c, all, ships, t, vel, land, s)
+      pickTarget(c, all, ships, t, vel, land, sky, s)
       s.searchCooldown += SEARCH_INTERVAL
     } else if (s.targetIndex >= 0) {
       const o = all[s.targetIndex]
@@ -380,7 +382,7 @@ const MAX_REACH_SQ = ((887 + MAX_CLOSING_SPEED) * PROJECTILE_LIFETIME) ** 2
  */
 function pickTarget(
   c: TurretCombatant, all: readonly TurretCombatant[], ships: readonly Ship[],
-  t: Turret, vel: Vector3, land: LandField | null, s: TurretState,
+  t: Turret, vel: Vector3, land: LandField | null, sky: SkySight | null, s: TurretState,
 ): void {
   let bestDist = Infinity
   let bestAircraft = -1
@@ -403,6 +405,7 @@ function pickTarget(
       const p = o.aircraft.state.position
       if (losBlocked(MUZZLE.x, MUZZLE.y, MUZZLE.z, p.x, p.y, p.z, land)) continue
     }
+    if (sky !== null && sky.hides(MUZZLE, o.aircraft.state.position)) continue
     bestDist = d
     bestAircraft = o.index
     bestShip = -1

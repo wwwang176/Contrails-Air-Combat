@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from 'three'
 import { gunMountMuzzle, type GunMount } from '../weapons/gunMount'
+import type { SkySight } from './skySight'
 import { selectShipMount, shipMountCanAim, stepShipMounts } from './shipGunMounts'
 import { aimAngles, GUN_PITCH_MAX, GUN_PITCH_MIN, GUN_YAW_HOLD } from '../weapons/gunAim'
 import { SHIP_GUN_LAYOUTS } from '../specs/shipGunLayouts'
@@ -547,6 +548,7 @@ export function stepGunPlatform(
   dt: number,
   fleet: readonly GunPlatform[] | null = (SOLO[0] = ship, SOLO),
   holdFire = false,
+  sky: SkySight | null = null,
 ): void {
   const guns = ship.guns
   // 【沉了的砲台一門砲都不動】也不會有人接手。
@@ -583,7 +585,7 @@ export function stepGunPlatform(
     if (g.searchCooldown <= 0) {
       // 【自己的舊鎖定先放掉】否則重挑時自己那一票會把原目標算成滿的
       if (g.targetIndex >= 0 && g.targetIndex < all.length) LOCKS[g.targetIndex]!--
-      g.targetIndex = pickTarget(ship, all, g, spec)
+      g.targetIndex = pickTarget(ship, all, g, spec, g.zone.tier === 'flak' ? null : sky)
       if (g.targetIndex >= 0) LOCKS[g.targetIndex]!++
       g.searchCooldown += SEARCH_INTERVAL
     } else if (g.targetIndex >= 0) {
@@ -766,7 +768,7 @@ const SOLO: GunPlatform[] = []
  * 【用 BEST_WANT 而不是 WANT】搜尋不能污染外層正在用的 `WANT`。
  */
 function pickTarget(
-  ship: GunPlatform, all: readonly TurretCombatant[], g: ShipGun, spec: ShipGunSpec,
+  ship: GunPlatform, all: readonly TurretCombatant[], g: ShipGun, spec: ShipGunSpec, sky: SkySight | null,
 ): number {
   const reach = (spec.muzzleVelocity + MAX_CLOSING_SPEED) * rangeSeconds(g, spec)
   const reachSq = reach * reach
@@ -784,6 +786,7 @@ function pickTarget(
     const load = (LOCKS[o.index]! + 1) / priority
     if (load > bestLoad || (load === bestLoad && d >= bestDist)) continue
     if (!leadInBody(o, g, spec, BEST_WANT)) continue
+    if (sky !== null && sky.hides(MUZZLE, o.aircraft.state.position)) continue
     bestLoad = load
     bestDist = d
     best = o.index

@@ -40,6 +40,7 @@ import { stepGroundMotion } from './groundMotion'
 import { stepGroundTaxi } from './groundTakeoff'
 import { stepTakeoff } from '../control/takeoffRoll'
 import { createFlares, stepFlares } from './flares'
+import type { SkySight } from './skySight'
 import { countGunLocks, stepGunPlatform } from './shipGuns'
 import {
   burstDamageTo, createBursts, createFlak, clearBursts, pushBurst, stepFlak, FLAK_CAPACITY,
@@ -249,6 +250,9 @@ export class World {
    * `SEA_KILL_Y`。見 `occlusion.ts` 的 `SEA`。
    */
   land: LandField | null = null
+
+  /** 這一場的雲與太陽遮住誰。`null` = 天上什麼都不擋 */
+  sky: SkySight | null = null
 
   /**
    * 這一場依機種複寫的掛載，鍵是 `spec.id`。**進場（`add`）與換機種（`setSpec`）
@@ -472,6 +476,7 @@ export class World {
     // 【時鐘先走】這一步之內記下的命中時刻屬於這一步的結束時間，
     // 而同一步之內發生的擊墜用同一個 `time` 判窗口 —— 兩者一致。
     this.time += dt
+    if (this.sky !== null) this.sky.time = this.time
 
     // 1. 各控制器產生指令
     //
@@ -568,7 +573,7 @@ export class World {
       if (!c.alive) continue
       stepTurrets(
         c, this.combatants, this.projectiles, this.time, dt, this.land, this.ships,
-        this.holdFire[teamSlot(c.team)] === 1,
+        this.holdFire[teamSlot(c.team)] === 1, this.sky,
       )
     }
     // 【船排在飛機砲塔之後、彈丸推進之前】三者都往同一個彈丸池寫，
@@ -586,7 +591,7 @@ export class World {
       }
       stepGunPlatform(
         s, this.combatants, this.projectiles, this.flak, this.time, dt, null,
-        this.holdFire[teamSlot(s.team)] === 1,
+        this.holdFire[teamSlot(s.team)] === 1, this.sky,
       )
     }
     // 【車先動、砲後打】防空車的槍口由這一步的位置算。`this.time` 在 `step`
@@ -608,7 +613,7 @@ export class World {
       }
       stepGunPlatform(
         t, this.combatants, this.projectiles, this.flak, this.time, dt, null,
-        this.holdFire[teamSlot(t.team)] === 1,
+        this.holdFire[teamSlot(t.team)] === 1, this.sky,
       )
     }
     // 【兩份緩衝】傷害吃 `stepBursts`（每步清空、World 自己排空），
