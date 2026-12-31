@@ -400,7 +400,7 @@ describe('contactColor —— 自己的分隊要認得出來（M6 spec §10）',
     //
     // 【為什麼標整個分隊】members[1] 與 members[2] 都以玩家為站位參考機，
     // 也就是**兩架都在掩護你**；只標一架的話那條分界線不對應任何行為差異。
-    expect(contactColor(false, true)).toBe(HUD_COLORS.warn)
+    expect(contactColor(false, true)).toBe(HUD_COLORS.mate)
     expect(contactColor(false, true)).not.toBe(HUD_COLORS.friendly)
   })
 
@@ -412,9 +412,9 @@ describe('contactColor —— 自己的分隊要認得出來（M6 spec §10）',
   it('敵方還沒警戒時敵機是黃色；友機不受影響', () => {
     expect(contactColor(true, false, true)).toBe(HUD_COLORS.unaware)
     expect(HUD_COLORS.unaware).not.toBe(HUD_COLORS.danger)
-    expect(HUD_COLORS.unaware).not.toBe(HUD_COLORS.warn)
+    expect(HUD_COLORS.unaware).not.toBe(HUD_COLORS.mate)
     expect(contactColor(false, false, true)).toBe(HUD_COLORS.friendly)
-    expect(contactColor(false, true, true)).toBe(HUD_COLORS.warn)
+    expect(contactColor(false, true, true)).toBe(HUD_COLORS.mate)
   })
 })
 

@@ -3,8 +3,10 @@ export const HUD_COLORS = {
   dim: 'rgba(125, 251, 168, 0.45)',
   warn: '#ffcc44',
   danger: '#ff5a4d',
-  /** 還沒警戒的敵方（倫內爾島）。要與 `warn`（僚機、警告的琥珀色）分得開 */
+  /** 還沒警戒的敵方（倫內爾島）。敵方一律暖色，自己人一律冷色 */
   unaware: '#ffee33',
+  /** 同小隊的隊友。【不能用 `warn`】與 `unaware` 的黃色太近，而且琥珀色只能是警告 */
+  mate: '#2fe05a',
   friendly: '#5aa9ff',
   panel: 'rgba(0, 0, 0, 0.35)',
   /** 飛行儀表的暖白刻度與金屬框；戰術／警告顏色仍使用上方功能色。 */
@@ -50,7 +52,7 @@ export function drawHudBorder(ctx: CanvasRenderingContext2D, x: number, y: numbe
 export function contactColor(hostile: boolean, flightMate: boolean, enemyUnaware = false): string {
   // 【敵方還沒警戒用黃色】倫內爾島警戒前的野貓與艦隊（`battle/alert.ts`）：看得出「還沒發現你」
   if (hostile) return enemyUnaware ? HUD_COLORS.unaware : HUD_COLORS.danger
-  return flightMate ? HUD_COLORS.warn : HUD_COLORS.friendly
+  return flightMate ? HUD_COLORS.mate : HUD_COLORS.friendly
 }
 
 /** 目標框在螢幕上的最小／最大半徑，px（**未乘 scale**）。 */

@@ -34,7 +34,7 @@ export function flightStrengthLabel(alive: number, size: number): string {
  * 【為什麼借用 `contactColor` 而不自己寫一行三元式】那會是第三份同義的顏色
  * 邏輯，遲早與另外兩份漂開 —— `contactColor` 的註解記的就是這件事。
  *
- * 【`flightMate = false` 是刻意的，不是忘了填】座艙的第三個顏色（警示黃）
+ * 【`flightMate = false` 是刻意的，不是忘了填】座艙的第三個顏色（隊友綠）
  * 標的是玩家自己的 Schwarm，意思是「誰會在你被咬時回頭掩護你」。上帝視角是
  * 旁觀全場，那個區別沒有意義。
  */
