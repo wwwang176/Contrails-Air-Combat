@@ -2237,6 +2237,11 @@ let reelSubjectRight = 0.7
 // 開場就是選單：短片的風（進戰鬥時建地圖換成那一張的風、離開戰鬥換回來）
 Object.assign(SMOKE_WIND, REEL_WIND)
 
+/** 送去編的著色器是不是都好了 */
+function shadersReady(): boolean {
+  return ctx.renderer.info.programs!.every((p) => (p as unknown as { isReady(): boolean }).isReady())
+}
+
 /**
  * 主選單背景的短片（`app/menuReel.ts`）。選單類畫面都在放；進機庫與戰鬥時停下。
  */
@@ -2272,7 +2277,7 @@ const menuReel: MenuReel = createMenuReel({
     ctx.renderer.compile(ctx.scene, ctx.camera)
     ctx.renderer.setRenderTarget(null)
   },
-  compiled: () => ctx.renderer.info.programs!.every((p) => (p as unknown as { isReady(): boolean }).isReady()),
+  compiled: shadersReady,
   drawEach: () => drawEachOnceNow(ctx.renderer, ctx.scene, ctx.hdr?.target ?? null),
   fx: {
     kill(model, spec, vx, vy, vz, seed, blast) {
@@ -2376,6 +2381,26 @@ const drawMenuBackground = createMenuBackgroundFrame({
   steamEmission, fireCrowd, groundFires, shipFires, wakes, emitFirePuff, solid,
   rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, updateLensRain: updateReelLensRain, motionMovers,
 })
+
+/**
+ * 載入畫面收掉之前把短片的第一段備好、畫過一次。立體煙也要等它到：短片開始播才到的話，
+ * 上傳貼圖與編著色器全擠在那一幀，畫面會頓一下。下載失敗時 `load` 照樣回來，用平面的煙
+ */
+async function prepareMenuBackground(): Promise<void> {
+  await solid.load()
+  motionMovers.length = 0
+  drawMenuBackground(0, elapsed)
+  while (!shadersReady()) await new Promise((resolve) => setTimeout(resolve, 10))
+  const endRehearsal = solid.rehearse(ctx.camera)
+  ctx.draw(ctx.scene, ctx.camera)
+  endRehearsal()
+  // 這一次會把短片用到的東西各畫一遍，再畫出開頭的畫面
+  motionMovers.length = 0
+  drawMenuBackground(0, elapsed)
+  // 讀回像素才會等顯示卡做完，否則選單的第一幀仍會等在後面
+  const gl = ctx.renderer.getContext()
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+}
 
 /**
  * 演練場設定。**非 null 時 `enterBattle` 用它取代正常的關卡設定。**
@@ -2740,14 +2765,14 @@ const initialRecoveryFailure = recoveryWorkerFailure()
 if (initialRecoveryFailure !== null) {
   blockForRecoveryWorker(initialRecoveryFailure)
 } else {
-  await preloadStartupAssets(loading)
-  // 【不擋開場】選單先出來，音效在背景下載；進戰鬥時 `loadBattle` 才等它
-  void audio.load()
-  // 【沒有畫面效果的裝置不下載】立體煙要畫進半浮點畫面
+  // 【沒有畫面效果的裝置不下載】立體煙要畫進半浮點畫面。跟模型同時下載
   if (ctx.hdr !== null) {
     solid.choose(solidSmokeAvailable() ? readPostFx().solidSmoke : 'off')
     void solid.load()
   }
+  await preloadStartupAssets(loading, prepareMenuBackground)
+  // 【不擋開場】選單先出來，音效在背景下載；進戰鬥時 `loadBattle` 才等它
+  void audio.load()
   requestAnimationFrame(frame)
 }
 

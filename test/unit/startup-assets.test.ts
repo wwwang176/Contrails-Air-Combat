@@ -40,42 +40,43 @@ function fixture() {
   loaders.balloon.mockImplementation(async (done: () => void) => {
     calls.push('balloon'); done()
   })
-  return { calls, loading }
+  const view = vi.fn(async () => { calls.push('view') })
+  return { calls, loading, view }
 }
 
 describe('啟動模型預載', () => {
   it('依序載入所有模型，進度包含氣球與四種艦船，完成後才收畫面', async () => {
-    const { calls, loading } = fixture()
-    await preloadStartupAssets(loading)
+    const { calls, loading, view } = fixture()
+    await preloadStartupAssets(loading, view)
     expect(calls).toEqual([
       'hold', 'loading.aircraft', 'aircraft', 'loading.ships', 'ships',
-      'loading.ground', 'ground', 'balloon', 'finish',
+      'loading.ground', 'ground', 'balloon', 'loading.view', 'view', 'finish',
     ])
     expect(loaders.ships).toHaveBeenCalledWith(['essex', 'wichita', 'fletcher', 'lst'], undefined, expect.any(Function))
     expect(loaders.ground).toHaveBeenCalledWith(undefined, expect.any(Function))
     // 每一類從前面幾類的佔比加起來的地方開始
-    const { aircraft, ships, ground } = STARTUP_SHARE
-    expect(aircraft + ships + ground).toBeCloseTo(1, 9)
+    const { aircraft, ships, ground, view: last } = STARTUP_SHARE
+    expect(aircraft + ships + ground + last).toBeCloseTo(1, 9)
     const starts = vi.mocked(loading.step).mock.calls.map((c) => c[1])
-    ;[0, aircraft, aircraft + ships].forEach((v, i) => expect(starts[i]).toBeCloseTo(v, 9))
+    ;[0, aircraft, aircraft + ships, aircraft + ships + ground].forEach((v, i) => expect(starts[i]).toBeCloseTo(v, 9))
     expect(loading.finish).toHaveBeenCalledWith('loading.done')
   })
 
-  it('進度只進不退、走到滿', async () => {
-    const { loading } = fixture()
-    await preloadStartupAssets(loading)
+  it('進度只進不退，模型載完時剛好留下準備畫面那一段', async () => {
+    const { loading, view } = fixture()
+    await preloadStartupAssets(loading, view)
     const sets = vi.mocked(loading.set).mock.calls
     for (let i = 1; i < sets.length; i++) expect(sets[i]![1]).toBeGreaterThanOrEqual(sets[i - 1]![1])
-    expect(sets.at(-1)![1]).toBeCloseTo(1, 9)
+    expect(sets.at(-1)![1]).toBeCloseTo(1 - STARTUP_SHARE.view, 9)
   })
 
   it('飛機尚未載完時不開始船艦，也不提前收畫面', async () => {
-    const { loading } = fixture()
+    const { loading, view } = fixture()
     let finish!: () => void
     const started = new Promise<void>((resolve) => {
       loaders.aircraft.mockImplementation(() => { resolve(); return new Promise<void>((r) => { finish = r }) })
     })
-    const pending = preloadStartupAssets(loading)
+    const pending = preloadStartupAssets(loading, view)
     await started
     expect(loaders.ships).not.toHaveBeenCalled()
     expect(loading.finish).not.toHaveBeenCalled()
@@ -84,11 +85,23 @@ describe('啟動模型預載', () => {
     expect(loading.finish).toHaveBeenCalledOnce()
   })
 
-  it('模型載入失敗時傳回錯誤並保持遮罩，不讓選單使用缺失樣板', async () => {
+  it('選單背景還沒備好時不收畫面', async () => {
     const { loading } = fixture()
+    let finish!: () => void
+    const started = new Promise<void>((resolve) => {
+      void preloadStartupAssets(loading, () => { resolve(); return new Promise<void>((r) => { finish = r }) })
+    })
+    await started
+    expect(loading.finish).not.toHaveBeenCalled()
+    finish()
+    await vi.waitFor(() => expect(loading.finish).toHaveBeenCalledOnce())
+  })
+
+  it('模型載入失敗時傳回錯誤並保持遮罩，不讓選單使用缺失樣板', async () => {
+    const { loading, view } = fixture()
     const error = new Error('模型載入失敗')
     loaders.ground.mockRejectedValue(error)
-    await expect(preloadStartupAssets(loading)).rejects.toBe(error)
+    await expect(preloadStartupAssets(loading, view)).rejects.toBe(error)
     expect(loaders.balloon).not.toHaveBeenCalled()
     expect(loading.finish).not.toHaveBeenCalled()
     expect(loading.hide).not.toHaveBeenCalled()

@@ -112,8 +112,8 @@ describe('載入畫面的接線', () => {
   it('開場預載先停在 0%、逐項回報、載完停在 100% 才收', () => {
     const main = srcOf('main.ts')
     const entry = main.slice(main.indexOf('const initialRecoveryFailure'))
-    expect(entry).toContain('await preloadStartupAssets(loading)')
-    expect(entry.indexOf('await preloadStartupAssets(loading)')).toBeLessThan(entry.indexOf('requestAnimationFrame(frame)'))
+    expect(entry).toContain('await preloadStartupAssets(loading, prepareMenuBackground)')
+    expect(entry.indexOf('await preloadStartupAssets(loading, prepareMenuBackground)')).toBeLessThan(entry.indexOf('requestAnimationFrame(frame)'))
     const start = srcOf('startupAssets.ts').slice(srcOf('startupAssets.ts').indexOf('export async function'))
     for (const fn of ['preloadAircraftModels', 'preloadShipModels', 'preloadGroundModels']) {
       expect(start, fn).toContain(fn)
