@@ -37,7 +37,7 @@ export function createSmokeSheet(d: SheetDeps) {
     uThick: { value: null as Texture | null }, uWhere: { value: null as Texture | null },
     uK: { value: LAY.steps as number }, uCull: { value: LAY.cull as number }, uOver: { value: LAY.over as number }, uBias: { value: 0 }, uFine: { value: new Vector2(LAY.voxel, LAY.pixels) },
   }
-  /** 給貼上去的那支著色器：總濃度，以及份量、照到太陽多少、照到天空多少、距離（都乘了份量） */
+  /** 給貼上去的那支著色器：總濃度與朝哪一面，以及份量、照到太陽多少、照到天空多少、距離（都乘了份量） */
   const uniforms = { uLaid: { value: false }, uSheetThick: { value: null as Texture | null }, uSheetLook: { value: null as Texture | null } }
   // 球投影出來的外框逐軸算切線；鏡頭在球裡或球跨過鏡頭平面時蓋滿整張
   const vertexShader = `
@@ -105,6 +105,7 @@ export function createSmokeSheet(d: SheetDeps) {
         oThick = vec4(tau * scale, 0.0, 0.0, 0.0); oWhere = sum * scale;
       }` })
   // 沒碰到煙大步走；一碰到就退回上一步改小步（`met` 是碰到的地方，走過它之後連續幾步沒煙才放大，不然會原地來回，步數用完留下破洞）。
+  // `face` 是這裡從哪個方向來的光會比較亮（轉回世界的方向，越長差越多），爆炸的閃光照它分出亮面與暗面。
   // 整朵變淡用 `state.z`：這條視線穿過整朵之後剛好剩那麼淡
   const sheetMaterial = new ShaderMaterial({ ...adding, fragmentShader: `${head}
       uniform sampler2D uThick; uniform sampler2D uWhere; uniform float uCull; uniform float uOver; uniform float uBias; uniform vec2 uFine; uniform vec2 uPart;
@@ -129,7 +130,7 @@ export function createSmokeSheet(d: SheetDeps) {
         if (leftAt(t0) < uCull) discard;
         ivec2 spot = ivec2(gl_FragCoord.xy); vec3 toSun = normalize(dived(turned(uSun, turn), dive));
         float jitter = fract(float((spot.x & 1) * 2 + ((spot.x + spot.y) & 1)) * 0.25 + 0.125 + uShift);
-        float fineHop = min(hop, max(uFine.x * unit, uFine.y * t0 * uPixel)), tau = 0.0, left = 1.0, t = t0 + hop * jitter; vec3 mine = vec3(0.0); float met = 0.0; int blank = 0; bool slow = false;
+        float fineHop = min(hop, max(uFine.x * unit, uFine.y * t0 * uPixel)), tau = 0.0, left = 1.0, t = t0 + hop * jitter; vec3 mine = vec3(0.0), face = vec3(0.0); float met = 0.0; int blank = 0; bool slow = false;
         for (int i = 0; i < 48; i++) {
           if (t > t1 || tau > 4.0) break;
           vec3 q = e + k * t; vec4 n = tap(uNoise, q * 2.6 + turn.w - vec3(0.0, roll, 0.0)); vec3 w = q + (n.rgb - 0.5) * 0.045;
@@ -153,14 +154,15 @@ export function createSmokeSheet(d: SheetDeps) {
               float rim = smoothstep(0.25, 0.9, (g.r + 0.6 * exp(-3.0 * raw)) / 1.3), behind = max(0.0, dot(toSun, -normalize(k)));
               lit *= mix(1.0, 0.25 + 0.9 * rim * rim, behind);
               float a = 1.0 - exp(-own);
-              mine += left * a * vec3(lit, (0.35 + 0.65 * hollow) * mix(1.0, 0.3 + 0.7 * rim, behind) * (0.15 + 0.85 * g.b * g.b), t); left *= 1.0 - a; tau += own;
+              mine += left * a * vec3(lit, (0.35 + 0.65 * hollow) * mix(1.0, 0.3 + 0.7 * rim, behind) * (0.15 + 0.85 * g.b * g.b), t); face += left * a * vec3(2.0 * (g.g - 0.5), g.b - g.r, 2.0 * (g.a - 0.5)); left *= 1.0 - a; tau += own;
             }
           } else if (slow && ++blank > 3 && t > met) { slow = false; blank = 0; }
           t += pace;
         }
         if (tau < 1e-4) discard;
-        float cover = 1.0 - left, scale = -log(max(1.0 - state.z * cover, 1e-4)) / tau; mine /= max(cover, 1e-4);
-        o0 = vec4(tau * scale, 0.0, 0.0, 0.0); o1 = 64.0 * cover * state.z * max(leftAt(mine.z), 1e-4) * vec4(1.0, mine.xy, mine.z * 0.01);
+        float cover = 1.0 - left, scale = -log(max(1.0 - state.z * cover, 1e-4)) / tau; mine /= max(cover, 1e-4); face /= max(cover, 1e-4);
+        float share = 64.0 * cover * state.z * max(leftAt(mine.z), 1e-4);
+        o0 = vec4(tau * scale, share * turned(dived(face, vec2(dive.x, -dive.y)), vec4(turn.x, -turn.y, turn.zw))); o1 = share * vec4(1.0, mine.xy, mine.z * 0.01);
       }` })
   const quads = new InstancedBufferGeometry()
   quads.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0], 3))

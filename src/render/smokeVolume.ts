@@ -99,6 +99,8 @@ const LEVELS: Readonly<Record<'high' | 'medium' | 'low', Fineness>> = {
 /** 煙朵離開火幾秒後改成先壓成一張圖（`smokeSheet`）：更早還帶著火光，圖上沒有存。
  *  `load` 是煙朵蓋到的畫面算幾層：算少了解析度會自動升上去，省下來的就不會變成 FPS */
 const SHEET = { from: 1, load: 3 } as const
+/** 爆炸的閃光照在煙上：側面亮幾倍、朝向與背向差多少、最暗與最亮幾倍；離爆炸 `soft` 公尺以內方向漸漸不分，鏡頭與閃光都在煙裡時才不會切成兩半 */
+const BLAST_FACE = { even: 0.55, turn: 1.6, least: 0.12, most: 1.8, soft: 6 } as const
 /** 排在水面與地面之後、其他半透明的東西（0 以上）之前 */
 const PASTE_ORDER = -0.5
 const DIR = new Vector3()
@@ -335,9 +337,11 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         vec3 sum = vec3(0.0);
         float glow = 0.0;
         vec4 sheet = vec4(0.0);
+        vec3 face = vec3(0.0);
         if (uLaid) {
-          vec4 look = texelFetch(uSheetLook, spot, 0);
-          sheet = vec4(1.0 - exp(-texelFetch(uSheetThick, spot, 0).x), look.yz / max(look.x, 1e-6), 100.0 * look.w / max(look.x, 1e-6));
+          vec4 look = texelFetch(uSheetLook, spot, 0), thick = texelFetch(uSheetThick, spot, 0);
+          face = thick.yzw / max(look.x, 1e-6);
+          sheet = vec4(1.0 - exp(-thick.x), look.yz / max(look.x, 1e-6), 100.0 * look.w / max(look.x, 1e-6));
         }
         bool due = sheet.x > 0.004;
         for (int step = 0; step < ${MAX_STEPS * 3}; step++) {
@@ -561,8 +565,10 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         if (glow > 0.002) {
           vec3 there = cameraPosition + sight * seenAt / max(shaded, 1e-3);
           for (int l = 0; l < ${BLAST_LIGHT_COUNT}; l++) {
-            float range = max(uBlastLightRadius[l], 1.0), gap = max(0.0, 1.0 - dot(there - uBlastLightPos[l], there - uBlastLightPos[l]) / (range * range));
-            sum += glow * uBlastLightColor[l] * pow(gap, ${BLAST_SMOKE_FALLOFF.toFixed(1)}) * ${(BLAST_SMOKE_GAIN * 0.3).toFixed(3)};
+            vec3 away = uBlastLightPos[l] - there;
+            float range = max(uBlastLightRadius[l], 1.0), gap = max(0.0, 1.0 - dot(away, away) / (range * range));
+            float facing = clamp(${BLAST_FACE.even.toFixed(2)} + ${BLAST_FACE.turn.toFixed(2)} * dot(face, away / (length(away) + ${BLAST_FACE.soft.toFixed(1)})), ${BLAST_FACE.least.toFixed(2)}, ${BLAST_FACE.most.toFixed(2)});
+            sum += facing * glow * uBlastLightColor[l] * pow(gap, ${BLAST_SMOKE_FALLOFF.toFixed(1)}) * ${(BLAST_SMOKE_GAIN * 0.3).toFixed(3)};
           }
         }
         diffuseColor.rgb = sum / max(shaded, 1e-3);
