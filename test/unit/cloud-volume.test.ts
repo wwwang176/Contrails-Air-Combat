@@ -8,14 +8,17 @@ describe('立體雲的資料', () => {
     const { far } = baker.shapes()
     for (let k = 0; k < SHAPES; k++) {
       const at = (x: number, y: number, z: number): number => far[((k * NZ + z) * NY + y) * NX + x]!
-      let most = 255, edge = 255
+      let most = 255, edge = 255, under = 255
       for (let z = 0; z < NZ; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
         const v = at(x, y, z)
         most = Math.min(most, v)
         if (x === 0 || z === 0 || y === NY - 1 || x === NX - 1 || z === NZ - 1) edge = Math.min(edge, v)
+        if (y === 0) under = Math.min(under, v)
       }
       expect(most).toBeLessThan(20)
       expect(edge).toBeGreaterThan(127)
+      // 底下要多留細紋推出去的份
+      expect(under).toBeGreaterThan(160)
     }
   })
 

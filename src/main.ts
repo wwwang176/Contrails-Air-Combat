@@ -2386,6 +2386,17 @@ const drawMenuBackground = createMenuBackgroundFrame({
   rainGroundAt, updateFireCrowd, stepGroundFires, playThunder, updateLensRain: updateReelLensRain, motionMovers,
 })
 
+/** 機庫的一幀裡，展示機以外的整個場景 */
+function stepHangarScene(seconds: number): void {
+  stepEffects(seconds, elapsed, terrain, elapsed)
+  spray.step(seconds)
+  vortex.step(seconds)
+  wakes.bindOcean(terrain.oceanHeight)
+  wakes.step(seconds, elapsed, terrain.heightAt)
+  solid.prepare(ctx.camera)
+  clouds.prepare(ctx.scene, ctx.camera, motionMovers)
+}
+
 /**
  * 載入畫面收掉之前把短片的第一段備好、畫過一次。立體煙也要等它到：短片開始播才到的話，
  * 上傳貼圖與編著色器全擠在那一幀，畫面會頓一下。下載失敗時 `load` 照樣回來，用平面的煙
@@ -2756,7 +2767,7 @@ function frame(now: number) {
     // 之前，那一幀畫成黑的會閃一下。**這一幀不放短片** —— 放的話它會從暗場重新開一段
     if (screen === 'hangar') {
       if (showcase !== null) {
-        renderHangarFrame(frameSeconds, elapsed, showcase, ctx, terrain, motionMovers, motionOwn)
+        renderHangarFrame(frameSeconds, elapsed, showcase, ctx, terrain, motionMovers, motionOwn, () => stepHangarScene(frameSeconds))
       } else ctx.draw(ctx.scene, ctx.camera)
     } else {
       drawMenuBackground(frameSeconds, elapsed)

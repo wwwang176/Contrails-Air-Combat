@@ -9,7 +9,9 @@ import { hash01 } from '../core/hash'
  */
 
 /** 一種雲形幾格、幾種雲形 */
-export const NX = 128, NY = 64, NZ = 128, SHAPES = 3
+export const NX = 128, NY = 64, NZ = 128, SHAPES = 6
+/** 前幾種是平底；後面的底是圓的，給疊在別朵上面的雲用：平底會在下面那朵身上切出一條直線 */
+export const FLAT_SHAPES = 3
 /** 受光那一份幾格 */
 export const LX = 64, LY = 32, LZ = 64
 export const NOISE = 64
@@ -27,6 +29,17 @@ const KEEP = 0.2
 
 export type SunDir = readonly [number, number, number]
 
+/** 平滑的亂數場，0～1 */
+function soft(x: number, y: number, z: number, seed: number): number {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), u = x - ix, v = y - iy, w = z - iz
+  const a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v), c = w * w * (3 - 2 * w), at = (i: number, j: number, k: number): number => hash01(seed * 7919 + (ix + i) * 37 + (iy + j) * 1009 + (iz + k) * 9173)
+  const row = (j: number, k: number): number => at(0, j, k) * (1 - a) + at(1, j, k) * a
+  return (row(0, 0) * (1 - b) + row(1, 0) * b) * (1 - c) + (row(0, 1) * (1 - b) + row(1, 1) * b) * c
+}
+
+/** 雲被啃掉多深，倍半徑：少了它，輪廓是一顆顆完整的圓球，看起來像實心的 */
+const EATEN = 0.3
+
 function buildShape(seed: number): Float32Array {
   let n = seed * 5077
   const rnd = (): number => hash01(++n)
@@ -40,13 +53,20 @@ function buildShape(seed: number): Float32Array {
       put(x + Math.cos(a) * flat * r * 0.86, y + up * r * 0.86, z + Math.sin(a) * flat * r * 0.86, s, level + 1)
     }
   }
-  const lean = rnd() * Math.PI * 2, wide = 0.75 + 0.25 * rnd()
+  // 三種樣子輪流：普通、高塔、扁平；各自往不同方向拉長。【轉向要烘在雲形裡】受光照固定的太陽算好，畫的時候再轉，亮面會跟著轉
+  const style = (seed - 1) % 3, tall = [0.8, 1.3, 0.5][style]!, narrow = [1, 0.9, 1][style]!, wide = [0.62, 0.8, 0.55][style]! + 0.2 * rnd()
+  const lean = rnd() * Math.PI, c = Math.cos(lean), d = Math.sin(lean)
   // 黃金角一圈一圈往外排，中間大而高、外圍小而低
-  for (let k = 0; k < 24; k++) {
-    const a = k * 2.39996 + rnd() * 0.5 + lean, far = Math.sqrt((k + 0.5) / 24) * 0.86, r = (0.36 - 0.24 * far) * (0.75 + 0.5 * rnd())
-    put(Math.cos(a) * far, r * 0.35 + (1 - far * far) * 0.26 * rnd(), Math.sin(a) * far * wide, r, 0)
+  for (let k = 0; k < 34; k++) {
+    const a = k * 2.39996 + rnd() * 0.5, far = Math.sqrt((k + 0.5) / 34) * 0.9 * narrow, r = (0.3 - 0.19 * far) * (0.75 + 0.5 * rnd()), u = Math.cos(a) * far, v = Math.sin(a) * far * wide
+    put(u * c - v * d, r * 0.35 + (1 - far * far) * 0.26 * tall * rnd(), u * d + v * c, r, 0)
   }
-  for (let k = 0; k < 2; k++) put(Math.cos(lean + k * 2) * 0.2, 0.42 + 0.14 * rnd(), Math.sin(lean + k * 2) * 0.2, 0.2 + 0.08 * rnd(), 0)
+  // 高塔往上收窄
+  const heads = style === 1 ? 3 : 2
+  for (let k = 0; k < heads; k++) {
+    const off = style === 1 ? 0.16 - 0.06 * k : 0.2, r = style === 1 ? 0.23 - 0.05 * k : (0.17 + 0.07 * rnd()) * (style === 2 ? 0.8 : 1)
+    put(Math.cos(lean + k * 2) * off, style === 1 ? 0.4 + 0.2 * k : 0.42 * tall + 0.1 * rnd(), Math.sin(lean + k * 2) * off, r, 0)
+  }
 
   const sdf = new Float32Array(NX * NY * NZ).fill(BAND)
   for (let b = 0; b < balls.length; b += 4) {
@@ -62,9 +82,18 @@ function buildShape(seed: number): Float32Array {
       }
     }
   }
-  // 平底：底面微微起伏
+  // 啃出缺口；離表面遠的不用算
+  for (let z = 0, i = 0; z < NZ; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++, i++) {
+    if (sdf[i]! >= BAND) continue
+    const px = x * CELL, py = y * CELL * 1.4, pz = z * CELL
+    const bite = 0.62 * soft(px * 3.1, py * 3.1, pz * 3.1, seed) + 0.38 * soft(px * 7.3, py * 7.3, pz * 7.3, seed + 50)
+    sdf[i] = sdf[i]! + Math.max(0, bite - 0.36) * EATEN / 0.4
+  }
+  // 平底微微起伏；圓底往邊緣翹起來、起伏大
+  const round = seed > FLAT_SHAPES
   for (let z = 0; z < NZ; z++) for (let x = 0; x < NX; x++) {
-    const floor = 0.02 + 0.018 * Math.sin(x * 0.13 + seed) * Math.cos(z * 0.11 + seed * 2) + 0.01 * Math.sin(x * 0.31 + z * 0.27)
+    const px = (x + 0.5) * CELL - HALF, pz = (z + 0.5) * CELL - HALF, wave = Math.sin(x * 0.13 + seed) * Math.cos(z * 0.11 + seed * 2), fine = Math.sin(x * 0.31 + z * 0.27)
+    const floor = round ? 0.04 + 0.42 * (px * px + pz * pz) + 0.06 * wave + 0.02 * fine : 0.02 + 0.018 * wave + 0.01 * fine
     for (let y = 0; y < NY; y++) {
       const i = (z * NY + y) * NX + x, d = floor - ((y + 0.5) * CELL + LOW)
       sdf[i] = Math.max(-BAND, Math.min(BAND, Math.max(sdf[i]!, d)))

@@ -1,5 +1,6 @@
 import { BackSide, BoxGeometry, BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, MeshBasicMaterial, type Color, type Data3DTexture, Vector3 } from 'three'
 import { hash01 } from '../core/hash'
+import { CLOUD_VEIL_GLSL, cloudVeil } from './cloudVeil'
 import { GLOW_GAIN } from './glowGain'
 import { NOISE_SIZE } from './smokeVolumeData'
 import { SMOKE_WIND } from './wind'
@@ -32,7 +33,7 @@ export function createLongTrail(noise: Data3DTexture) {
   const uniforms = {
     uNoise: { value: noise }, uSun: { value: new Vector3(0, 1, 0) }, uSunColor: { value: new Vector3(1, 1, 1) }, uSky: { value: new Vector3(0.3, 0.35, 0.4) },
     /** 煙整體飄了多遠：花紋跟著煙走 */
-    uDrift: { value: new Vector3() }, uGlowFire: GLOW_GAIN.fire,
+    uDrift: { value: new Vector3() }, uGlowFire: GLOW_GAIN.fire, ...cloudVeil,
   }
   const material = new MeshBasicMaterial({ transparent: true, depthWrite: false, side: BackSide, premultipliedAlpha: true })
   material.onBeforeCompile = (s): void => {
@@ -54,6 +55,7 @@ export function createLongTrail(noise: Data3DTexture) {
       uniform sampler3D uNoise; uniform vec3 uSun; uniform vec3 uSunColor; uniform vec3 uSky; uniform vec3 uDrift; uniform float uGlowFire; uniform mat4 projectionMatrix; ${shared}
       float richOf(float w) { float k = floor(w); return (k - 1000.0 * step(500.0, k)) * 0.01; }
       float grain = 0.0;
+      ${CLOUD_VEIL_GLSL}
       float lumps(vec3 x) { return 0.6 * textureLod(uNoise, x * 0.035, grain + ${Math.log2(0.035 * NOISE_SIZE).toFixed(3)}).a + 0.4 * textureLod(uNoise, x.zxy * 0.11, grain + ${Math.log2(0.11 * NOISE_SIZE).toFixed(3)}).a; }`)
       .replace('#include <color_fragment>', `
         vec3 ray = normalize(vAt - cameraPosition), way = normalize(vTo.xyz - vFrom.xyz), o = cameraPosition - vFrom.xyz;
@@ -95,6 +97,8 @@ export function createLongTrail(noise: Data3DTexture) {
         vec3 flame = vec3(smoothstep(-0.02, 0.42, heat), smoothstep(0.05, 0.75, heat) * 0.84, smoothstep(0.45, 1.1, heat) * 0.55) * smoothstep(0.004, 0.02, heat);
         diffuseColor.rgb = (sum * (1.0 - smoothstep(0.03, 0.25, heat)) + flame * (1.0 + (uGlowFire - 1.0) * smoothstep(0.3, 1.0, heat))) / seen;
         diffuseColor.a = seen;
+        vec4 spot = projectionMatrix * viewMatrix * vec4(cameraPosition + ray * far, 1.0);
+        diffuseColor.a *= cloudVeilAt(spot.xy / spot.w * 0.5 + 0.5, far);
         float z = far * (viewMatrix * vec4(ray, 0.0)).z;
         gl_FragDepth = clamp(0.5 - 0.5 * (projectionMatrix[2][2] * z + projectionMatrix[3][2]) / z, 0.0, 1.0);`)
   }

@@ -38,6 +38,8 @@ export interface CloudSpec {
   readonly y: number
   readonly z: number
   readonly radius: number
+  /** 疊在同一群別朵的上面 */
+  readonly lifted?: boolean
 }
 
 /**
@@ -71,10 +73,10 @@ export const CLOUD_TILES: readonly (readonly [number, number, number, number])[]
   [0.922, 0.715, 0, -0.131], [0.922, 0.664, 0, -0.168], [0.922, 0.609, 0, -0.164], [0.918, 0.672, -0.002, 0.16],
 ]
 /**
- * 全部雲朵合計最多幾團雲塊。最密的一場（半徑 20 km、`many`，880 朵）最壞是 26,400 團；
+ * 全部雲朵合計最多幾團雲塊。最密的一場（半徑 20 km、`many`，2,765 朵）最壞是 82,950 團；
  * 超過的雲塊被靜靜截掉，所以每一關與每一種遭遇戰組合的總數由 `cloud-field.test.ts` 守
  */
-export const CLOUD_PUFF_CAPACITY = 32768
+export const CLOUD_PUFF_CAPACITY = 98304
 /** 每這麼多公尺半徑一團雲塊；一朵雲的團數夾在 `CLOUD_PUFFS_MIN`～`CLOUD_PUFFS_MAX` */
 export const CLOUD_PUFF_SPACING = 4.7
 export const CLOUD_PUFFS_MIN = 12
@@ -206,32 +208,61 @@ export interface CloudScatter {
   readonly seed: number
 }
 
+/** 一群幾朵；幾成的群只有一兩朵小的 */
+const GROUP_MIN = 4, GROUP_MAX = 9, GROUP_ALONE = 0.3
+/** 一群多寬：最大那朵半徑的幾倍，再乘朵數的平方根；另一個方向縮成幾倍 */
+const GROUP_WIDE = 1, GROUP_FLAT = 0.55
 /**
- * 在 `inner`～`outer` 的圓環裡按面積均勻撒 `count` 朵雲（純函數，種子一樣就一樣）。給遠景
- * 補雲：圓環內留給動作與鏡頭，鏡頭往外看時地平線上才不會空著
+ * 同一群的兩朵至少離多遠，倍兩朵半徑的和。【太近會跳】立體的雲由遠到近一朵一朵疊，疊得深的兩朵
+ * 在鏡頭繞過去、遠近對調的那一刻會看到前後互換
+ */
+const GROUP_NEAR = 0.5
+/** 中間的往上疊到多高，倍半徑；擺不下的試幾次；群的中心挑幾個位置裡離別群最遠的 */
+const GROUP_LIFT = 0.45, GROUP_TRIES = 8, GROUP_SPOTS = 4
+
+/**
+ * 在 `inner`～`outer` 的圓環裡一群一群撒，共 `count` 朵（純函數，種子一樣就一樣）。給遠景
+ * 補雲：圓環內留給動作與鏡頭，鏡頭往外看時地平線上才不會空著。
+ *
+ * 一群中間的大、往上疊高，越外圍越小越低，散成碎雲；往一個方向拉長
  */
 export function scatterClouds(s: CloudScatter): CloudSpec[] {
-  const out: CloudSpec[] = []
-  for (let k = 0; k < s.count; k++) {
-    const h = s.seed * 6151 + k * 131
-    const a = hash01(h + 1) * Math.PI * 2
-    const r = Math.sqrt(s.inner * s.inner + hash01(h + 2) * (s.outer * s.outer - s.inner * s.inner))
-    out.push({
-      x: s.x + Math.cos(a) * r,
-      y: s.yMin + hash01(h + 3) * (s.yMax - s.yMin),
-      z: s.z + Math.sin(a) * r,
-      radius: s.rMin + hash01(h + 4) * (s.rMax - s.rMin),
-    })
+  const out: CloudSpec[] = [], centers: { x: number; z: number }[] = []
+  let n = s.seed * 6151
+  const rnd = (): number => hash01(++n)
+  while (out.length < s.count) {
+    let x0 = 0, z0 = 0, best = -1
+    for (let t = 0; t < GROUP_SPOTS; t++) {
+      const a = rnd() * Math.PI * 2, r = Math.sqrt(s.inner * s.inner + rnd() * (s.outer * s.outer - s.inner * s.inner)), x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r
+      let near = Infinity
+      for (const c of centers) near = Math.min(near, Math.hypot(c.x - x, c.z - z))
+      if (near > best) { best = near; x0 = x; z0 = z }
+    }
+    centers.push({ x: x0, z: z0 })
+    const from = out.length, alone = rnd() < GROUP_ALONE, size = alone ? 1 + Math.floor(rnd() * 2) : GROUP_MIN + Math.floor(rnd() * (GROUP_MAX - GROUP_MIN + 1))
+    const top = s.rMin + (alone ? 0.3 * rnd() : 0.6 + 0.4 * rnd()) * (s.rMax - s.rMin), wide = GROUP_WIDE * top * Math.sqrt(size)
+    const base = s.yMin + 0.6 * rnd() * (s.yMax - s.yMin), lean = rnd() * Math.PI, c = Math.cos(lean), d = Math.sin(lean)
+    out.push({ x: x0, y: base, z: z0, radius: top })
+    for (let k = 1; k < size && out.length < s.count; k++) for (let t = 0; t < GROUP_TRIES; t++) {
+      const out01 = Math.sqrt(rnd()) * (0.4 + 0.6 * k / size), turn = rnd() * Math.PI * 2, u = Math.cos(turn) * out01 * wide, v = Math.sin(turn) * out01 * wide * GROUP_FLAT
+      const x = x0 + u * c - v * d, z = z0 + u * d + v * c, ring = Math.hypot(x - s.x, z - s.z)
+      if (ring < s.inner || ring > s.outer) continue
+      const radius = s.rMin + (top - s.rMin) * Math.pow(1 - out01, 0.8) * (0.55 + 0.45 * rnd())
+      const y = Math.min(s.yMax, base + rnd() * (1 - out01) * GROUP_LIFT * radius)
+      let clear = true
+      for (let i = from; i < out.length && clear; i++) { const q = out[i]!; clear = Math.hypot(q.x - x, q.y - y, q.z - z) >= GROUP_NEAR * (q.radius + radius) }
+      if (clear) { out.push({ x, y, z, radius, lifted: y - base > 0.12 * radius }); break }
+    }
   }
   return out
 }
 
-/** 一場的雲場裡每朵雲的半徑範圍，m（同短片的遠景雲：幾公里外仍讀得出形狀） */
-export const CLOUD_FIELD_R_MIN = 60
-export const CLOUD_FIELD_R_MAX = 140
+/** 一場的雲場裡每朵雲的半徑範圍，m：大的是一群的中間，小的是外圍的碎雲 */
+export const CLOUD_FIELD_R_MIN = 50
+export const CLOUD_FIELD_R_MAX = 220
 
 /**
- * 一場的雲：在戰場圓心、半徑「戰場半徑 + `CLOUD_FIELD_MARGIN`」的圓裡按面積均勻撒
+ * 一場的雲：在戰場圓心、半徑「戰場半徑 + `CLOUD_FIELD_MARGIN`」的圓裡一群一群撒
  * `cloudFieldCount` 朵。`key` 是關卡鍵（任務 id、遭遇戰的地形與時段），同一關每次一樣
  */
 export function cloudFieldSpecs(f: CloudField, b: ArenaBounds, key: string): CloudSpec[] {

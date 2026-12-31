@@ -4,7 +4,7 @@ import type { TimeOfDay } from './timeOfDay'
 /**
  * # 一場的雲場
  *
- * 一朵朵分開的小雲，鋪滿「戰場半徑 + `CLOUD_FIELD_MARGIN`」的圓。只是畫面：不擋 AI 視線、
+ * 一群一群的小雲，散在「戰場半徑 + `CLOUD_FIELD_MARGIN`」的圓。只是畫面：不擋 AI 視線、
  * 不擋彈道、不進任何判定。
  *
  * 【為什麼住在 `world/`】任務卡（battle 層）要帶它，而 battle 層不相依渲染層。擺法
@@ -20,8 +20,8 @@ export interface CloudField {
   readonly amount: CloudAmount
 }
 
-/** 每平方公里幾朵。視野 8 km 內大約看得到 40／80／140 朵 */
-export const CLOUD_DENSITY: Record<CloudAmount, number> = { few: 0.2, some: 0.4, many: 0.7 }
+/** 每平方公里幾朵。視野 8 km 內大約看得到 120／260／440 朵 */
+export const CLOUD_DENSITY: Record<CloudAmount, number> = { few: 0.6, some: 1.3, many: 2.2 }
 
 /**
  * 雲鋪到戰場半徑再往外多遠，m。雲最遠畫到 8 km（`CLOUD_DRAW_FAR`）：站在界上往外看，

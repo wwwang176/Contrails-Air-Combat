@@ -7,6 +7,7 @@ import {
 import { hash01 } from '../core/hash'
 import { coneDirection } from './scatter'
 import { BLAST_LIGHT_COUNT, type BlastLightUniforms } from './blastLights'
+import { CLOUD_VEIL_GLSL, cloudVeil } from './cloudVeil'
 import { FIRE_FOG } from './fireFog'
 import { AIR_CLOUD_RADIUS, DIRT_LOOK, FIRE_LOOK } from './fireClouds'
 import { GLOW_GAIN } from './glowGain'
@@ -902,7 +903,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   const alone = new Scene()
   alone.add(screen)
   const pasteHead = `
-      uniform sampler2D uColor; uniform sampler2D uFar; uniform float uBlur; uniform float uCrease; uniform float uSoft; uniform float uFog; uniform float uGlowFire; uniform mat4 projectionMatrix; varying vec2 vUv;
+      uniform sampler2D uColor; uniform sampler2D uFar; uniform float uBlur; uniform float uCrease; uniform float uSoft; uniform float uFog; uniform float uGlowFire; uniform mat4 projectionMatrix; varying vec2 vUv;${CLOUD_VEIL_GLSL}
       void main() {
         vec2 px = uSoft / vec2(textureSize(uColor, 0));
         vec4 c = vec4(0.0), f = vec4(0.0);
@@ -912,7 +913,9 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
           f += 0.25 * texture2D(uFar, at);
         }`
   const pasteDepth = `
-        float away = max(f.x / max(f.w, 1e-4), 0.05), z = -away, heat = f.y;
+        float away = max(f.x / max(f.w, 1e-4), 0.05), heat = f.y;
+        float slant = length(vec3((vUv * 2.0 - 1.0 + vec2(projectionMatrix[2][0], projectionMatrix[2][1])) / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), 1.0));
+        float reach = away * slant, shown = cloudVeilAt(vUv, reach), z = -reach / slant;
         gl_FragDepth = clamp(0.5 - 0.5 * (projectionMatrix[2][2] * z + projectionMatrix[3][2]) / z, 0.0, 1.0);`
   const pasted = new ShaderMaterial({
     uniforms: { uColor: { value: target.textures[0] }, uFar: { value: target.textures[1] },
@@ -922,7 +925,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
       uBlur: { value: 2.5 },
       /** 濃的裡面，明暗差幾成以內當成取樣留下的細紋抹掉，差更多的是煙團的凹凸 */
       uCrease: { value: 0.25 },
-      uFog: { value: 0 }, uGlowFire: uniforms.uGlowFire, uRect: uniforms.uRect },
+      uFog: { value: 0 }, uGlowFire: uniforms.uGlowFire, uRect: uniforms.uRect, ...cloudVeil },
     transparent: true, premultipliedAlpha: true, depthWrite: false,
     vertexShader: pasteVertex,
     fragmentShader: `${pasteHead}
@@ -943,7 +946,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         vec3 flame = vec3(smoothstep(-0.02, 0.42, heat), smoothstep(0.05, 0.75, heat) * 0.84, smoothstep(0.45, 1.1, heat) * 0.55) * smoothstep(0.004, 0.02, heat);
         flame *= 1.0 - (1.0 - exp(-uFog * uFog * away * away)) * ${FIRE_FOG.toFixed(2)};
         flame *= 1.0 + (uGlowFire - 1.0) * smoothstep(0.30, 1.0, heat) * f.z / max(f.y, 1e-4);
-        gl_FragColor = vec4(c.rgb * (1.0 - smoothstep(0.03, 0.25, heat)) + flame, max(c.a, smoothstep(0.02, 0.30, heat)));
+        gl_FragColor = vec4(c.rgb * (1.0 - smoothstep(0.03, 0.25, heat)) + flame, max(c.a, smoothstep(0.02, 0.30, heat))) * shown;
       }`,
   })
   // 濃的地方補寫深度：之後才畫的半透明東西（曳光、航跡、螺旋槳）在煙後面的會被擋住，在前面的照畫。
@@ -952,6 +955,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     uniforms: pasted.uniforms, transparent: true, colorWrite: false, vertexShader: pasteVertex,
     fragmentShader: `${pasteHead}
         if (max(c.a, f.y) < 0.85) discard;${pasteDepth}
+        if (shown < 0.85) discard;
         gl_FragColor = vec4(0.0);
       }`,
   })
