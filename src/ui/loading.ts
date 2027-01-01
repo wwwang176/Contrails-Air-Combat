@@ -42,8 +42,11 @@ export function glideAt(from: number, to: number, elapsed: number, duration: num
 }
 
 export interface LoadingScreen {
-  /** 蓋上畫面，進度歸零 */
-  show(): void
+  /**
+   * 蓋上畫面，進度歸零。`barOnly` 只放中間那一條、不蓋底色：後面的畫面還在，玩家才不會
+   * 以為整個遊戲要重新載入。底下的按鈕一樣點不到
+   */
+  show(barOnly?: boolean): void
   /** 畫出目前的狀態，再停 `LOADING_HOLD_SECONDS` */
   hold(): Promise<void>
   /**
@@ -116,7 +119,8 @@ export function createLoadingScreen(doc: Document = document): LoadingScreen {
   }
 
   return {
-    show() {
+    show(barOnly = false) {
+      root.classList.toggle('bar-only', barOnly)
       // 【0% 停著的那 0.1 秒也要有字】狀態列空著的話看起來像還沒畫好
       set('loading.preparing', 0, 0)
       root.hidden = false

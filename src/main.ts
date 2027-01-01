@@ -864,13 +864,15 @@ async function switchBlasts(): Promise<void> {
   // 手機的爆炸一律平面，雲照設定
   clouds.choose(readPostFx().solidSmoke)
   if (!fresh) { solid.choose(want); return }
-  loading.show()
+  loading.show(true)
   try {
     await loading.hold()
     await loading.step('loading.effects', 0, { to: 0.7, seconds: 3 })
     await readyBlasts((done, total) => loading.set('loading.effects', 0.8 * fileFraction(done, total)))
     await clouds.load()
     await loading.step('loading.view', 0.8, { to: 0.95, seconds: 1 })
+    // 【排到兩次繪製之間】預演的爆炸畫在玩家看得到的畫布上；這樣下一幀上螢幕前，主迴圈會先蓋掉它
+    await new Promise((resolve) => setTimeout(resolve))
     const endRehearsal = solid.active ? solid.rehearse(ctx.camera) : null
     ctx.draw(ctx.scene, ctx.camera)
     endRehearsal?.()
