@@ -40,7 +40,7 @@ import { skySun } from '../render/sky'
 import { createCloudSolid } from './cloudSolid'
 import { JET_RISE, createWaterJets } from '../render/waterJets'
 import {
-  WRECK_FIRE_SCALE, WRECK_FIRE_SMOKE_COLOR, WRECK_FIRE_SMOKE_COLOR_2, WRECK_FIRE_SMOKE_SCALE, createWrecks,
+  WRECK_FIRE_SCALE, WRECK_FIRE_SMOKE_COLOR, WRECK_FIRE_SMOKE_COLOR_2, WRECK_FIRE_SMOKE_SCALE, WRECK_DRAG, WRECK_TERMINAL, createWrecks,
 } from '../render/wrecks'
 import { createSmokeVolume, FLAT } from './smokeFlat'
 import { buildAircraft, preloadAircraftModels } from '../render/geometry/buildAircraft'
@@ -80,6 +80,8 @@ const KINDS: readonly [Kind, string][] = [
 ]
 /** 空中擊墜離地多高，m */
 const AIR_HEIGHT = 250
+/** 墜機長煙：從離地多高、多快開始掉，鏡頭看多高。掉的方式與遊戲的殘骸相同 */
+const FALL = { from: 800, speed: 130, look: 560, away: 900 } as const
 /** 一枚基準彈（500 lb）與基準魚雷的爆心傷害 */
 const BOMB_DAMAGE = 9000, TORPEDO_DAMAGE = 15000
 
@@ -376,7 +378,7 @@ function splash(torpedo: boolean): void {
 
 /** 還沒打到水面的子彈、還沒炸的高砲、正在往下掉的飛機 */
 const hits: { x: number; z: number; at: number }[] = [], shells: { x: number; y: number; z: number; at: number }[] = []
-const planes: { x: number; y: number; z: number; vx: number; vy: number; vz: number; turn: number; trail: number; puff: number; n: number }[] = []
+const planes: { x: number; y: number; z: number; vx: number; vy: number; vz: number; turn: number; trail: number; puff: number; n: number; age: number }[] = []
 const wreckPuff = createFirePuff(BLAST_POOLS, wreckFireSmoke, WRECK_FIRE_SCALE, WRECK_FIRE_SMOKE_SCALE)
 const splashed = createImpacts()
 const bursts = { count: 0, x: [0], y: [0], z: [0], smoke: [0] }
@@ -423,7 +425,7 @@ function launch(): void {
     })
   })
   if (kind === 'trail') for (let i = 0; i < count; i++) {
-    planes.push({ x: origin.x - 420 + (i % 4) * 25, y: origin.y + AIR_HEIGHT + 60 + (i % 3) * 25, z: origin.z + (i - (count - 1) / 2) * 45, vx: 105, vy: 6, vz: 0, turn: (r(i) - 0.5) * 0.16, trail: solid ? trails.start() : -1, puff: 0, n: shot * 31 + i })
+    planes.push({ x: origin.x - 450 + (i % 4) * 25, y: origin.y + FALL.from + (i % 3) * 25, z: origin.z + (i - (count - 1) / 2) * 45, vx: FALL.speed, vy: 0, vz: 0, turn: (r(i) - 0.5) * 0.08, trail: solid ? trails.start(1, Number($<HTMLInputElement>('fade').value), Number($<HTMLInputElement>('girth').value)) : -1, puff: 0, n: shot * 31 + i, age: 0 })
   }
 }
 function stepLaunched(dt: number): void {
@@ -455,16 +457,20 @@ function stepLaunched(dt: number): void {
   }
   for (let i = planes.length - 1; i >= 0; i--) {
     const a = planes[i]!, c = Math.cos(a.turn * dt), s = Math.sin(a.turn * dt), vx = a.vx * c - a.vz * s
-    a.vz = a.vx * s + a.vz * c; a.vx = vx; a.vy -= 9 * dt
+    a.vz = a.vx * s + a.vz * c; a.vx = vx
+    const damp = Math.exp(-WRECK_DRAG * dt)
+    a.vx *= damp; a.vz *= damp; a.vy = a.vy * damp - WRECK_DRAG * WRECK_TERMINAL * dt
+    const smoking = (a.age += dt) < Number($<HTMLInputElement>('smoking').value)
     a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt
     const ground = heightAt(a.x, a.z)
     if (a.y <= ground) {
       planes.splice(i, 1)
-      if (a.trail >= 0) { trails.advance(a.trail, a.x, ground, a.z, 1); trails.stop(a.trail) }
+      if (a.trail >= 0) { if (smoking) trails.advance(a.trail, a.x, ground, a.z, 1); trails.stop(a.trail) }
       if (solid) volume.fire(a.x, ground, a.z, 0, 0, 0, 14, a.n, true)
       if (fires && solid) volume.burn(a.x, ground, a.z, 0.5, FIRE_SECONDS, a.n)
       continue
     }
+    if (!smoking) continue
     if (a.trail >= 0) trails.advance(a.trail, a.x, a.y, a.z, 1)
     else if ((a.puff += dt) >= 0.1) { a.puff -= 0.1; wreckPuff(a.x, a.y, a.z) }
   }
@@ -549,7 +555,7 @@ function place(): void {
 }
 function aim(): void {
   controls.target.copy(origin)
-  controls.target.y += kind === 'cloud' ? CLOUD_BASE + 50 : airborneKind() ? AIR_HEIGHT : kind === 'ship' ? 30 : kind === 'broadside' ? 14 : kind === 'battery' ? 8 : kind === 'armour' ? 4 : 22
+  controls.target.y += kind === 'cloud' ? CLOUD_BASE + 50 : kind === 'trail' ? FALL.look : airborneKind() ? AIR_HEIGHT : kind === 'ship' ? 30 : kind === 'broadside' ? 14 : kind === 'battery' ? 8 : kind === 'armour' ? 4 : 22
   place()
 }
 for (const s of [pitch, yaw, dist]) s.addEventListener('input', place)
@@ -583,6 +589,7 @@ const USEFUL: Readonly<Record<string, () => boolean>> = {
   kind: () => topic !== 'cloud', jar: smoky, tumble: smoky, near: smoky, wind: smoky, dummy: smoky,
   cloudCount: () => kind === 'cloud', cloudView: () => kind === 'cloud' && cloudCount !== 'layer', cloudDense: volumeCloud, cloudSharp: volumeCloud, pierce: () => kind === 'cloud',
   hull: afloat, count: () => kind !== 'cloud', power: bombed, fire: () => kind !== 'cloud', speed: () => kind !== 'cloud' || piercing, at: () => kind !== 'cloud',
+  smoking: () => kind === 'trail', fade: () => kind === 'trail', girth: () => kind === 'trail',
   level: () => kind !== 'cloud', more: () => kind !== 'cloud', high: () => smoky() && dummy !== 'off',
   dark: () => kind === 'land' || gunRow() !== null, contrast: () => kind === 'land' || gunRow() !== null,
 }
@@ -595,7 +602,7 @@ choices('kind', KINDS, () => kind, (v) => {
   clear()
   kind = v
   useTerrain(atSea() ? 'sea' : 'farmland')
-  if (v === 'cloud') dist.value = '520'; else if (was === 'cloud') dist.value = '170'
+  if (v === 'cloud') dist.value = '520'; else if (v === 'trail') dist.value = String(FALL.away); else if (was === 'cloud' || was === 'trail') dist.value = '170'
   showClouds()
   void showShip().then(() => { aim(); fire() })
   if (speed === 0) setSpeed(1)
@@ -693,6 +700,9 @@ function slide(id: string, text: (v: number) => string, use?: (v: number) => voi
   run()
 }
 slide('power', (v) => `${v.toFixed(2)}×`)
+slide('smoking', (v) => `${v} 秒`, () => again())
+slide('fade', (v) => `${v} 秒`, () => again())
+slide('girth', (v) => `${v.toFixed(2)}×`, () => again())
 slide('dark', (v) => `${v.toFixed(2)}×`, (v) => { dark.value = v; volume.uniforms.uDark.value = v })
 slide('contrast', (v) => v.toFixed(2), (v) => { contrast.value = v; volume.uniforms.uContrast.value = v })
 const at = $<HTMLInputElement>('at')
@@ -791,4 +801,4 @@ function frame(now: number): void {
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
-;(window as unknown as Record<string, unknown>)['__lab'] = { ctx, volume, solidClouds, flatClouds, piercer: () => piercer, set elapsed(v: number) { elapsed = v }, holdAt, SPOT, terrain: () => terrain, aim, origin, raise: (up: number) => { aim(); controls.target.y = origin.y + up; place() } }
+;(window as unknown as Record<string, unknown>)['__lab'] = { ctx, volume, trails, planes, solidClouds, flatClouds, piercer: () => piercer, set elapsed(v: number) { elapsed = v }, holdAt, SPOT, terrain: () => terrain, aim, origin, raise: (up: number) => { aim(); controls.target.y = origin.y + up; place() } }

@@ -9,11 +9,13 @@ import { SMOKE_WIND } from './wind'
  * 飛機拖的長煙：沿路留下節點，兩個節點之間是一節圓柱，著色器算視線穿過這一節多厚。
  * 相鄰兩節以同一個平面為界，厚度剛好接得起來，所以從正後方順著看也是連續的。
  */
-const TRAILS = 24, NODES = 128, SEGMENTS = 2048
-/** 節點間隔、煙活多久，s */
+const TRAILS = 40, NODES = 128, SEGMENTS = 4096
+/** 節點間隔、沒有指定時煙活多久，s。活得比 `NODES × INTERVAL` 久的話尾端會被切掉 */
 const INTERVAL = 0.1, LIFE = 10
 /** 剛冒出來與散掉時的半徑，m */
 const FROM = 0.8, TO = 11
+/** 出口的火苗燒多久、煙到幾秒時收細完，s */
+const FLAME = 0.24, SLIM = 1.5
 const RISE = 0.8, WANDER = 0.8
 /** 視線每走幾公尺看一次：`hop` 加上距離的 `far` 倍，最粗是半徑的 `wide` 倍，一節最多看 `most` 次。順著煙看時一節要穿過很長，看得太疏會出現一道道弧線。
  *  看的位置從這一節的中心往前後每 `hop` 一格，頭尾兩格只算落在這一節裡的長度。從鏡頭數起的話，鏡頭一動格子就在煙裡滑動，花紋會抖；照每條視線的長度平分的話，次數一變就有一道邊 */
@@ -22,7 +24,7 @@ const LOOK = { hop: 1.2, far: 0.035, wide: 0.45, most: 20 } as const
 export function createLongTrail(noise: Data3DTexture) {
   const size = TRAILS * NODES
   const p = new Float32Array(size * 3), age = new Float32Array(size), strong = new Float32Array(size), along = new Float32Array(size)
-  const count = new Uint16Array(TRAILS), head = new Uint16Array(TRAILS), seed = new Float32Array(TRAILS), girth = new Float32Array(TRAILS), open = new Uint8Array(TRAILS)
+  const count = new Uint16Array(TRAILS), head = new Uint16Array(TRAILS), seed = new Float32Array(TRAILS), girth = new Float32Array(TRAILS), open = new Uint8Array(TRAILS), life = new Float32Array(TRAILS), slim = new Float32Array(TRAILS)
   const names = ['aFrom', 'aTo', 'aIn', 'aOut'] as const
   const parts = names.map(() => { const a = new InstancedBufferAttribute(new Float32Array(SEGMENTS * 4), 4); a.setUsage(DynamicDrawUsage); return a })
   /** 每一節的資料照產生的順序放（`names` 那四項各四格），`arrange` 再由遠到近抄進 `parts` */
@@ -39,7 +41,7 @@ export function createLongTrail(noise: Data3DTexture) {
   material.onBeforeCompile = (s): void => {
     Object.assign(s.uniforms, uniforms)
     const shared = 'varying vec3 vAt; flat varying vec4 vFrom; flat varying vec4 vTo; flat varying vec4 vIn; flat varying vec4 vOut;'
-    // aFrom、aTo：位置與半徑。aIn、aOut：那一端的走向與老化比例（整數部分是濃度 0～100，沒有火苗的加 1000）
+    // aFrom、aTo：位置與半徑。aIn、aOut：那一端的走向（長度是這一條的煙活幾秒）與老化比例（整數部分是濃度 0～100，沒有火苗的加 1000）
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute vec4 aFrom; attribute vec4 aTo; attribute vec4 aIn; attribute vec4 aOut; ${shared}`)
       .replace('#include <project_vertex>', `
@@ -86,7 +88,7 @@ export function createLongTrail(noise: Data3DTexture) {
           float a = 1.0 - exp(-d * part * 3.4 / (0.35 * r + 0.8));
           float lit = clamp(0.42 + 0.5 * dot(out_, uSun) + (left * a > 0.01 ? (n - lumps(y + uSun * 0.35 * r)) * smoothstep(0.01, 0.04, left * a) : 0.0) * 1.8, 0.0, 1.0);
           sum += left * a * vec3(0.024, 0.022, 0.0205) * (uSunColor * lit + uSky * (0.55 + 0.45 * out_.y));
-          float young = max(0.0, 1.0 - old * ${(LIFE / 0.24).toFixed(1)});
+          float young = max(0.0, 1.0 - old * length(vIn.xyz) / ${FLAME.toFixed(2)});
           heat += fire * left * a * rich * young * young * smoothstep(0.42, 0.66, n + 0.12 * young) * smoothstep(1.0, 0.8, young) * 1.5;
           far += left * a * t; seen += left * a;
           left *= 1.0 - a;
@@ -116,12 +118,26 @@ export function createLongTrail(noise: Data3DTexture) {
       setLight(d: Vector3, c: Color, k: number): void { uniforms.uSun.value.copy(d).normalize(); uniforms.uSunColor.value.set(c.r, c.g, c.b).multiplyScalar(k) },
       setAmbient(c: Color, k: number): void { uniforms.uSky.value.set(c.r, c.g, c.b).multiplyScalar(k) },
     },
-    /** 開一條新的，回傳編號。`width` 是粗細的倍率 */
-    start(width = 1): number { const t = next; next = (next + 1) % TRAILS; count[t] = 0; head[t] = 0; open[t] = 1; girth[t] = width; seed[t] = hash01(++born * 5 + 1) * 40; return t },
-    stop(t: number): void { open[t] = 0 },
+    /** 開一條新的，回傳編號；每一條都還在冒時回 −1，`advance`、`stop` 收到 −1 不做事。
+     *  先挑散完的，再挑已經停的：搶走還在冒的那一條，煙會在兩架飛機之間拉來拉去。`width` 是粗細的倍率，`seconds` 是每一段煙活多久，
+     *  `thin` 是離開火苗之後的煙再細幾倍（火苗不受影響） */
+    start(width = 1, seconds = LIFE, thin = 1): number { 
+      let t = -1
+      for (let k = 0; k < TRAILS; k++) {
+        const c = (next + k) % TRAILS
+        if (open[c] === 1) continue
+        if (count[c] === 0) { t = c; break }
+        if (t < 0) t = c
+      }
+      if (t < 0) return -1
+      next = (t + 1) % TRAILS
+      count[t] = 0; head[t] = 0; open[t] = 1; girth[t] = width; life[t] = seconds; slim[t] = thin; seed[t] = hash01(++born * 5 + 1) * 40
+      return t
+    },
+    stop(t: number): void { if (t >= 0) open[t] = 0 },
     /** 冒煙的地方這一幀在哪。`burning` = 出口有火苗 */
     advance(t: number, x: number, y: number, z: number, strength: number, burning = true): void {
-      if (open[t] === 0) return
+      if (t < 0 || open[t] === 0) return
       const n = count[t]!
       // 最後一個節點貼著飛機走；與前一個隔夠久了才留在原地、另接一個
       if (n < 2 || age[cellOf(t, n - 2)]! >= INTERVAL) { head[t] = (head[t]! + 1) % NODES; count[t] = Math.min(NODES, n + 1) }
@@ -142,20 +158,20 @@ export function createLongTrail(noise: Data3DTexture) {
           p[i * 3 + 1]! += (RISE + Math.sin(s * 1.3 + seed[t]! * 2) * WANDER) * calm * dt
           p[i * 3 + 2]! += (SMOKE_WIND.z + Math.sin(s * 1.9 + seed[t]! * 3) * WANDER) * calm * dt
         }
-        while (count[t]! > 0 && age[cellOf(t, 0)]! >= LIFE) count[t]!--
+        while (count[t]! > 0 && age[cellOf(t, 0)]! >= life[t]!) count[t]!--
         const n = count[t]!
         const way = (j: number, out: Vector3): void => {
           const a = cellOf(t, Math.max(0, j - 1)), b = cellOf(t, Math.min(n - 1, j + 1))
-          out.set(p[b * 3]! - p[a * 3]!, p[b * 3 + 1]! - p[a * 3 + 1]!, p[b * 3 + 2]! - p[a * 3 + 2]!).normalize()
+          out.set(p[b * 3]! - p[a * 3]!, p[b * 3 + 1]! - p[a * 3 + 1]!, p[b * 3 + 2]! - p[a * 3 + 2]!).setLength(life[t]!)
         }
         for (let j = 0; j + 1 < n && k < SEGMENTS; j++) {
           const a = cellOf(t, j), b = cellOf(t, j + 1)
           if (Math.hypot(p[b * 3]! - p[a * 3]!, p[b * 3 + 1]! - p[a * 3 + 1]!, p[b * 3 + 2]! - p[a * 3 + 2]!) < 0.05) continue
           way(j, T[0]); way(j + 1, T[1])
-          const old = (i: number): number => Math.min(0.999, age[i]! / LIFE), wide = (i: number): number => {
+          const old = (i: number): number => Math.min(0.999, age[i]! / life[t]!), wide = (i: number): number => {
             // 一陣一陣地冒：粗細沿路有起伏
             const s = along[i]! * 0.06 + seed[t]!, puff = 1 + 0.28 * Math.sin(s) * Math.sin(s * 0.37 + 1) + 0.16 * Math.sin(s * 2.3)
-            return (FROM + (TO - FROM) * Math.sqrt(old(i))) * puff * girth[t]!
+            return (FROM + (TO - FROM) * Math.sqrt(old(i))) * puff * girth[t]! * (1 + (slim[t]! - 1) * Math.min(1, Math.max(0, (age[i]! - FLAME) / (SLIM - FLAME))))
           }
           const o = k++ * 16
           made[o] = p[a * 3]!; made[o + 1] = p[a * 3 + 1]!; made[o + 2] = p[a * 3 + 2]!; made[o + 3] = wide(a)

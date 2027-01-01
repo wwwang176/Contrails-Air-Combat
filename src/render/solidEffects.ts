@@ -43,6 +43,8 @@ const GUN_SIZE = 11, GUN_SHADE = -0.1, NAVAL_SIZE = 14, NAVAL_SHADE = -0.45
 const BRAKED_AHEAD = 0.8, BRAKED_ASIDE = 0.5
 /** 殘骸多久沒有再冒火就收掉長煙，s；慢於這個速度（躺在地上燒）改用往上飄的煙，m/s */
 const TRAIL_HOLD = 0.4, TRAIL_SLOW = 12
+/** 殘骸的長煙：每一段活幾秒、離開火苗之後是原本的幾倍粗。收細是為了拖得長而不多花成本 */
+export const TRAIL_LIFE = 10, TRAIL_THIN = 0.7
 /** 還在飛的受損飛機：同時幾架、拖的煙是殘骸的幾倍粗、多濃 */
 const PLUMES = 64, PLUME_WIDTH = 0.35, PLUME_STRENGTH = 0.6
 /** 煙囪與冷卻塔的白煙柱大小 */
@@ -144,7 +146,7 @@ export function createSolidEffects(d: SolidEffectsDeps) {
       last[i]!.copy(at)
       slow[i] = speed < TRAIL_SLOW ? 1 : 0
       if (slow[i] === 1) { endTrail(p, i); continue }
-      if (trailOf[i]! < 0) trailOf[i] = p.trails.start()
+      if (trailOf[i]! < 0) trailOf[i] = p.trails.start(1, TRAIL_LIFE, TRAIL_THIN)
       p.trails.advance(trailOf[i]!, at.x, at.y, at.z, 1)
     }
   }
