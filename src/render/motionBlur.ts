@@ -4,6 +4,7 @@ import {
   type DepthTexture, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Texture,
   type WebGLRenderer,
 } from 'three'
+import { drawVariants } from './drawVariants'
 
 /**
  * # 動態模糊
@@ -358,6 +359,8 @@ export function createMotionBlur(renderer: WebGLRenderer): MotionBlurPass {
   /** 第幾次 `render`；物體的上一幀矩陣只在 `frame - 1` 寫的才算數 */
   let frame = 0
   let havePrev = false
+  /** 速度趟的每種畫法都先畫過了 */
+  let warmed = false
   const prevViewProj = new Matrix4()
   const viewProj = new Matrix4()
   const prevCamPos = new Vector3()
@@ -501,6 +504,13 @@ export function createMotionBlur(renderer: WebGLRenderer): MotionBlurPass {
       renderer.getClearColor(clearColor)
       renderer.autoClear = false
       try {
+        if (!warmed) {
+          warmed = true
+          const { onBeforeRender } = moverMat
+          moverMat.onBeforeRender = () => {}
+          drawVariants(renderer, moverMat, vel, ['plain', 'instanced', 'instancedColor'])
+          moverMat.onBeforeRender = onBeforeRender
+        }
         renderer.setRenderTarget(vel)
         if (mode === 'full') {
           projInv.copy(camera.projectionMatrixInverse)

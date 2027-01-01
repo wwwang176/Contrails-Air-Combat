@@ -5,6 +5,7 @@ import {
   type FogExp2, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Texture, type WebGLRenderer,
 } from 'three'
 import { cloudVeil } from './cloudVeil'
+import { drawVariants } from './drawVariants'
 import { BAND, HALF, LOW, LX, LY, LZ, NOISE, NX, NY, NZ, FLAT_SHAPES, SHAPES, SHEET_NY, SHEET_TALL, SIGMA, SPAN, TALL, type CloudShapes, type SunDir } from './cloudVolumeData'
 import { CLOUD_DRAW_FADE, CLOUD_DRAW_FAR, CLOUD_RENDER_ORDER, CLOUD_TINT, cloudColorOf, createClouds, type Clouds, type CloudSpec, type CloudSun } from './clouds'
 import type { SolidSmoke } from './quality'
@@ -243,6 +244,7 @@ export function createCloudSky(renderer: WebGLRenderer, atlas: Texture, sun: Clo
   const flat: Clouds = createClouds(atlas, undefined, sun), object = new Group()
   object.name = 'cloudSky'
   object.add(flat.object)
+  let warmed: Parts | null = null
   let parts: Parts | null = null, shapes: CloudShapes | null = null, wanted = false, scale = SCALES.medium, worker: Worker | null = null, broken = false
   let list: readonly CloudSpec[] = [], whole = false, key = '', palette: DayPalette | null = null
   /** 每個太陽方向的受光；選單短片換段時立刻要用，所以算過的都留著 */
@@ -386,6 +388,8 @@ export function createCloudSky(renderer: WebGLRenderer, atlas: Texture, sun: Clo
       cloudVeil.uCloudOn.value = 0
       if (parts !== null) parts.object.visible = false
       if (p === null) return
+      // 附近一朵雲都沒有的關卡也要備好：不然第一次有飛機貼近雲的那一幀會卡
+      if (warmed !== p) { warmed = p; drawVariants(renderer, p.flying.overrideMaterial!, p.planeTarget, ['plain']) }
       camera.updateMatrixWorld()
       // 滿天那一層在的時候不畫一朵一朵的
       const over = whole && list.length > 0, count = list.length === 0 || over ? 0 : arrange(p, camera)
