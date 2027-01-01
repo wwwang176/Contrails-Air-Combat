@@ -1,16 +1,21 @@
-import { BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshStandardMaterial, type PerspectiveCamera, Sphere, Vector3, Vector4, type WebGLRenderer } from 'three'
+import {
+  AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, Group, Mesh, OneFactor, OneMinusSrcColorFactor,
+  type PerspectiveCamera, ShaderMaterial, Sphere, Vector3, Vector4, type WebGLRenderer, ZeroFactor,
+} from 'three'
 import { hash01 } from '../core/hash'
 import { DECAL_LIFT } from './groundDecal'
-import { matteGround } from './matteGround'
 
 /**
  * # 廠區地上的胎痕
  *
- * 每一趟卡車是一條貼地的帶子，著色器在上面畫左右兩道輪子。每一趟靠邊多少、轉彎多大都不同，
+ * 每一趟卡車是左右兩條貼地的細條。每一趟靠邊多少、轉彎多大都不同，
  * 疊起來的地方越深。載入時算好，之後不動；切成一塊一塊，鏡頭外的整塊不畫。
  *
  * 【兩份】近處是這些網格，一道一道看得清楚；一個像素比輪距還寬之後網格淡掉，只剩烘進田色貼圖的
  * 那一份（`worn`）—— 細線小於一個像素會閃。
+ *
+ * 【成本在塗到的面積，不在頂點】所以兩道輪痕各自一條、只比輪痕寬一點，不是一條蓋住整台車的寬帶。
+ * 不打光：把底下的地面直接乘暗，地面多亮它就跟著多亮。
  *
  * 【只用在平的墊面】頂點全部在同一個高度。
  */
@@ -32,7 +37,7 @@ interface Frame {
   readonly halfZ: number
 }
 
-/** 左右輪離中線、一道輪痕的半寬、帶子的半寬，m */
+/** 左右輪離中線、一道輪痕的半寬、烘進貼圖那一份的帶子半寬，m */
 const WHEEL = 0.95, TYRE = 0.24, HALF = 1.35
 /** 繞著墊面外圍走的趟數 */
 const ROUNDS = 26
@@ -48,6 +53,8 @@ const CELL = 1, LOW = 0.5, HIGH = 3.2
 const CHUNK = 400
 /** 一個像素蓋到多寬的地面開始淡、完全看不見，m */
 const FADE = 0.7, GONE = 2
+/** 壓滿的地方剩下幾成地面的亮度，紅綠藍：水泥地上是黑的、泥土地上偏褐 */
+const KEEP = 'vec3(0.03, 0.03, 0.03)', KEEP_EARTH = 'vec3(0.24, 0.18, 0.12)'
 /** 貼地的東西要比煙、玻璃先畫，不然會蓋在它們上面；比接觸陰影（−1）更早 */
 const ORDER = -2
 const RUBBER = 0x141210
@@ -225,6 +232,35 @@ function routes(t: Traffic, f: Frame, blocked: (x: number, z: number) => boolean
   return out
 }
 
+const VERT = /* glsl */ `
+attribute vec3 aSide;
+attribute vec2 aMark;
+uniform float uPixel;
+varying vec3 vMark;
+#include <common>
+#include <logdepthbuf_pars_vertex>
+void main() {
+  vec3 eye = cameraPosition - position;
+  float far = length(eye), across = abs(dot(eye.xz, aSide.xy)) / max(abs(eye.y), 1.0);
+  float px = uPixel * far * (1.0 + across);
+  float wide = px > ${(GONE * 1.6).toFixed(1)} ? 0.0 : ${TYRE.toFixed(2)} + min(0.6 * px, ${(WHEEL - TYRE).toFixed(2)});
+  vMark = vec3(aSide.z * wide, aMark);
+  vec4 mvPosition = viewMatrix * vec4(position + vec3(aSide.x, 0.0, aSide.y) * vMark.x, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <logdepthbuf_vertex>
+}`
+const FRAG = /* glsl */ `
+varying vec3 vMark;
+#include <common>
+#include <logdepthbuf_pars_fragment>
+void main() {
+  #include <logdepthbuf_fragment>
+  float px = max(fwidth(vMark.x), 0.06);
+  float cover = clamp((min(vMark.x + 0.5 * px, ${TYRE.toFixed(2)}) - max(vMark.x - 0.5 * px, -${TYRE.toFixed(2)})) / px, 0.0, 1.0);
+  float a = vMark.z * cover * (1.0 - smoothstep(${FADE.toFixed(1)}, ${GONE.toFixed(1)}, px));
+  gl_FragColor = vec4(a * (1.0 - mix(${KEEP}, ${KEEP_EARTH}, vMark.y)), 0.0);
+}`
+
 export interface TyreMarks {
   readonly view: Group
   /** 烘進田色貼圖的那一份：同樣的帶子，深淺平均過 */
@@ -236,7 +272,8 @@ export interface TyreMarks {
  * @param scenery 佈景的網格，世界座標：胎痕避開它 */
 export function buildTyreMarks(traffic: Traffic, frame: Frame, scenery: BufferGeometry): TyreMarks {
   const blocked = obstacles(scenery, frame), c = Math.cos(frame.heading), s = Math.sin(frame.heading)
-  const pos: number[] = [], mark: number[] = [], color: number[] = [], index: number[] = [], chunks = new Map<number, number[]>(), rubber = new Color(RUBBER), earth = new Color(EARTH), mixed = new Color()
+  const pos: number[] = [], color: number[] = [], index: number[] = [], chunks = new Map<number, number[]>(), rubber = new Color(RUBBER), earth = new Color(EARTH), mixed = new Color()
+  const at: number[] = [], sides: number[] = [], mark: number[] = []
   for (const path of routes(traffic, frame, blocked)) {
     const n = path.s.length
     const open = path.s.map((_, i) => !blocked(path.p[i * 2]!, path.p[i * 2 + 1]!))
@@ -251,56 +288,52 @@ export function buildTyreMarks(traffic: Traffic, frame: Frame, scenery: BufferGe
       for (const side of [-1, 1]) {
         const px = x - tz / l * HALF * side, pz = z + tx / l * HALF * side
         pos.push(frame.pivot.x + px * c - pz * s, DECAL_LIFT, frame.pivot.z + px * s + pz * c)
-        mark.push(side * HALF, soil, depth)
         color.push(mixed.r, mixed.g, mixed.b, depth * 2 * TYRE / HALF)
       }
-      const v = pos.length / 3
+      // 左輪的兩邊、右輪的兩邊：位置都在輪子中線上，往外撐多寬由頂點著色器照距離決定
+      const nx = (-tz * c - tx * s) / l, nz = (-tz * s + tx * c) / l
+      for (const wheel of [-WHEEL, WHEEL]) for (const side of [-1, 1]) {
+        at.push(frame.pivot.x + x * c - z * s + nx * wheel, DECAL_LIFT, frame.pivot.z + x * s + z * c + nz * wheel)
+        sides.push(nx, nz, side)
+        mark.push(soil, depth)
+      }
       if (i === 0) continue
-      const quad = [v - 4, v - 2, v - 3, v - 3, v - 2, v - 1], key = Math.floor((x + frame.halfX) / CHUNK) * 1000 + Math.floor((z + frame.halfZ) / CHUNK)
-      index.push(...quad)
+      const v = pos.length / 3, w = at.length / 3
+      index.push(v - 4, v - 2, v - 3, v - 3, v - 2, v - 1)
+      const quad = [w - 8, w - 4, w - 7, w - 7, w - 4, w - 3, w - 6, w - 2, w - 5, w - 5, w - 2, w - 1], key = Math.floor((x + frame.halfX) / CHUNK) * 1000 + Math.floor((z + frame.halfZ) / CHUNK)
       const chunk = chunks.get(key)
       if (chunk === undefined) chunks.set(key, quad)
       else chunk.push(...quad)
     }
   }
-  const at = new BufferAttribute(new Float32Array(pos), 3)
-  const worn = new BufferGeometry().setAttribute('position', at).setAttribute('color', new BufferAttribute(new Float32Array(color), 4)).setIndex(new BufferAttribute(new Uint32Array(index), 1))
-  const up = new Float32Array(pos.length)
-  for (let i = 1; i < up.length; i += 3) up[i] = 1
-  const normal = new BufferAttribute(up, 3), marks = new BufferAttribute(new Float32Array(mark), 3)
-  const material = new MeshStandardMaterial({ color: RUBBER, roughness: 0.95, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, side: 2 })
-  material.onBeforeCompile = (sh): void => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aMark; varying vec3 vMark;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMark = aMark;')
-    // 一個像素蓋到輪痕的幾成：細線遠看變淡，不會斷成一截一截
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vMark;
-      float tyre(float u, float px) { return clamp((min(u + 0.5 * px, ${TYRE.toFixed(2)}) - max(u - 0.5 * px, -${TYRE.toFixed(2)})) / px, 0.0, 1.0); }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${earth.r.toFixed(4)}, ${earth.g.toFixed(4)}, ${earth.b.toFixed(4)}), vMark.y);
-        float px = max(fwidth(vMark.x), 0.06);
-        diffuseColor.a = vMark.z * tyre(abs(vMark.x) - ${WHEEL.toFixed(2)}, px) * (1.0 - smoothstep(${FADE.toFixed(1)}, ${GONE.toFixed(1)}, px));
-        if (diffuseColor.a < 0.004) discard;`)
-  }
-  material.customProgramCacheKey = (): string => 'tyre-marks'
-  matteGround(material)
+  const worn = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(pos), 3))
+    .setAttribute('color', new BufferAttribute(new Float32Array(color), 4)).setIndex(new BufferAttribute(new Uint32Array(index), 1))
+  const position = new BufferAttribute(new Float32Array(at), 3), aSide = new BufferAttribute(new Float32Array(sides), 3), aMark = new BufferAttribute(new Float32Array(mark), 2)
+  /** 離鏡頭 1 m 的地方一個像素多寬，m */
+  const uPixel = { value: 0 }
+  const material = new ShaderMaterial({
+    vertexShader: VERT, fragmentShader: FRAG, uniforms: { uPixel }, transparent: true, depthWrite: false, side: DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+    blending: CustomBlending, blendEquation: AddEquation, blendSrc: ZeroFactor, blendDst: OneMinusSrcColorFactor,
+    blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
+  })
   const view = new Group(), eye = new Vector3(), port = new Vector4()
   view.name = 'tyre-marks'
   for (const list of chunks.values()) {
     // 頂點全部共用，每一塊只有自己的索引。外接球要自己量：內建的算法看的是全部頂點
-    const geometry = new BufferGeometry().setAttribute('position', at).setAttribute('normal', normal).setAttribute('aMark', marks)
+    const geometry = new BufferGeometry().setAttribute('position', position).setAttribute('aSide', aSide).setAttribute('aMark', aMark)
       .setIndex(new BufferAttribute(new Uint32Array(list), 1))
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
-    for (const i of list) { x0 = Math.min(x0, at.getX(i)); x1 = Math.max(x1, at.getX(i)); z0 = Math.min(z0, at.getZ(i)); z1 = Math.max(z1, at.getZ(i)) }
-    geometry.boundingSphere = new Sphere(new Vector3((x0 + x1) / 2, DECAL_LIFT, (z0 + z1) / 2), Math.hypot(x1 - x0, z1 - z0) / 2 + 1)
+    for (const i of list) { const x = position.getX(i), z = position.getZ(i); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z) }
+    geometry.boundingSphere = new Sphere(new Vector3((x0 + x1) / 2, DECAL_LIFT, (z0 + z1) / 2), Math.hypot(x1 - x0, z1 - z0) / 2 + WHEEL)
     const mesh = new Mesh(geometry, material)
     mesh.renderOrder = ORDER
     // 整塊都遠到一條線也看不見就一個三角形都不送。斜著看只會更早看不見，所以用正對著看的像素大小
     const ball = geometry.boundingSphere, count = list.length
     mesh.onBeforeRender = (renderer, _scene, camera): void => {
       const near = eye.setFromMatrixPosition(camera.matrixWorld).distanceTo(ball.center) - ball.radius
-      const tall = (renderer as WebGLRenderer).getCurrentViewport(port).w * (camera as PerspectiveCamera).projectionMatrix.elements[5]!
-      geometry.setDrawRange(0, 2 * near / tall > GONE ? 0 : count)
+      uPixel.value = 2 / ((renderer as WebGLRenderer).getCurrentViewport(port).w * (camera as PerspectiveCamera).projectionMatrix.elements[5]!)
+      geometry.setDrawRange(0, near * uPixel.value > GONE ? 0 : count)
     }
     view.add(mesh)
   }

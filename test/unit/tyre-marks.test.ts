@@ -53,7 +53,7 @@ describe('廠區地上的胎痕', () => {
       }
     }
     expect(meshes(marks).length).toBeGreaterThan(1)
-    expect(total).toBe(marks.worn.index!.count)
+    expect(total).toBe(marks.worn.index!.count * 2)
   })
 
   it('近的整塊照畫，遠到看不見線的不送三角形', () => {
