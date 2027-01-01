@@ -1,5 +1,5 @@
 import {
-  BackSide, BufferAttribute, BufferGeometry, CanvasTexture, Group, Mesh, ShaderMaterial, Vector3,
+  BackSide, BufferAttribute, BufferGeometry, CanvasTexture, DynamicDrawUsage, Mesh, ShaderMaterial, Vector3,
   type IUniform, type Texture,
 } from 'three'
 import { GlassHits } from '../bulletHoles'
@@ -20,6 +20,15 @@ import { OVERLAY } from './glass'
 
 /** 在雨水之後、內裝之前（`PIT_ORDER`） */
 const ORDER = 2.5
+/** 裂痕最多幾個三角形；滿了就不再加 */
+const ROOM = 24000
+/** 查貼圖哪裡有東西的格子，像素 */
+const BLOCK = 8
+/**
+ * 一幀最多送幾個三角形到顯示卡。一發有幾百到一千多個；一次送上千個，那一幀會多等將近十毫秒。
+ * 擊中點附近的先送，看起來就是裂痕往外長
+ */
+const SEND = 400
 /** 載入時空跑幾次 */
 const REHEARSALS = 12
 /** 擊中點離座艙裡的玻璃超過這個就不算，m */
@@ -68,6 +77,8 @@ function within(shape: readonly (readonly [number, number])[], x: number, y: num
   return inside
 }
 
+const SHAPES = Array.from({ length: LOOKS }, (_, look) => breakOf(look))
+
 /**
  * 上排防彈玻璃、下排有機玻璃。R 是打成粉的白有多實，G 是亮的裂面，B 是暗的裂縫。
  * 三個通道各自相加，互不蓋掉
@@ -76,7 +87,8 @@ function paint(): Texture {
   const canvas = document.createElement('canvas')
   canvas.width = CELL * LOOKS
   canvas.height = CELL * 2
-  const g = canvas.getContext('2d')!
+  // 畫完要整張讀回來（`inkedOf`）：放在顯示卡上的畫布讀一次要一秒多
+  const g = canvas.getContext('2d', { willReadFrequently: true })!
   g.fillStyle = '#000'
   g.fillRect(0, 0, canvas.width, canvas.height)
   g.globalCompositeOperation = 'lighter'
@@ -239,10 +251,28 @@ function paint(): Texture {
   const t = new CanvasTexture(canvas)
   t.flipY = false
   t.anisotropy = 8
+  t.userData['inked'] = inkedOf(g, canvas.width, canvas.height)
   return t
 }
 
 /** 每一型都用同一張，第一次坐進座艙時畫一次就留著 */
+/** 貼圖切成 `BLOCK` 像素見方的格子，記下哪幾格有東西：沒有裂痕的地方不必送到顯示卡 */
+function inkedOf(g: CanvasRenderingContext2D, w: number, h: number): Uint8Array {
+  const wide = w / BLOCK, out = new Uint8Array(wide * h / BLOCK), px = g.getImageData(0, 0, w, h).data
+  for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, o += 4) {
+    if (px[o]! + px[o + 1]! + px[o + 2]! > 6) out[Math.floor(y / BLOCK) * wide + Math.floor(x / BLOCK)] = 1
+  }
+  return out
+}
+/** 貼圖座標的這個範圍裡有沒有東西 */
+function isInked(inked: Uint8Array, u0: number, v0: number, u1: number, v1: number): boolean {
+  const wide = LOOKS * CELL / BLOCK, high = 2 * CELL / BLOCK
+  for (let y = Math.floor(v0 * high); y <= Math.min(high - 1, Math.floor(v1 * high)); y++) {
+    for (let x = Math.floor(u0 * wide); x <= Math.min(wide - 1, Math.floor(u1 * wide)); x++) if (inked[y * wide + x] === 1) return true
+  }
+  return false
+}
+
 let texture: Texture | null = null
 
 const VERTEX = /* glsl */ `
@@ -278,7 +308,7 @@ void main() {
 }`
 
 export interface GlassDamage {
-  readonly object: Group
+  readonly object: Mesh
   readonly texture: Texture
   /** 這一架的玻璃中了哪些彈；沒有就給 null。換了一架會把前一架的收掉、玻璃補回來 */
   show(hits: GlassHits | null): void
@@ -310,18 +340,9 @@ export function createGlassDamage(
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
   })
-  const object = new Group()
-  // 沒有彈孔時也要有東西掛著，材質才會跟著座艙一起編好
-  const idle = new Mesh(new BufferGeometry(), material)
-  idle.visible = false
-  object.add(idle)
-
   const pos = glass.getAttribute('position') as BufferAttribute, nor = glass.getAttribute('normal') as BufferAttribute
   const rim = glass.getAttribute('rim') as BufferAttribute
   const index = glass.index!, whole = index.array.slice()
-  const made: Mesh[] = []
-  /** 每一片裂痕的三角形是玻璃網格的哪幾個 */
-  const source = new WeakMap<Mesh, readonly number[]>()
   // 每一片玻璃的頂點是分開的，位置相同的算同一個角；`around` 是圍著每個角的三角形，從 `first` 開始
   const A = pos.array, B = nor.array
   const corner = new Int32Array(pos.count), seen = new Int32Array(whole.length / 3)
@@ -337,19 +358,39 @@ export function createGlassDamage(
   for (let c = 2; c < first.length; c++) first[c]! += first[c - 1]!
   whole.forEach((v, e) => { around[first[corner[v]! + 1]!++] = e - e % 3 })
 
+  // 全部的裂痕共用一份網格，開場就配好：中彈時才建網格，顯示卡要停下來等十幾毫秒。
+  // 第 0 個三角形縮成一點、永遠畫著，沒中彈時材質也已經在顯示卡上備好
+  const inked = art.userData['inked'] as Uint8Array | undefined
+  const P = new BufferAttribute(new Float32Array(ROOM * 9), 3).setUsage(DynamicDrawUsage)
+  const T = new BufferAttribute(new Float32Array(ROOM * 6), 2).setUsage(DynamicDrawUsage)
+  const at3 = P.array, at2 = T.array
+  const cracks = new BufferGeometry().setAttribute('position', P).setAttribute('uv', T)
+  cracks.setDrawRange(0, 3)
+  const object = new Mesh(cracks, material)
+  object.renderOrder = ORDER
+  object.frustumCulled = false
+  /** 每一個裂痕三角形是玻璃網格的哪一個 */
+  const source = new Int32Array(ROOM).fill(-1)
+  /** 每一個玻璃三角形是被第幾發打掉的；0 是還在 */
+  const lost = new Uint8Array(whole.length / 3)
+  /** `filled` 是算好的，`sent` 是已經送到顯示卡、畫得出來的 */
+  let filled = 1, sent = 1, count = 0
   let start = 0, stamp = 0
   let shown: GlassHits | null = null, taken = 0, broken = false
-  const C = new Vector3(), N = new Vector3(), U = new Vector3(), V = new Vector3(), M = new Vector3()
+  const C = new Vector3(), N = new Vector3(), U = new Vector3(), V = new Vector3()
 
   function clear(): void {
-    for (const m of made) { m.removeFromParent(); m.geometry.dispose() }
-    made.length = 0
-    if (broken) {
-      index.array.set(whole)
-      index.clearUpdateRanges()
-      index.needsUpdate = true
-      broken = false
-    }
+    filled = sent = 1
+    count = 0
+    P.clearUpdateRanges()
+    T.clearUpdateRanges()
+    cracks.setDrawRange(0, 3)
+    if (!broken) return
+    index.array.set(whole)
+    index.clearUpdateRanges()
+    index.needsUpdate = true
+    lost.fill(0)
+    broken = false
   }
 
   /**
@@ -402,48 +443,54 @@ export function createGlassDamage(
     const look = hard ? Math.floor(some * LOOKS) % LOOKS : (some < 0.5 ? 0 : 1) + (caliber >= 18 ? CANNON : 0), turn = 6.283 * r(), size = spreadOf(caliber, hard) * (0.85 + 0.3 * r())
     U.set(Math.abs(N.y) > 0.9 ? 1 : 0, Math.abs(N.y) > 0.9 ? 0 : 1, 0).cross(N).normalize().applyAxisAngle(N, turn)
     V.crossVectors(N, U)
-    const shape = hard ? null : breakOf(look)
-    const p: number[] = [], uv: number[] = [], from: number[] = [], lost = new Set<number>()
-    const a = index.array
-    for (const i of pane(size, hard ? 0.97 : 0.5)) {
-      if (a[i] === a[i + 1]) continue
-      from.push(i)
-      let mu = 0, mv = 0
+    const shape = hard ? null : SHAPES[look]!
+    const list = pane(size, hard ? 0.97 : 0.5)
+    const a = index.array, row = hard ? 0.25 : 0.75, from = filled
+    let opened = false
+    for (const i of list) {
+      if (filled === ROOM) break
+      if (lost[i / 3]! > 0) continue
+      let mu = 0, mv = 0, u0 = 1, v0 = 1, u1 = 0, v1 = 0
       for (let c = 0; c < 3; c++) {
-        M.fromBufferAttribute(pos, whole[i + c]!)
-        p.push(M.x, M.y, M.z)
-        M.sub(C)
+        const o = whole[i + c]! * 3, x = A[o]!, y = A[o + 1]!, z = A[o + 2]!, q = filled * 9 + c * 3, w = filled * 6 + c * 2
+        at3[q] = x; at3[q + 1] = y; at3[q + 2] = z
+        const dx = x - C.x, dy = y - C.y, dz = z - C.z
         // 夾在自己那一格裡，不然會畫到隔壁的樣子
-        const u = Math.max(-0.995, Math.min(0.995, M.dot(U) / size)), w = Math.max(-0.995, Math.min(0.995, M.dot(V) / size))
+        const u = Math.max(-0.995, Math.min(0.995, (dx * U.x + dy * U.y + dz * U.z) / size))
+        const v = Math.max(-0.995, Math.min(0.995, (dx * V.x + dy * V.y + dz * V.z) / size))
         mu += u / 3
-        mv += w / 3
-        uv.push((look + (u + 1) / 2) / LOOKS, ((hard ? 0 : 1) + (w + 1) / 2) / 2)
+        mv += v / 3
+        const tu = at2[w] = (look + 0.5 + u / 2) / LOOKS, tv = at2[w + 1] = row + v / 4
+        u0 = Math.min(u0, tu); u1 = Math.max(u1, tu)
+        v0 = Math.min(v0, tv); v1 = Math.max(v1, tv)
       }
+      if (inked === undefined || isInked(inked, u0, v0, u1, v1)) source[filled++] = i
       if (shape !== null && within(shape, mu, mv)) {
         a[i + 1] = a[i + 2] = a[i]!
         index.addUpdateRange(i, 3)
-        index.needsUpdate = broken = true
-        lost.add(i)
+        index.needsUpdate = broken = opened = true
+        lost[i / 3] = count + 1
       }
     }
-    if (p.length === 0) return
-    // 先前的裂痕落在新破口裡的那一段也跟著不見
-    if (lost.size > 0) for (const m of made) {
-      const old = m.geometry.getAttribute('position') as BufferAttribute
-      source.get(m)!.forEach((i, t) => {
-        if (!lost.has(i)) return
-        for (let c = 1; c < 3; c++) old.setXYZ(t * 3 + c, old.getX(t * 3), old.getY(t * 3), old.getZ(t * 3))
-        old.needsUpdate = true
-      })
+    if (filled === from && !opened) return
+    // 先前的裂痕落在新破口裡的那一段也跟著不見。只看這一發打掉的：跨在舊破口邊上的那些還要畫
+    if (opened) for (let t = 1; t < from; t++) {
+      if (lost[source[t]! / 3] !== count + 1) continue
+      for (let c = 3; c < 9; c++) at3[t * 9 + c] = at3[t * 9 + c % 3]!
+      P.addUpdateRange(t * 9, 9)
     }
-    const g = new BufferGeometry()
-    g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3))
-    g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2))
-    const mesh = new Mesh(g, material)
-    mesh.renderOrder = ORDER
-    object.add(mesh)
-    made.push(mesh)
-    source.set(mesh, from)
+    count++
+    if (sent < filled) send()
+  }
+
+  /** 把裂痕往外再送一圈 */
+  function send(): void {
+    const n = Math.min(SEND, filled - sent)
+    P.addUpdateRange(sent * 9, n * 9)
+    T.addUpdateRange(sent * 6, n * 6)
+    P.needsUpdate = T.needsUpdate = true
+    sent += n
+    cracks.setDrawRange(0, sent * 3)
   }
 
   // 載入時先空跑幾次：整場第一次執行時還沒編譯，那一幀會多花好幾毫秒
@@ -457,16 +504,17 @@ export function createGlassDamage(
 
   return {
     object, texture: art,
-    get count() { return made.length },
+    get count() { return count },
     show(hits) {
       if (hits !== shown) { clear(); shown = hits; taken = 0 }
       if (hits === null) return
-      // 一幀一發；在機外挨的那些坐進來時也是一發一發補上
-      if (taken < hits.count) add(hits, taken++)
+      // 一幀一發，前一發的裂痕長完才輪到下一發；在機外挨的那些坐進來時也是這樣補上
+      if (sent < filled) send()
+      else if (taken < hits.count) add(hits, taken++)
     },
     dispose() {
       clear()
-      idle.geometry.dispose()
+      cracks.dispose()
       material.dispose()
     },
   }

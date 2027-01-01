@@ -51,22 +51,44 @@ describe('座艙玻璃中彈', () => {
 
   it('裂痕不跨過窗框', () => {
     const { damage, glass } = setup(false)
-    damage.show(shot([0.12, 0, 0, 30]))
-    const p = (damage.object.children.at(-1) as unknown as { geometry: BufferGeometry }).geometry.getAttribute('position')
+    const h = shot([0.12, 0, 0, 30])
+    for (let k = 0; k < 40; k++) damage.show(h)
+    const g = damage.object.geometry, p = g.getAttribute('position')
     let most = -1
-    for (let i = 0; i < p.count; i++) most = Math.max(most, p.getX(i))
+    // 第 0 個三角形是備著的，不算
+    for (let i = 3; i < g.drawRange.count; i++) most = Math.max(most, p.getX(i))
+    expect(most).toBeGreaterThan(0.15)
     expect(most).toBeLessThan(0.23)
     expect(glass.index).not.toBeNull()
   })
 
+  it('後來打在別處的一發，不會動到前一個破口的邊', () => {
+    const { damage } = setup(false), h = shot([-0.25, -0.25, 0, 12.7])
+    for (let k = 0; k < 40; k++) damage.show(h)
+    const g = damage.object.geometry, p = g.getAttribute('position'), n = g.drawRange.count * 3
+    const before = Array.from(p.array.slice(0, n))
+    h.add(-0.1, 0.25, 0, 12.7)
+    for (let k = 0; k < 40; k++) damage.show(h)
+    expect(damage.count).toBe(2)
+    expect(Array.from(p.array.slice(0, n))).toEqual(before)
+  })
+
+  it('裂痕分幾幀送到顯示卡，一幀不超過上限', () => {
+    const { damage } = setup(false), h = shot([0, 0, 0, 30]), drawn = (): number => damage.object.geometry.drawRange.count / 3
+    let last = drawn()
+    const steps: number[] = []
+    for (let k = 0; k < 40; k++) { damage.show(h); steps.push(drawn() - last); last = drawn() }
+    expect(steps.filter((n) => n > 0).length).toBeGreaterThan(1)
+    expect(Math.max(...steps)).toBeLessThanOrEqual(400)
+    expect(steps.at(-1)).toBe(0)
+  })
+
   it('同一架後來再中的接著加；離座艙玻璃太遠的不算', () => {
     const { damage } = setup(false), h = shot([0, 0, 0, 12.7], [0, 0, 1, 12.7])
-    damage.show(h)
-    damage.show(h)
+    for (let k = 0; k < 40; k++) damage.show(h)
     expect(damage.count).toBe(1)
     h.add(-0.25, 0.2, 0, 12.7)
-    damage.show(h)
-    damage.show(h)
+    for (let k = 0; k < 40; k++) damage.show(h)
     expect(damage.count).toBe(2)
   })
 })
