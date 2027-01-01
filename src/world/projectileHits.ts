@@ -527,7 +527,10 @@ export class ProjectileHits {
       const vs = Math.hypot(vx, vy, vz)
       // 靜止的彈丸不存在，但除以 0 會把 NaN 一路餵進 HUD —— 擋在源頭
       if (vs > 1e-6) {
-        pushDamage(world.damageEvents, victim.index, -vx / vs, -vy / vs, -vz / vs, PART_INDEX[part], shooterIndex)
+        pushDamage(
+          world.damageEvents, victim.index, -vx / vs, -vy / vs, -vz / vs, PART_INDEX[part], shooterIndex,
+          ax + (bx - ax) * bestT, ay + (by - ay) * bestT, az + (bz - az) * bestT, p.caliber[i]!,
+        )
       }
 
       // 【命中即回收】不回收的話同一發會在後續每一步繼續扣血，而且池子

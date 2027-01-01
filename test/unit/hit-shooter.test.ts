@@ -77,7 +77,7 @@ describe('命中事件的射手', () => {
     expect(d.count).toBeGreaterThan(0)
     expect(d.data[0]).toBe(victim.index)
     expect(d.data[5]).toBe(shooter)
-    expect(DAMAGE_STRIDE).toBe(6)
+    expect(DAMAGE_STRIDE).toBe(10)
   })
 
   it('船砲打的（owner 在負數區）記 −1', () => {

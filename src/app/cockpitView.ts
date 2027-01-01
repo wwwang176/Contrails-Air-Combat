@@ -1,4 +1,4 @@
-import { Quaternion, Vector3, type PerspectiveCamera } from 'three'
+import { Quaternion, Vector3, type BufferGeometry, type Material, type PerspectiveCamera } from 'three'
 import type { SceneContext } from '../render/scene'
 import type { SceneOverlay } from '../render/hdrFrame'
 import type { AircraftSpec } from '../specs/types'
@@ -45,6 +45,8 @@ export interface CockpitView {
   update(
     me: Combatant, position: Vector3, orientation: Quaternion, propRotation: number, raining: boolean, seconds: number,
   ): void
+  /** 自己機身上的彈孔，機體座標；沒有就給 null */
+  showHoles(geometry: BufferGeometry | null, material: Material): void
   /** 疊在世界上面的那一趟；固定的一顆函式，交給 `ctx.draw` */
   readonly overlay: SceneOverlay
 }
@@ -164,6 +166,7 @@ export function createCockpitView(ctx: Pick<SceneContext, 'renderer' | 'camera' 
       if (gun !== undefined) pit.aimGun(gun.aim)
       pit.setPropSpin(propRotation, me.command.throttle > 0.15, me.command.throttle)
     },
+    showHoles(geometry, material) { pit?.showHoles(geometry, material) },
     overlay(under, world) {
       if (pit === null) return
       const { camera } = ctx

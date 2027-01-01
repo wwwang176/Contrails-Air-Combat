@@ -12,14 +12,15 @@ import { IMPACT_CAPACITY } from './events'
  *
  * 與 `hitEvents` 一樣由**呼叫端**排空。
  */
-export const DAMAGE_STRIDE = 6
+export const DAMAGE_STRIDE = 10
 
 export interface DamageEvents {
   readonly capacity: number
   /**
    * 每筆 `DAMAGE_STRIDE` 個 float：受害者索引, dx, dy, dz（來彈方向，世界座標
    * 單位向量）, 部位序號（`HIT_PARTS` 的索引）, 射手（開火那一架的
-   * `Combatant.index`；不是飛機打的是 −1）。
+   * `Combatant.index`；不是飛機打的是 −1）, 命中點 x, y, z（世界座標，在碰撞盒的
+   * 面上，不在蒙皮上）, 口徑（mm）。
    *
    * 【部位是給音效用的】打在大台的飛機、護甲厚的部位要比較低沉，見
    * `audio/curves.ts` 的 `hitRate`。受擊方向指示器只讀方向那三個。
@@ -52,6 +53,7 @@ export function createDamageEvents(capacity: number = IMPACT_CAPACITY): DamageEv
 /** 追加一筆。滿了就丟棄並計數。熱路徑：不配置。 */
 export function pushDamage(
   e: DamageEvents, victim: number, dx: number, dy: number, dz: number, part: number, shooter = -1,
+  x = 0, y = 0, z = 0, caliber = 0,
 ): void {
   if (e.count >= e.capacity) {
     e.dropped++
@@ -65,6 +67,10 @@ export function pushDamage(
   d[o + 3] = dz
   d[o + 4] = part
   d[o + 5] = shooter
+  d[o + 6] = x
+  d[o + 7] = y
+  d[o + 8] = z
+  d[o + 9] = caliber
   e.count++
 }
 

@@ -65,6 +65,7 @@ import { TRACER_GLOW, createTracers } from './render/tracers'
 import { MUZZLE_MAX, createMuzzles, createTurretMuzzles } from './render/muzzle'
 import { createTurretBarrels } from './render/turretBarrels'
 import { createSparks } from './render/sparks'
+import { createBulletHoles } from './render/bulletHoles'
 import { SHELL_DIRT_SCALE, createDirtImpacts, dirtSurfaceOf } from './render/dirtImpact'
 import { createBlastSparks } from './render/blastSparks'
 import { createSplashes } from './render/splash'
@@ -540,6 +541,12 @@ const battleScoreboard = createBattleScoreboard(scoreboard, (endedAt) => buildAf
 
 const aircraftVisuals = createAircraftVisuals(ctx.scene)
 const visuals = aircraftVisuals.visuals
+
+const bulletHoles = createBulletHoles((c) => {
+  const v = visuals.get(c)
+  return v === undefined || v.wrecked ? null : v.model.group
+})
+ctx.scene.add(bulletHoles.object)
 
 /**
  * 動態模糊這一幀的來源（`hdr.setMotion`）：會動的飛機與其中鏡頭跟著的那一架。幀迴圈
@@ -1088,7 +1095,7 @@ const POOLS = [
   shipFireSmoke, wreckFireSmoke, shipFires, groundFires, steam, reelFireColumns,
   // 【鏡頭震動也在這裡】跨場狀態、`reset()` 的簽章一樣。漏清的話上一場
   // 最後那一顆炸彈的餘震會接在新一場的第一幀上
-  cameraShake, cameraSmoke,
+  cameraShake, cameraSmoke, bulletHoles,
 ]
 
 function resetPools(): void {
@@ -1106,7 +1113,7 @@ const debrisColorOf = (index: number): number =>
 const presentBattleEvents = createBattleEventPresentation({
   camera: ctx.camera, damageMarks: hudFrame.damageMarks, nearMarks: hudFrame.nearMarks, battleAudioCues,
   sparks, dirt, splashes: solid.splashes, solid, blastPresentation, debris, debrisColorOf, shipFires, groundFires,
-  spray, flakBursts, BLAST_POOLS,
+  spray, flakBursts, BLAST_POOLS, bulletHoles,
 })
 
 // 【依 c.index 索引的內插姿態】直接持有 Visual 的 Vector3/Quaternion 參考，
@@ -1315,6 +1322,7 @@ function releaseVisuals(): void {
 function rebuildVisuals(): void {
   releaseVisuals()
   aircraftVisuals.sync(world.combatants, battle.cfg.liveries)
+  for (const [c, v] of visuals) bulletHoles.prepare(c.aircraft.spec.id, v.model.group)
   syncBombLoad()
   fitCameraToPlayer()
 }
@@ -2120,6 +2128,8 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
     if (mine.lod !== null) mine.lod.group.visible = false
     cockpit.update(player, renderPos, renderQuat, propRotation, sceneWeather.rain !== null, worldSeconds)
   }
+  bulletHoles.update(ctx.camera.position, rig.magnification)
+  if (cockpit.active) cockpit.showHoles(bulletHoles.geometryOf(visuals.get(player)!.model.group), bulletHoles.pitMaterial)
   turretBarrels.conceal(cockpit.active ? player.index : -1, cockpit.gunTurret)
   hudFrame.cockpit = cockpit.active
   hudFrame.cockpitSight = cockpit.active && cockpit.hasSight

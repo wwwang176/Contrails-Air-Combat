@@ -1,7 +1,7 @@
 import {
   DirectionalLight, DoubleSide, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, Plane, Quaternion, RepeatWrapping, Scene,
   SRGBColorSpace, TextureLoader, Vector3,
-  type AmbientLight, type BufferGeometry, type HemisphereLight, type Object3D, type Texture, type WebGLRenderer,
+  type AmbientLight, type BufferGeometry, type HemisphereLight, type Material, type Object3D, type Texture, type WebGLRenderer,
 } from 'three'
 import { assetUrl } from '../../core/asset'
 import { DEG, clamp } from '../../core/math'
@@ -65,6 +65,8 @@ export interface Pit {
   ): void
   /** 編好著色器。渲染目標要先綁成正式畫的那一張 */
   compile(renderer: WebGLRenderer): Promise<void>
+  /** 自己機身上的彈孔，機體座標；沒有就給 null。幾何與材質由呼叫端持有 */
+  showHoles(geometry: BufferGeometry | null, material: Material): void
   dispose(): void
 }
 
@@ -325,6 +327,12 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
     alt_ft: 0, alt_m: 0, ias_kt: 0, ias_kmh: 0, climb_ms: 0, climb_kfpm: 0, map: 0, rpm: 0, turn_dps: 0, heading: 0,
   }
 
+  const holes = new Mesh()
+  // 機身之後、螺旋槳殘影與玻璃之前
+  holes.renderOrder = 0.5
+  holes.visible = false
+  own.group.add(holes)
+
   const toBody = new Quaternion()
   function prepare(rd: WebGLRenderer, body: Quaternion): void {
     root.quaternion.copy(body)
@@ -352,6 +360,12 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
     setPropSpin: (r, blur, thr) => own.setPropSpin(r, blur, thr),
     aimGun: (dir) => gun?.aim(dir),
     rain: water.update,
+    showHoles(geometry, material) {
+      holes.visible = geometry !== null
+      if (geometry === null) return
+      holes.geometry = geometry
+      holes.material = material
+    },
     update(r, dt) {
       const slow = 1 - Math.exp(-dt / 0.25), climb = 1 - Math.exp(-dt / 0.6), hand = 1 - Math.exp(-dt / 0.05)
       s.turn += (r.turnRate - s.turn) * slow

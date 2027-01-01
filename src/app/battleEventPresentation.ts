@@ -13,6 +13,7 @@ import type { createSparks } from '../render/sparks'
 import type { DirtImpacts } from '../render/dirtImpact'
 import type { createSplashes } from '../render/splash'
 import type { createDebris } from '../render/debris'
+import type { BulletHoles } from '../render/bulletHoles'
 import type { createTerrain } from '../render/terrain'
 import type { Particles } from '../render/particles'
 import { lightShipFires, type ShipFires } from '../render/shipFires'
@@ -42,6 +43,7 @@ export interface BattleEventSinks {
     | 'emitTorpedoBlasts' | 'shakeFlakBursts'>
   readonly debris: Pick<ReturnType<typeof createDebris>, 'emit' | 'chip'>
   readonly debrisColorOf: (index: number) => number
+  readonly bulletHoles?: Pick<BulletHoles, 'hit'>
   readonly shipFires: ShipFires
   readonly groundFires: GroundFires
   readonly spray: Pick<Particles, 'emit'>
@@ -67,6 +69,7 @@ export const HIT_CHIP_MATCH = 20
 export function createBattleEventPresentation({
   camera, damageMarks, nearMarks, battleAudioCues, sparks, dirt, splashes, blastPresentation,
   debris, debrisColorOf, shipFires, groundFires, spray, flakBursts, BLAST_POOLS, solid,
+  bulletHoles,
 }: BattleEventSinks) {
   const DAMAGE_DIR = new Vector3()
   const DAMAGE_VIEW = new Quaternion()
@@ -108,6 +111,18 @@ export function createBattleEventPresentation({
     }
   }
 
+  /** 子彈打中飛機留洞。要在這一個子步裡：飛機的姿態與命中點是同一刻的 */
+  function markHoles(world: EventWorld): void {
+    if (bulletHoles === undefined) return
+    const { data, count } = world.damageEvents
+    for (let i = 0; i < count; i++) {
+      const o = i * DAMAGE_STRIDE
+      const victim = world.combatants[data[o]!]
+      if (victim === undefined) continue
+      bulletHoles.hit(victim, data[o + 6]!, data[o + 7]!, data[o + 8]!, data[o + 1]!, data[o + 2]!, data[o + 3]!, data[o + 9]!)
+    }
+  }
+
   // 每次傳入當前戰局與地形，重新開戰時不會持有上一場的事件池。
   return function presentBattleEvents(
     world: EventWorld, player: Combatant, terrain: EventTerrain, elapsed: number, godView: boolean,
@@ -133,6 +148,7 @@ export function createBattleEventPresentation({
     battleAudioCues.noteWaterHits(world.splashEvents)
     battleAudioCues.noteWaterHits(riverSplashes)
     emitHitChips(world)
+    markHoles(world)
     clearImpacts(world.hitEvents)
     clearImpacts(world.terrainHitEvents)
     clearImpacts(riverSplashes)
