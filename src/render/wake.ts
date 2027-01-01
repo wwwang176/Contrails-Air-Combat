@@ -433,6 +433,10 @@ ${ocean !== null ? '        float churn = 0.45;' : /* glsl */`
   const ages = ageAttr === null ? null : ageAttr.array as Float32Array
   const sinkArr = sinkAttr === null ? null : sinkAttr.array as Float32Array
 
+  /** 這一格的頂點裡有沒有東西。空的、也已經寫乾淨的格不再算、不再傳 */
+  const written = new Uint8Array(slots)
+  const parts = [position, alpha, uvAttr, ageAttr, sinkAttr].filter((a) => a !== null)
+
   /** 第 `j` 舊的正式節點在資料陣列裡的索引 */
   const slotOf = (slot: number, j: number): number =>
     slot * NODES
@@ -660,13 +664,15 @@ ${ocean !== null ? '        float churn = 0.45;' : /* glsl */`
           if (alive < n) count[slot] = alive
           liveNodes += alive
         }
+        const some = count[slot]! + hasHead[slot]! >= 2
+        if (!some && written[slot] === 0) continue
         write(slot, time, heightAt)
+        written[slot] = some ? 1 : 0
+        for (const a of parts) {
+          a.addUpdateRange(slot * NODES * COLS * a.itemSize, NODES * COLS * a.itemSize)
+          a.needsUpdate = true
+        }
       }
-      position.needsUpdate = true
-      alpha.needsUpdate = true
-      if (uvAttr !== null) uvAttr.needsUpdate = true
-      if (ageAttr !== null) ageAttr.needsUpdate = true
-      if (sinkAttr !== null) sinkAttr.needsUpdate = true
       foamTime.value = time
     },
 
@@ -688,6 +694,10 @@ ${ocean !== null ? '        float churn = 0.45;' : /* glsl */`
       liveNodes = 0
       pos.fill(0)
       alp.fill(0)
+      written.fill(0)
+      // 【要先清區間】還沒送出去的區間留著的話，這裡整條重寫卻只傳那一段
+      position.clearUpdateRanges()
+      alpha.clearUpdateRanges()
       position.needsUpdate = true
       alpha.needsUpdate = true
     },

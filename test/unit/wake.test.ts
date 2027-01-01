@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ShaderLib, Texture, type MeshBasicMaterial } from 'three'
+import { ShaderLib, Texture, type BufferAttribute, type MeshBasicMaterial } from 'three'
 import { OCEAN_HEIGHT_GLSL } from '../../src/render/oceanShaders'
 import {
   WAKE_ALPHA, WAKE_HALF_FROM, WAKE_HALF_TO, WAKE_LIFE, WAKE_LIFT, WAKE_NODES,
@@ -399,5 +399,27 @@ describe('貼著浪面', () => {
     expect(Math.abs(lx - rx)).toBeCloseTo(wakeHalfWidth(0) * 2, 5)
     expect(lz).toBeCloseTo(rz, 6)
     w.dispose()
+  })
+})
+
+describe('航跡只傳有東西的那幾條', () => {
+  const flat = (): number => 0
+  it('一條都沒有時不傳；有一條時只傳那一條；斷掉之後清乾淨一次就停', () => {
+    const w = createWakes(4)
+    const pos = w.object.geometry.getAttribute('position') as BufferAttribute
+    const per = pos.array.length / 4
+    const v0 = pos.version
+    w.step(1 / 60, 0, flat)
+    expect(pos.version).toBe(v0)
+    for (let k = 0; k < 20; k++) w.emit(2, k * 5, 0, 7)
+    w.step(1 / 60, 0, flat)
+    expect(pos.version).toBeGreaterThan(v0)
+    expect(pos.updateRanges).toEqual([{ start: 2 * per, count: per }])
+    w.emit(2, 0, 0, 8)
+    w.step(1 / 60, 0, flat)
+    expect(pos.array.slice(2 * per, 3 * per).every((x) => x === 0)).toBe(true)
+    const v1 = pos.version
+    w.step(1 / 60, 0, flat)
+    expect(pos.version).toBe(v1)
   })
 })
