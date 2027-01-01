@@ -727,6 +727,14 @@ vec3 horizonColourAt(vec2 qH, vec2 dHx, vec2 dHy, float eH, vec2 qB, vec2 dBx, v
   /** 遠圖窗外在不在「算式」那一邊：有最外層時整圈讀貼圖 */
   const farOutProc = horizon === null ? ' || eF >= 1.0' : ''
   const farOutTex = horizon === null ? ' && eF < 1.0' : ''
+  /**
+   * 用不到算式時寫成編譯期的常數，編譯器把整段田色算式拿掉。執行期的判斷不夠：那一段很長，
+   * 光是留在著色器裡，不執行也讓每個地面像素貴上一倍多
+   */
+  let bypassed = false
+  const procTest = (): string => detail && horizon !== null && !bypassed
+    ? 'const bool proc = false;'
+    : `bool proc = uBypass > 0.5 || tIn < 1.0${farOutProc};`
   const midDecl = mid === null ? ''
     : 'uniform sampler2D uMid; uniform vec2 uMidCentre; uniform float uMidSpan;\n'
       + 'uniform sampler2D uTreesDrawn; uniform vec2 uTreesOrigin;'
@@ -860,7 +868,7 @@ ${horizonColour}`)
   float eN = max(abs(w.x - uNearCentre.x), abs(w.y - uNearCentre.y)) / (0.5 * uNearSpan);
   float eF = max(abs(w.x - uFarCentre.x), abs(w.y - uFarCentre.y)) / (0.5 * uFarSpan);
   float tIn = uInner <= 0.0 ? 1.0 : smoothstep(uInner - uInnerBand, uInner, distance(w, uCam));
-  bool proc = uBypass > 0.5 || tIn < 1.0${farOutProc};
+  ${procTest()}
   bool tex = uBypass < 0.5 && tIn > 0.0${farOutTex};
   vec3 c = vec3(0.0);
   // 算式：旁路、內圈；沒有最外層時還有遠窗外。近窗外、沒有畫樹的地方畫遠處的樣子，
@@ -911,7 +919,7 @@ reflectedLight.indirectSpecular *= 1.0 - canopyMatte;`)
   material.customProgramCacheKey = () =>
     `field-clipmap:${opts.season}:${opts.site === undefined ? '' : 'site'}:${cand === undefined ? '' : 'cand'}`
     + `:${opts.open === true ? 'open' : ''}:${horizon === null ? '' : 'horizon'}:${mid === null ? '' : 'mid'}`
-    + `:${tree ? (perPixel ? 'tree-px' : 'tree-vx') : ''}:${detail ? 'detail' : ''}:${id}`
+    + `:${tree ? (perPixel ? 'tree-px' : 'tree-vx') : ''}:${detail ? 'detail' : ''}:${bypassed ? 'bypass' : ''}:${id}`
   matteGround(material)
 
   return {
@@ -1025,6 +1033,10 @@ uniform vec2 uFarCentre; uniform float uFarSpan;`)
     },
     setBypass(on) {
       U.uBypass.value = on ? 1 : 0
+      if (on !== bypassed) {
+        bypassed = on
+        material.needsUpdate = true
+      }
       for (const m of replaced) m.visible = on
       for (const m of beyond) m.visible = !on
     },

@@ -42,6 +42,26 @@ describe('田色 clipmap 的遠處', () => {
     expect(uniforms['uHorTop']!.value).toBe(Math.log2(FIELD_CLIP_HORIZON.size))
   })
 
+  /** 【用不到就不編進去】整段田色算式留在著色器裡，不執行也讓地面貴上一倍多，而且看畫面看不出來 */
+  it('遊戲用的設定把逐像素算田色寫成編譯期的否；切到旁路才編回來', () => {
+    const clip = createFieldClipmap(RENDERER, {
+      season: 'summer', near: FIELD_CLIP_NEAR, far: FIELD_CLIP_FAR, horizon: FIELD_CLIP_HORIZON, detail: true,
+    })
+    const frag = (): string => {
+      const shader = { uniforms: {}, vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader }
+      clip.material.onBeforeCompile(shader as never, undefined as never)
+      return shader.fragmentShader
+    }
+    const key = clip.material.customProgramCacheKey()
+    expect(frag()).toContain('const bool proc = false;')
+    clip.setBypass(true)
+    expect(frag()).toContain('bool proc = uBypass > 0.5')
+    expect(clip.material.customProgramCacheKey()).not.toBe(key)
+    clip.setBypass(false)
+    expect(frag()).toContain('const bool proc = false;')
+    clip.dispose()
+  })
+
   /**
    * 【窗緣只淡田色】疊圖（鎮的地面、河漫灘）在窗外由粗網格接手、一出窗就整塊出現；
    * 疊圖跟著淡掉的話，鎮會在窗緣先消失再跳出來
