@@ -381,8 +381,9 @@ describe('洛伊納', () => {
    * 【河與地物掛在陸地底下】陸地是一批田、一個河的群組、一個地物（村鎮、
    * 礦坑、A9）的群組，頂層的位置契約不動
    */
-  it('前四個位置的契約與農地相同，第五個是廠區的佈景，河與地物在陸地底下', () => {
-    expect(t.object.children.length).toBe(5)
+  it('前四個位置的契約與農地相同，第五個是廠區的佈景、第六個是胎痕，河與地物在陸地底下', () => {
+    expect(t.object.children.length).toBe(6)
+    expect(t.object.children[5]!.name).toBe('tyre-marks')
     expect(t.object.children[1]!.children.length).toBe(0)
     expect(t.object.children[2]!.children.length).toBe(3)
     expect(t.object.children[2]!.children.slice(-2).map((o) => o.name)).toEqual(['river', 'landFeatures'])

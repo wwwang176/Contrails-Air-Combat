@@ -55,6 +55,7 @@ import { buildLeunaDressing, leunaFeatureZones, preloadLeunaFeatures, type LandD
 import { addRolling, type FlatTest } from '../world/rollingRelief'
 import { FLAK_SITES, HILL_RIVER_CLEARANCE } from '../world/leuna'
 import { PAD_SKIRT } from './siteSurface'
+import { buildTyreMarks } from './tyreMarks'
 import { buildPlantScenery, preloadPlantScenery } from './geometry/ground/plantScenery'
 import { buildAirfieldScenery, preloadAirfieldScenery } from './geometry/ground/airfieldScenery'
 import type { TerrainKind } from '../world/terrainKind'
@@ -517,6 +518,12 @@ function createInlandTerrain(
     for (const m of dressing?.beyond ?? []) clipmap.beyondFar(m)
     clipmap.addOverlay(roofs, false)
   }
+  const sceneryGeometry = scenery?.()
+  const tyres = site?.traffic === undefined || site.pad === undefined || sceneryGeometry === undefined ? null
+    : buildTyreMarks(site.traffic, {
+      pivot: site.pivot ?? { x: 0, z: 0 }, heading: site.heading ?? 0, halfX: site.pad.x1 + site.traffic.apron, halfZ: site.pad.z1 + site.traffic.apron,
+    }, sceneryGeometry)
+  if (tyres !== null) clipmap?.addOverlay(tyres.worn, true)
   /** 上一次 `update` 的中心：植被量距離的那一點 */
   const centre = { x: 0, z: 0 }
   const vegetation = createVegetation(fields, (x, z) => solid.sample(x, z), {
@@ -555,8 +562,9 @@ function createInlandTerrain(
   group.add(ground.object)
   group.add(vegetation.object)
   // 【佈景切塊】一整顆的包圍球恆與視錐相交，背對也照畫 —— 見 `SCENERY_CHUNK`
-  const sceneryView = scenery === undefined ? null : createStaticScenery(scenery())
+  const sceneryView = sceneryGeometry === undefined ? null : createStaticScenery(sceneryGeometry)
   if (sceneryView !== null) group.add(sceneryView.object)
+  if (tyres !== null) group.add(tyres.view)
   if (houseShade !== null) group.add(houseShade.mesh)
 
   return {
@@ -616,6 +624,7 @@ function createInlandTerrain(
       if (river !== null) disposeRiverMeshes(river)
       dressing?.dispose()
       sceneryView?.dispose()
+      tyres?.dispose()
       houseShade?.dispose()
     },
   }

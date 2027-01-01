@@ -3,6 +3,7 @@ import { Color } from 'three'
 import { type Season } from './season'
 import { type BattleScars } from './battleScars'
 import type { FloraSource } from '../core/floraBuffer'
+import type { Traffic } from './tyreMarks'
 import { fieldSurfaceColor } from './fields'
 import { hash2, hash1 } from '../core/hash'
 
@@ -82,6 +83,8 @@ export interface SiteLayout {
   readonly climate?: Climate
   /** 道路的折線，世界座標 */
   readonly roads: readonly (readonly { readonly x: number; readonly z: number }[])[]
+  /** 卡車走的巷道，局部座標：沿路畫胎痕（`tyreMarks.ts`）。省略 = 沒有。墊面要是平的 */
+  readonly traffic?: Traffic
   /** 路寬，m */
   readonly roadWidth: number
   /**

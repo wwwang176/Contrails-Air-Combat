@@ -1,7 +1,7 @@
 /** 各地圖的場地表面配置；由地形組裝與地表著色共用。 */
 import type { SiteLayout } from './siteSurface'
 import {
-  PLANT_BLOCKS, PLANT_CENTER, PLANT_HEADING, PLANT_PAD, PLANT_SATELLITES,
+  PLANT_BLOCKS, PLANT_CENTER, PLANT_HEADING, PLANT_LANES, PLANT_PAD, PLANT_SATELLITES,
   PLANT_TREE_CLEAR, RAIL_WIDTH, RAILS, ROAD_WIDTH, ROADS,
 } from '../world/leuna'
 import {
@@ -45,6 +45,18 @@ export const LEUNA_SITE: SiteLayout = {
   treeClear: PLANT_TREE_CLEAR,
   roads: ROADS,
   roadWidth: ROAD_WIDTH,
+  traffic: {
+    // x = 0 是鐵路，車不走
+    x: PLANT_LANES.x.filter((x) => x !== 0), z: PLANT_LANES.z,
+    busy: { x: [-420], z: [-500, 600] },
+    apron: 45,
+    avoid: [
+      { x0: -RAIL_WIDTH / 2, z0: -PLANT_PAD.halfZ, x1: RAIL_WIDTH / 2, z1: PLANT_PAD.halfZ },
+      ...PLANT_BLOCKS.filter((b) => b.kind === 'railyard'),
+      // 儲槽區外圍是擋油的矮牆，牆在街廓邊往內幾公尺
+      ...PLANT_BLOCKS.filter((b) => b.kind === 'tankFarm').map((b) => ({ x0: b.x0 + 8, z0: b.z0 + 8, x1: b.x1 - 8, z1: b.z1 - 8 })),
+    ],
+  },
   rails: RAILS,
   railWidth: RAIL_WIDTH,
   patches: PLANT_BLOCKS
