@@ -3,7 +3,6 @@ import { FOAM_FAR, ROCK_HEX, SHORE_FOAM_COLOR, SHORE_FOAM_GLSL, SHORE_FOAM_OPACI
 import { ROCK_FROM, ROCK_FULL } from './shoreProfile'
 import { Color } from 'three'
 import { WAVES } from '../core/oceanWaves'
-import { OCEAN_RING_SEGMENTS } from './oceanGeometry'
 
 const ROCK = new Color(ROCK_HEX)
 
@@ -19,9 +18,7 @@ const LONGEST_WAVE = WAVES.reduce((a, w) => (w.wavelength > a ? w.wavelength : a
  */
 const waveGlsl = (slope: boolean): string => /* glsl */ `
   ${slope ? 'vec3 oceanWave' : 'float oceanWaveHeight'}(vec2 rawXZ, float vCell) {
-    // 【格子粗過最長那道波就一定是平的，先收】遠海的每一個片段都會走這裡
-    // （逐面的重心高度），而淺俯角時遠海是大半個畫面。收掉之後那裡只剩
-    // floor/fract 與兩次 hash，九次 sin 一次都不跑。
+    // 格子粗過最長那道波就一定是平的，先收
     if (vCell >= ${LONGEST_WAVE.toFixed(1)} * uVertFadeHi) return ${slope ? 'vec3(0.0)' : '0.0'};
     vec2 p = rawXZ + oceanWarp(rawXZ, uTime);
     float envG = oceanEnvField(rawXZ, uTime);
@@ -138,16 +135,13 @@ ${OCEAN_HEIGHT_GLSL}
   uniform float uDimHi;
   uniform float uDimFloor;
   uniform float uDensity;
-  uniform float uTwinkle;
   uniform float uSparkleStrength;
   uniform float uGlowSea;
   uniform float uEnvelopePow;
-  uniform float uFaceTint;
   uniform float uFaceLift;
   uniform sampler2D uShoreMap;
-  uniform float uShoreExtent;   // size × cell，見 FACE_FRAGMENT 的 uv 推導
+  uniform float uShoreExtent;   // size × cell：第 col 個 texel 的中心在 (col + 0.5) / size
   uniform float uShoreCell;
-  uniform float uShoreDensity;
   uniform float uPMax;
   uniform vec3 uSkyHorizon;
   uniform vec3 uSkyZenith;
@@ -176,7 +170,6 @@ ${OCEAN_HEIGHT_GLSL}
   uniform vec3 uDetailArea;
   uniform sampler2D uTerrainH;
   uniform vec3 uSeaBed;
-  uniform float uFoamMode;
   uniform float uFoamAngle;
   uniform float uFoamTwinkle;
   uniform float uFoamClump;
@@ -320,206 +313,11 @@ export const SEA_DIM_FRAGMENT = /* glsl */ `
 `
 
 /**
- * 疊在 `opaque_fragment` 之後（線性空間）。
- *
- * 【為什麼遠海也能用同一段】著色只吃世界座標，與幾何平不平無關 —— 遠海雖然
- * 只有兩個三角形，這裡照樣算得出真實的波法線與色塊。
+ * 浪高的深淺、碎光、白沫與船的航跡，接在 `SPARKLE_FRAGMENT` 中間。**近海與遠海都用它**，
+ * 只吃世界座標，與幾何平不平無關。
  */
-/**
- * 【`export` 是給測試的】`ocean.test.ts` 的「塊傾斜只餵給碎光」用字串比對
- * 守住哪一條法線餵給誰 —— 改錯不會壞任何數字、不會拋錯，只會讓畫面悄悄
- * 長回高爾夫球凹坑，沒有別的東西守得住。
- */
-/**
- * 逐面底色與逐面白點。**兩個材質都用它。**
- *
- * ── 【近海的面是真的，遠海的面是虛擬的 —— 而那正是對的】────────────
- *
- * 近海這一段算出來的格子與 clipmap 實際切出來的三角形**逐一對應**，所以
- * 色塊落在真正的稜線上。
- *
- * 遠海是 128×128 的 PlaneGeometry，一格約 46.9 km —— 它自己的面大到沒有意義。
- * 但那裡本來就看不出高低起伏（浪早就淡光了，見 `OCEAN_VERT_FADE_LO`），
- * 所以**畫一片虛擬的面上去就夠了**。
- *
- * 【接縫是連續的，不必另外處理】`faceCell` 由**離中心的距離**推得，不是查
- * 這個片段屬於哪一層。在近海的外緣（30,720 m）它算出 480 m —— 正好是 L3 的
- * 格距。虛擬的面因此接著真實的面長下去，同一條式子。
- *
- * 【遠海的格距封頂在最外層，不再加倍】加倍會讓遠處的面維持固定的角張角，
- * 看起來比近處的面還大。封住之後它是固定的世界尺寸，離得越遠在畫面上越小
- * —— 遠海就是一個白點。
- *
- * 【所以「遠海長出 60 m 假色塊」那個顧慮不成立】那要在格距寫死成 uBaseCell
- * 的前提下才會發生。這裡是距離推的。
- *
- * ── 【`export` 是給測試的】────────────────────────────────────
- *
- * 兩件事沒有別的東西守得住：機率吃的是面的**重心**（用內插高度會把三角形切成
- * 半白半不白），以及對角線與幾何的切法一致。
- */
-export const FACE_FRAGMENT = /* glsl */ `
-    // ── 這個像素落在哪一個三角面 ────────────────────────────────
-    //
-    // 【格距要按距離算，不是一律 uBaseCell】四層共用同一顆材質，格距是
-    // 30/60/120/240，而遠海沿用最外層那一個。一律除以 uBaseCell 的話，L1/L2/L3 的
-    // 每一個真實三角形會被切成 4/16/64 個假色塊 —— 而那不會讓任何測試變紅。
-    //
-    // 【環是方的，所以用 Chebyshev 半徑】第 L 層是半寬 64c 到 128c 的方環
-    // （c = uBaseCell × 2^L），所以 r / (uBaseCell × uHalfSeg) 取 log2 再
-    // ceil 正好是層號。length() 是圓的，會在方環的角落選錯層。
-    //
-    // 【min 把遠海的格距封在最外層】不封的話格距會一路加倍，遠處的面因此
-    // 維持**固定的角張角**（約 0.45°）—— 永遠是那麼大一塊，看起來比近處的面
-    // 還大。封住之後它是固定的世界尺寸，離得越遠在畫面上越小，自然變成一個
-    // 白點：30 km 是 0.46°、100 km 0.14°、125 km 0.11°。
-    //
-    // 【不會有次像素閃爍】240 m 要掉到 2 px 得到 114 km，而碎光在
-    // SPARKLE_FADE_END（125 km）就淡完了 —— 所以不需要像素地板。
-    vec2 faceLocal = vOceanWorld.xz - uOrigin;
-    float faceR = max(abs(faceLocal.x), abs(faceLocal.y));
-    float faceLevel0 = min(uMaxLevel, ceil(log2(max(1.0, faceR / (uBaseCell * uHalfSeg)))));
-    // 【過渡帶】與幾何過渡同一個量（oceanMorph）：幾何拉向外一層多少，面的
-    // 底色與白點就換成外一層多少。0 = 只用這一層的面，1 = 全用外一層的面
-    float faceBand = oceanMorph(uBaseCell * exp2(faceLevel0), vOceanWorld.xz);
-
-    // ── 碎光的方向項 ──────────────────────────────────────────
-    //
-    // 【雙核】窄核保住方向選擇性，寬核鋪出稀疏的尾巴，讓鏡面圈之外也有
-    // 零星白點。用 mix 不用加法 —— 兩個高斯在鏡面點都是 exp(0) = 1，
-    // 中心因此嚴格不變。見 SPARKLE_TAIL_WEIGHT。
-    //
-    // 【σ 是常數】面法線就是真實的幾何法線，沒有「解析不出來的坡度」要
-    // 折進 σ —— 那是逐像素解析波形時才需要的補償。
-    //
-    // 它只看這個像素的面法線，所以兩套面共用
-    float align = 0.0;
-    if (fade > 0.0 && uFoamMode <= 0.5) {
-      float cosNH = clamp(dot(oceanNormal, oceanH), 0.0, 1.0);
-      float narrow = exp(-(1.0 - cosNH) / (uSigmaBase * uSigmaBase));
-      float tail = exp(-(1.0 - cosNH) / (uSigmaTail * uSigmaTail));
-      align = mix(narrow, tail, uTailWeight);
-    }
-
-    // 細反光自己切小三角，不看網格的面：海面照內插的浪高連續變化，不分面
-    bool perFace = uFoamMode <= 0.5;
-
-    // 第 0 套是這一層的面，第 1 套是外一層的面（只在過渡帶裡算）
-    float tintA = 1.0;
-    float tintB = 1.0;
-    float litA = 0.0;
-    float litB = 0.0;
-    float pickB = 0.0;
-    float glintHeight = vOceanHeight;
-    for (int facePass = 0; perFace && facePass < 2; facePass++) {
-      if (facePass == 1 && faceBand <= 0.0) break;
-      float faceLevel = faceLevel0 + float(facePass);
-      float faceCell = uBaseCell * exp2(faceLevel);
-
-      vec2 faceQ = vOceanWorld.xz / faceCell;
-      vec2 faceCel = floor(faceQ);
-      vec2 faceT = faceQ - faceCel;
-      // 【對角線】clipmapLevelGeometry 的索引是 a,c,b 與 b,c,d，切線落在
-      // tx + tz = 1。寫反的話色塊會與稜線錯開半格，看起來像兩層網格在打架，
-      // 而那**不會讓任何測試變紅** —— 唯一守得住它的是截圖。
-      float faceTri = step(1.0, faceT.x + faceT.y);
-      float faceId = oceanHash(faceCel + faceTri * 0.5);
-
-      // 【機率要用面的重心算，不能用內插的片段高度】vOceanWorld.y 在面內是
-      // 內插的，所以機率會在面內變動，roll < p 就把一個三角形切成半白半不白
-      // —— 那不是「整面變白」。重心在格內的局部座標是固定的。
-      vec2 faceCen = (faceCel + mix(vec2(0.3333333), vec2(0.6666667), faceTri))
-        * faceCell;
-      float faceH = oceanWaveHeight(faceCen, oceanVCell(faceCen - uOrigin));
-
-      // ── 這個面離岸多近 ────────────────────────────────────────
-      //
-      // 【在面的重心取樣，不是在片段】與 faceH 完全同一個理由：vOceanWorld.xz
-      // 在面內是內插的，逐片段取樣會把一個三角形切成半白半不白。
-      //
-      // 【uv 的偏移恰好是 0.5，不必另外傳】高度場的 col = x / cell +
-      // (size − 1) / 2，而 GL 第 col 個 texel 的中心在 (col + 0.5) / size ——
-      // 代進去化簡成 x / (size × cell) + 0.5。用 (size − 1) × cell 當尺會整張
-      // 差半個 texel（20 m）。
-      //
-      // 【場外不必判斷邊界】島散布在 ±16.9 km 之內、場地半寬 20.48 km，所以
-      // 邊緣的 texel 恆為 0，而 ClampToEdge 讓場外自然取到 0。
-      //
-      // 【一定要指定 LOD】遠海一個面 240 m 而浪花帶只有 200 m —— 逐點取樣時
-      // 整條帶可能落在相鄰兩個重心之間，遠處的海岸會**完全沒有浪花**。取 mip
-      // 讓這個面拿到的是「我涵蓋的範圍裡有多少比例是浪花帶」。
-      float shoreLod = max(0.0, log2(faceCell / uShoreCell));
-      float shore = uFoamMode > 0.5 ? 0.0 : textureLod(
-        uShoreMap, faceCen / uShoreExtent + 0.5, shoreLod).r;
-
-      // ── 逐面底色 ────────────────────────────────────────────
-      //
-      // 【這是低多邊形的主角，不是法線】相鄰面的法線只差約 12°（島是幾十度），
-      // 海太平了 —— 光靠法線做不出稜角感。訊號由每個面自己的色調帶。
-      float tint = 1.0
-        + (faceId - 0.5) * 2.0 * uFaceTint
-        + clamp(faceH / uCrestRef, -1.0, 1.0) * uFaceLift;
-
-      // ── 碎光：一個面亮或不亮 ──────────────────────────────
-      float crest = clamp(faceH / uCrestRef, -1.0, 1.0);
-      float faceLit = 0.0;
-      if (fade > 0.0 && uFoamMode <= 0.5) {
-
-        // 【浪峰偏置】鏡面條件只看坡度，沒有偏置時白點落在浪的**側面**，
-        // 峰與谷機會相同。真實海面的短波被長浪調變 —— 峰上密、谷裡稀。見
-        // SPARKLE_CREST_BIAS。高度均值為 0 而偏置是奇函數，所以白點總數不變。
-        // max 擋住 uCrestBias > 1 時浪谷變成負機率。
-        float p = max(align * uDensity * fade * (1.0 + uCrestBias * crest), 0.0);
-
-        // 【浪花是**加上去的一項**，不是把上面那一式改寫】所以 shore = 0 時
-        // 純海面那條路是逐位元的恆等式。
-        // 同樣吃 crest：浪在峰上碎。
-        float pShore = max(shore * uShoreDensity * fade * (1.0 + uCrestBias * crest), 0.0);
-        p += pShore;
-        p = min(p, uPMax);   // 見 SPARKLE_P_MAX
-
-        // 【閃爍】每個面自己一段相位與速率，所以整片不會同步呼吸。
-        //
-        // 【傳 p 而不是傳 1 - p】p 在尾巴區小到 1e-3 以下，而 float32 在 1.0
-        // 附近的 ulp 是 6e-8 —— 用「1 減去它」的形式來回一趟，小 p 的相對
-        // 精度就沒了。
-        //
-        // 【用 roll < p 而不是 step(roll, p)】p 會**恰好等於 0**：
-        // dist >= uFadeEnd 時 fade 明確是 0，align 在大角度下也會 underflow
-        // 成 0。step(roll, 0.0) 在 roll 剛好是 0 的那些面會回 1 —— 250 km 外
-        // 那片早該全黑的海上會殘留零星亮面。roll < 0.0 恆為 false。
-        float twPhase = oceanHash(faceCel + vec2(3.1, 7.7) + faceTri);
-        float twRate = 0.6 + 0.8 * oceanHash(faceCel + vec2(17.3, 5.1) + faceTri);
-        float cycle = twPhase + uTime * uTwinkle * twRate;
-        float k = floor(cycle);
-        float u = fract(cycle);
-        float roll = oceanHash(vec2(faceId * 512.0 + k, faceId * 731.0 - k * 1.3));
-        float on = roll < p ? 1.0 : 0.0;
-
-        // 【max 那一層是 NaN 的保險】GLSL ES 明定 pow(x, y) 在 x == 0 且
-        // y <= 0 時未定義；這裡 y = 0.9 > 0，所以 pow(0.0, 0.9) 有定義。但
-        // on * pow(...) **擋不住** NaN —— 0.0 * NaN 還是 NaN，而 NaN 一旦進了
-        // gl_FragColor，那一整片海會出現黑塊，而且是平台相依的。
-        float lit = on * pow(max(sin(u * 3.14159265), 1e-6), uEnvelopePow);
-        faceLit = lit;
-      }
-
-      if (facePass == 0) {
-        tintA = tint;
-        litA = faceLit;
-        glintHeight = faceH;
-      } else {
-        tintB = tint;
-        litB = faceLit;
-        glintHeight = mix(glintHeight, faceH, faceBand);
-        // 【白點以外一層的大面擲骰】整塊大面一起換過去，形狀才不會被切碎。
-        // faceBand 到 1 時恆為真 —— 走到外一層時與它完全相同
-        pickB = oceanHash(faceCel + faceTri * 0.5 + vec2(9.7, 4.3)) < faceBand ? 1.0 : 0.0;
-      }
-    }
-
-    gl_FragColor.rgb *= perFace ? mix(tintA, tintB, faceBand)
-      : 1.0 + clamp(vOceanHeight / uCrestRef, -1.0, 1.0) * uFaceLift;
+const SURFACE_FRAGMENT = /* glsl */ `
+    gl_FragColor.rgb *= 1.0 + clamp(vOceanHeight / uCrestRef, -1.0, 1.0) * uFaceLift;
 
     if (fade > 0.0) {
       // 【遠處的反光要暗下來】霧淡的時段霧不夠壓，碎光自己補這段大氣消光 ——
@@ -530,17 +328,16 @@ export const FACE_FRAGMENT = /* glsl */ `
       // 【光暈】只推閃到最亮的那幾片（閃爍包絡接近 1），淡的白點不變；全部推的話淡灰的白點
       // 一起變成純白、白點整體變多。uGlowSea 是 glowGain 的編碼值倍率；這裡還是線性，開回
       // 2.4 次方。光暈關著時倍率是 1，乘數恰好是 1.0
-      float sparkleLit = mix(litA, litB, pickB);
-
-      if (uFoamMode > 0.5) {
+      float sparkleLit = 0.0;
+      {
         // 格距從 0.125 m 到 64 m，每次只取相鄰兩層。跨越整數級時，
         // 舊的大格就是新的小格，亮點位置、相位和權重都連續。
         float level = clamp(log2(max(oceanDist * uFoamAngle, 0.125)), -3.0, 6.0);
         float cell = exp2(floor(level));
         float blend = smoothstep(0.0, 1.0, fract(level));
-        float bias = clamp(glintHeight / uCrestRef, -1.0, 1.0);
+        float bias = clamp(vOceanHeight / uCrestRef, -1.0, 1.0);
         float density = uDensity * fade * uGlintFill * max(1.0 + uCrestBias * bias, 0.0);
-        float gain = 0.82 * smoothstep(0.55, 2.65, glintHeight);
+        float gain = 0.82 * smoothstep(0.55, 2.65, vOceanHeight);
         float fine = oceanGlint(vOceanWorld.xz, cell, oceanNormal, oceanH, density, gain);
         float coarse = blend > 0.0
           ? oceanGlint(vOceanWorld.xz, 2.0 * cell, oceanNormal, oceanH, density, gain) : fine;
@@ -548,12 +345,12 @@ export const FACE_FRAGMENT = /* glsl */ `
       }
 
       // 白沫只混合漫射色，不參與下方的碎光與光暈記號。
-      if (uFoamMode > 0.5 && oceanDist < 8500.0) {
+      if (oceanDist < 8500.0) {
         vec2 xz = vOceanWorld.xz;
         vec2 coastUV = xz / uShoreExtent + 0.5;
         float reach = max(uFoamDepth, 0.01);
         // 群島海床到 -8 m 就變平。外側用離岸圖延伸浪帶，避免浪谷在外海誤觸。
-        float coast = uFoamMode > 1.5 ? textureLod(uShoreMap, coastUV, 0.0).r : 0.0;
+        float coast = textureLod(uShoreMap, coastUV, 0.0).r;
         float ground = -100.0;
         float depth = 100.0;
         float shallow = smoothstep(0.25, 0.72, coast);
@@ -670,133 +467,8 @@ export const FACE_FRAGMENT = /* glsl */ `
     }
 `
 
-/**
- * 逐面量的表為每一層多留幾格。
- *
- * 【為什麼非留不可】片段推得的格號是由**內插出來的座標**取整數來的，格子
- * 邊上的像素可能落到相鄰那一格。留了邊界，那些像素照樣查得到值；沒留的話
- * 就得在著色器裡加一段「查不到就自己算」，而那個分支在 D3D 上會被攤平成
- * 兩邊都算，省下的工全部還回去。
- */
-const TABLE_MARGIN = 2
-
-/** 一層在表上佔的邊長，格 */
-const TABLE_TILE = OCEAN_RING_SEGMENTS + 2 * TABLE_MARGIN
-
-/** 格號換算成表上的位置時要加的偏移（中心那一格在正中間） */
-const TABLE_BIAS = OCEAN_RING_SEGMENTS / 2 + TABLE_MARGIN
-
-/** 四層排成 2 × 2；左右兩半分別是格子裡的兩個三角形 */
-export const FACE_TABLE_WIDTH = TABLE_TILE * 4
-
-export const FACE_TABLE_HEIGHT = TABLE_TILE * 2
-
-/**
- * 每幀把每一格兩個三角形的逐面量畫進一張浮點貼圖：重心波高、閃爍骰值、
- * 閃爍包絡、面 id。**算式與 `FACE_FRAGMENT` 逐字相同**，只是把格號從
- * 「像素自己推」換成「由表上的位置推」。
- *
- * 【發亮的是另一批面，那是預期內的】閃爍骰子的雜湊輸入是
- * `格號 + vec2(3.1, 7.7) + 三角形`，兩次加法 —— 浮點加法不滿足結合律，
- * 兩支程式可以用不同的順序結合而差一個最低位，雜湊再把它放大成完全不同的
- * 值。**機率、密度、閃爍節奏一個字都沒改**，換的只是骰子本身；換一張顯卡
- * 也會有同樣的效果。
- *
- * 代價是海面不能再用「截圖逐像素相同」驗回歸：那條路對這一版本來就不成立。
- * 波高與面 id 的輸入只有一次加法，實測逐位元相同。
- *
- * 【為什麼這樣畫面不會變】片段那邊「我屬於哪一格」的判斷一個字都沒動，
- * 換掉的只是那一格的答案從哪裡來。存的是 32 位元浮點，所以查到的值與
- * 當場算出來的逐位元相同。
- *
- * 【岸邊浪花不在表裡】它留在片段著色器，見 `FACE_FRAGMENT` 的取樣那一段。
- */
-export const FACE_TABLE_FRAGMENT = /* glsl */ `
-  // 【要自己宣告輸出】three 的 ShaderMaterial 在 GLSL3 下不補 gl_FragColor，
-  // 少了這一行整支編不過，而症狀是近海查到一張空貼圖
-  layout(location = 0) out vec4 faceOut;
-
-  void main() {
-    int tx = int(gl_FragCoord.x);
-    int ty = int(gl_FragCoord.y);
-    float tri = float(tx / ${TABLE_TILE * 2});
-    int lx = tx - (tx / ${TABLE_TILE * 2}) * ${TABLE_TILE * 2};
-    int level = lx / ${TABLE_TILE} + (ty / ${TABLE_TILE}) * 2;
-    int ix = lx - (lx / ${TABLE_TILE}) * ${TABLE_TILE};
-    int iy = ty - (ty / ${TABLE_TILE}) * ${TABLE_TILE};
-    float cell = uBaseCell * exp2(float(level));
-    vec2 originCel = floor(uOrigin / cell + 0.5);
-    vec2 cel = originCel + vec2(float(ix), float(iy)) - ${TABLE_BIAS.toFixed(1)};
-
-    vec2 faceCen = (cel + mix(vec2(0.3333333), vec2(0.6666667), tri)) * cell;
-    float faceH = oceanWaveHeight(faceCen, oceanVCell(faceCen - uOrigin));
-    float faceId = oceanHash(cel + tri * 0.5);
-    float twPhase = oceanHash(cel + vec2(3.1, 7.7) + tri);
-    float twRate = 0.6 + 0.8 * oceanHash(cel + vec2(17.3, 5.1) + tri);
-    float cycle = twPhase + uTime * uTwinkle * twRate;
-    float k = floor(cycle);
-    float u = fract(cycle);
-    float roll = oceanHash(vec2(faceId * 512.0 + k, faceId * 731.0 - k * 1.3));
-    float env = pow(max(sin(u * 3.14159265), 1e-6), uEnvelopePow);
-    faceOut = vec4(faceH, roll, env, faceId);
-  }
-`
-
-/** 預繪那一趟的頂點段：一個蓋滿的四邊形。`vOceanWorld` 只是為了對上宣告 */
-export const FACE_TABLE_VERTEX = /* glsl */ `
-  void main() {
-    vOceanWorld = vec3(0.0);
-    vOceanHeight = 0.0;
-    gl_Position = vec4(position.xy, 0.0, 1.0);
-  }
-`
-
-/** 換掉 `src` 裡恰好一處 `from`；沒找到或不只一處就拋錯 —— 靜默 no-op 會讓近海悄悄走回逐片段 */
-function swapOnce(src: string, from: string, to: string): string {
-  const at = src.indexOf(from)
-  if (at < 0 || src.indexOf(from, at + 1) >= 0) {
-    throw new Error(`FACE_FRAGMENT 找不到唯一的一段：${from}`)
-  }
-  return src.slice(0, at) + to + src.slice(at + from.length)
-}
-
-/**
- * 近海的逐面片段段：與 `FACE_FRAGMENT` 相同，只把逐面不變的四個量改成查
- * `FACE_TABLE_FRAGMENT` 畫好的那張表。**選層、格號、重心、岸圖取樣一個字
- * 都沒動** —— 逐面量以外的一切因此不變。
- */
-export const FACE_FRAGMENT_TABLE = ([
-  ['      float faceId = oceanHash(faceCel + faceTri * 0.5);',
-    `      // 這一格的逐面量每幀先畫進 uFaceTable，見 FACE_TABLE_FRAGMENT。
-      // 過渡帶裡外一層的面查的是外一層的分頁 —— 那一頁涵蓋得到這一層
-      int faceLv = int(faceLevel);
-      vec2 faceOrigCel = floor(uOrigin / faceCell + 0.5);
-      ivec2 faceTexel = ivec2(faceCel - faceOrigCel) + ${TABLE_BIAS}
-        + ivec2(int(faceTri) * ${TABLE_TILE * 2}
-            + (faceLv - (faceLv / 2) * 2) * ${TABLE_TILE},
-          (faceLv / 2) * ${TABLE_TILE});
-      vec4 faceRow = texelFetch(uFaceTable, faceTexel, 0);
-      float faceId = faceRow.w;`],
-  ['      float faceH = oceanWaveHeight(faceCen, oceanVCell(faceCen - uOrigin));',
-    '      float faceH = faceRow.x;'],
-  [`        float twPhase = oceanHash(faceCel + vec2(3.1, 7.7) + faceTri);
-        float twRate = 0.6 + 0.8 * oceanHash(faceCel + vec2(17.3, 5.1) + faceTri);
-        float cycle = twPhase + uTime * uTwinkle * twRate;
-        float k = floor(cycle);
-        float u = fract(cycle);
-        float roll = oceanHash(vec2(faceId * 512.0 + k, faceId * 731.0 - k * 1.3));`,
-  '        float roll = faceRow.y;'],
-  ['        float lit = on * pow(max(sin(u * 3.14159265), 1e-6), uEnvelopePow);',
-    '        float lit = on * faceRow.z;'],
-] as const).reduce((src, [from, to]) => swapOnce(src, from, to), FACE_FRAGMENT)
-
-/**
- * 疊在 `opaque_fragment` 之後（線性空間）。**兩個材質都用這一段**，而且
- * 逐面那一段兩邊也都插進去 —— 遠海的面是虛擬的，見 `FACE_FRAGMENT`。
- *
- * 【參數化留著】它讓「哪一段給誰」在呼叫點看得見，而不是藏在字串裡。
- */
-export const sparkleFragment = (face: string): string => /* glsl */ `
+/** 疊在 `opaque_fragment` 之後（線性空間）。**近海與遠海都用這一段** */
+export const SPARKLE_FRAGMENT = /* glsl */ `
   {
     // 視線量在 SEA_DIM_FRAGMENT 就算好了 —— 那一段必須排在這之前。
     float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, oceanDist);
@@ -828,7 +500,7 @@ export const sparkleFragment = (face: string): string => /* glsl */ `
       + (dot(rippleNormal, uSunDirection) - uSunDirection.y) * uShadeGain;
     gl_FragColor.rgb *= 1.0 + ripple.z * uRippleTint;
 
-${face}
+${SURFACE_FRAGMENT}
     // ── 天空反射（菲涅耳）──────────────────────────────────────────
     //
     // 【為什麼這是海面最像水的那一項】從飛機上看海，掠射角佔了畫面絕大部分，
@@ -863,7 +535,7 @@ ${face}
     }
 
     // 【大氣透視在最終色，PBR 之後】所以淺色是純淺藍、不會被光照弄灰。
-    // 在逐面那一段之外 —— 大氣透視是所有海面像素都有，遠海也要。
+    // 大氣透視是所有海面像素都有，遠海也要。
     gl_FragColor.rgb = mix(gl_FragColor.rgb, uHorizonColor, oceanAerial);
   }
 `

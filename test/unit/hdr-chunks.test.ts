@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ShaderChunk } from 'three'
 import { HDR_COLORSPACE_FRAGMENT, hdrFogPars, installHdrChunks } from '../../src/render/hdrChunks'
-import { FACE_TABLE_FRAGMENT } from '../../src/render/oceanShaders'
 
 const DECL = 'uniform vec3 fogColor;'
 
@@ -56,7 +55,6 @@ describe('畫面效果的 chunk 覆寫', () => {
 
   /** 覆寫會把畫進內部目標的著色器也改成 sRGB 編碼；那些著色器不能 include 它 */
   it('畫進內部目標的著色器不 include colorspace_fragment', async () => {
-    expect(FACE_TABLE_FRAGMENT).not.toContain('colorspace_fragment')
     const { readFileSync } = await import('node:fs')
     const clip = readFileSync('src/render/fieldClipmap.ts', 'utf8')
     expect(clip).not.toContain('colorspace_fragment')

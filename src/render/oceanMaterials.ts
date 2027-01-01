@@ -1,8 +1,6 @@
 import {
-  ClampToEdgeWrapping, Color, DataTexture, DataUtils, FloatType, GLSL3, HalfFloatType, Mesh, LessDepth,
-  LinearFilter, LinearMipmapLinearFilter, MeshPhysicalMaterial, MeshStandardMaterial,
-  NearestFilter, OrthographicCamera, PlaneGeometry, RedFormat, RGBAFormat, Scene, ShaderMaterial,
-  UnsignedByteType, Vector2, Vector3, WebGLRenderTarget,
+  ClampToEdgeWrapping, Color, DataTexture, DataUtils, HalfFloatType, LessDepth,
+  LinearFilter, MeshPhysicalMaterial, MeshStandardMaterial, RedFormat, UnsignedByteType, Vector2, Vector3,
   type WebGLProgramParametersWithUniforms,
 } from 'three'
 import { foamNoiseTexture } from './foamNoise'
@@ -25,20 +23,17 @@ import {
 } from './oceanGeometry'
 import {
   SEA_COLOR, SEA_HORIZON_COLOR, SEA_ROUGHNESS, SEA_SPECULAR, SUN_DIR, SPARKLE_SIGMA_BASE,
-  SPARKLE_SIGMA_TAIL, SPARKLE_TAIL_WEIGHT, SPARKLE_DENSITY, SHORE_DENSITY, SPARKLE_P_MAX,
+  SPARKLE_SIGMA_TAIL, SPARKLE_TAIL_WEIGHT, SPARKLE_DENSITY, SPARKLE_P_MAX,
   SPARKLE_CREST_BIAS, SPARKLE_CREST_REF, SPARKLE_TWINKLE, SPARKLE_STRENGTH, SPARKLE_ENVELOPE_POW,
-  FACE_TINT, FACE_CREST_LIFT, RIPPLE_SLOPE, RIPPLE_TINT, SPARKLE_ATTEN_NEAR, SPARKLE_ATTEN_FAR, SPARKLE_FAR_DIM,
+  FACE_CREST_LIFT, RIPPLE_SLOPE, RIPPLE_TINT, SPARKLE_ATTEN_NEAR, SPARKLE_ATTEN_FAR, SPARKLE_FAR_DIM,
   SPARKLE_FADE_START, SPARKLE_FADE_END, SEA_DIM_LO, SEA_DIM_HI, SEA_DIM_FLOOR, SEA_SHADE_GAIN,
   SEA_REFLECT_F0, SEA_REFLECT_STRENGTH, SEA_AERIAL_HI, SEA_AERIAL_LO, SEA_AERIAL_STRENGTH,
 } from './oceanStyle'
-import {
-  OCEAN_SLOPE_GLSL, SPARKLE_COMMON, SEA_DIM_FRAGMENT, FACE_FRAGMENT, FACE_TABLE_WIDTH, FACE_TABLE_HEIGHT,
-  FACE_TABLE_FRAGMENT, FACE_TABLE_VERTEX, FACE_FRAGMENT_TABLE, sparkleFragment,
-} from './oceanShaders'
+import { OCEAN_SLOPE_GLSL, SPARKLE_COMMON, SEA_DIM_FRAGMENT, SPARKLE_FRAGMENT } from './oceanShaders'
 
-/** 管近景／遠景這一對材質、共用的 uniform，以及可選的面查表資源 */
+/** 管近景／遠景這一對材質、共用的 uniform */
 export function createOceanMaterials(
-  shore: ShoreFieldData | null, useTable: boolean, ground: HeightFieldData | null = null,
+  shore: ShoreFieldData | null, ground: HeightFieldData | null = null,
   bed: SeaBed | null = null,
 ) {
   const material = new MeshPhysicalMaterial({
@@ -58,12 +53,9 @@ export function createOceanMaterials(
   /**
    * 離岸的膨脹圖。單通道 8 位元，1024² 是 1 MiB。
    *
-   * 【為什麼要 mipmap】見 FACE_FRAGMENT 裡 `shoreLod` 的說明 —— 遠海一個面
-   * 比浪花帶還寬，逐點取樣會整條帶漏掉。1024 是 2 的冪，所以 mip 生得出來。
-   *
    * 【`DataTexture` 的預設已經對】`flipY = false`（所以第 0 列對到最小的
    * v，也就是最負的 z）、`NoColorSpace`（這張圖是遮罩不是顏色）、
-   * `unpackAlignment = 1`、`ClampToEdgeWrapping`。這裡只改濾波與 mipmap。
+   * `unpackAlignment = 1`、`ClampToEdgeWrapping`。這裡只改濾波；海面只取樣第 0 級，不需要 mipmap。
    */
   const shoreTexture = new DataTexture(
     shore ? shore.data : new Uint8Array(1),
@@ -75,8 +67,8 @@ export function createOceanMaterials(
   shoreTexture.wrapS = ClampToEdgeWrapping
   shoreTexture.wrapT = ClampToEdgeWrapping
   shoreTexture.magFilter = LinearFilter
-  shoreTexture.generateMipmaps = shore !== null
-  shoreTexture.minFilter = shore ? LinearMipmapLinearFilter : LinearFilter
+  shoreTexture.generateMipmaps = false
+  shoreTexture.minFilter = LinearFilter
   shoreTexture.needsUpdate = true
 
   /** 地形高度（半浮點，雙線性）。索引與離岸圖相同，貼岸白邊用它算水深 */
@@ -117,23 +109,20 @@ export function createOceanMaterials(
     uDimHi: { value: SEA_DIM_HI },
     uDimFloor: { value: SEA_DIM_FLOOR },
     uDensity: { value: SPARKLE_DENSITY },
-    uTwinkle: { value: SPARKLE_TWINKLE },
     uSparkleStrength: { value: SPARKLE_STRENGTH },
     // 光暈的推亮倍率，所有海面共用 glowGain 那一個物件
     uGlowSea: GLOW_GAIN.sea,
     uEnvelopePow: { value: SPARKLE_ENVELOPE_POW },
-    uFaceTint: { value: FACE_TINT },
     uFaceLift: { value: FACE_CREST_LIFT },
     uRippleMap: { value: rippleMap },
     uFoamNoise: { value: foamNoise },
     uRippleSlope: { value: RIPPLE_SLOPE },
     uRippleTint: { value: RIPPLE_TINT },
     uShoreMap: { value: shoreTexture },
-    // 【尺是 size × cell 而不是 (size − 1) × cell】見 FACE_FRAGMENT 的推導。
+    // 【尺是 size × cell 而不是 (size − 1) × cell】第 col 個 texel 的中心在 (col + 0.5) / size。
     // 沒有陸地時給 1，只是為了不要除以 0 —— 那張貼圖處處是 0
     uShoreExtent: { value: shore ? shore.size * shore.cell : 1 },
     uShoreCell: { value: shore ? shore.cell : 1 },
-    uShoreDensity: { value: shore ? SHORE_DENSITY : 0 },
     uPMax: { value: SPARKLE_P_MAX },
     uHalfSeg: { value: OCEAN_RING_SEGMENTS / 2 },
     uMaxLevel: { value: OCEAN_LEVELS - 1 },
@@ -180,8 +169,6 @@ export function createOceanMaterials(
     uHorizonColor: { value: new Color(SEA_HORIZON_COLOR) },
     uTerrainH: { value: groundTexture },
     uSeaBed: { value: bed === null ? new Color(0) : bed.sand },
-    // 原型旋鈕：0 = 整面、1 = 細反光與波峰白沫、2 = 再加岸邊碎浪
-    uFoamMode: { value: 2 },
     // 小塊在畫面上的張角，rad。0.005 在 50° 視野、900 px 高約 5 px
     uFoamAngle: { value: 0.005 },
     uFoamTwinkle: { value: SPARKLE_TWINKLE },
@@ -202,42 +189,6 @@ export function createOceanMaterials(
     }
   }
 
-  const tableTarget = useTable
-    ? new WebGLRenderTarget(FACE_TABLE_WIDTH, FACE_TABLE_HEIGHT, {
-      depthBuffer: false,
-      stencilBuffer: false,
-      // 【非 32 位元浮點不可】閃爍骰值與 `p` 的比較吃得住的精度就是它 ——
-      // 半精度在 1.0 附近的階距是 1e-3，白面會整片跟著換
-      type: FloatType,
-      format: RGBAFormat,
-      minFilter: NearestFilter,
-      magFilter: NearestFilter,
-      generateMipmaps: false,
-    })
-    : null
-  const tableScene = new Scene()
-  const tableCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
-  const tableMaterial = tableTarget === null ? null : new ShaderMaterial({
-    // 【非 GLSL3 不可】`SPARKLE_COMMON` 用了 uint 與位移
-    glslVersion: GLSL3,
-    uniforms: {
-      uTime,
-      uOrigin,
-      ...sparkle,
-    },
-    vertexShader: `${SPARKLE_COMMON}\n${FACE_TABLE_VERTEX}`,
-    fragmentShader: `${SPARKLE_COMMON}\n${FACE_TABLE_FRAGMENT}`,
-    depthTest: false,
-    depthWrite: false,
-  })
-  const tableQuad = tableMaterial === null
-    ? null
-    : new Mesh(new PlaneGeometry(2, 2), tableMaterial)
-  if (tableQuad !== null) {
-    tableQuad.frustumCulled = false
-    tableScene.add(tableQuad)
-  }
-
   /**
    * 把碎光接上一個材質。`displace` 決定要不要同時做頂點位移 —— 遠海是平的，
    * 不位移，但**照樣算真實的波法線**（著色只吃世界座標，與幾何平不平無關）。
@@ -247,14 +198,10 @@ export function createOceanMaterials(
     displace: boolean,
     cacheKey: string,
   ): void => {
-    // 【只有近海查表】遠海的面是虛擬的，格距一路放大到 480 m 封頂，覆蓋的
-    // 範圍是整個地球，列不進一張表
-    const wantTable = displace && tableTarget !== null
     m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       shader.uniforms.uTime = uTime
       shader.uniforms.uOrigin = uOrigin
       Object.assign(shader.uniforms, sparkle)
-      if (wantTable) shader.uniforms['uFaceTable'] = { value: tableTarget.texture }
 
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -306,19 +253,16 @@ ${SPARKLE_COMMON}${displace ? `${OCEAN_SLOPE_GLSL}\n  attribute float oceanCell;
         )
 
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${SPARKLE_COMMON}${OCEAN_RIPPLE_GLSL}${
-          wantTable ? '\n  uniform highp sampler2D uFaceTable;' : ''}`)
+        .replace('#include <common>', `#include <common>\n${SPARKLE_COMMON}${OCEAN_RIPPLE_GLSL}`)
         // 【順序非有不可】基色那一段宣告了碎光要用的視線量，見
         // SEA_DIM_FRAGMENT。color_fragment 在 opaque_fragment 之前展開。
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>\n${SEA_DIM_FRAGMENT}`,
         )
-        // 【兩個材質都套逐面那一段】見 FACE_FRAGMENT 的「遠海的面是虛擬的」。
         .replace(
           '#include <opaque_fragment>',
-          `#include <opaque_fragment>\n${sparkleFragment(
-            wantTable ? FACE_FRAGMENT_TABLE : FACE_FRAGMENT)}`,
+          `#include <opaque_fragment>\n${SPARKLE_FRAGMENT}`,
         )
     }
     /**
@@ -330,9 +274,7 @@ ${SPARKLE_COMMON}${displace ? `${OCEAN_SLOPE_GLSL}\n  attribute float oceanCell;
     m.customProgramCacheKey = () => cacheKey
   }
 
-  // 【查表與不查表要分開的 program】兩份字串不同，共用 key 會讓後建的那一份
-  // 拿到前一份的程式 —— 症狀是整片近海查一張沒有綁上去的貼圖
-  applySparkle(material, true, useTable ? 'ocean-near-waves-table' : 'ocean-near-waves')
+  applySparkle(material, true, 'ocean-near-waves')
 
   const farMaterial = new MeshPhysicalMaterial({
     color: SEA_COLOR,
@@ -343,7 +285,7 @@ ${SPARKLE_COMMON}${displace ? `${OCEAN_SLOPE_GLSL}\n  attribute float oceanCell;
      * 【為什麼是 Less 而不是預設的 LessEqual】遠海排在近海之後畫，所以深度
      * 平手時**後畫的勝出** —— 而深度量化 `Δz ≈ z²/2²⁴` 在浪還存在的距離上
      * 已經是公尺級（最長波撐到 12,160 m，那裡是 8.8 m），遠比近海與遠海相距
-     * 的 5 m 大。平手會讓遠海蓋掉近海的逐面色。
+     * 的 5 m 大。平手會讓遠海蓋掉近海的明暗。
      *
      * 遠海恆在近海之下，而且在 clipmap 的覆蓋範圍內恆在近海之後（同一條視線
      * 上更遠），所以真實深度恆為 `far >= near`；量化是單調的，量化後仍然
@@ -360,7 +302,6 @@ ${SPARKLE_COMMON}${displace ? `${OCEAN_SLOPE_GLSL}\n  attribute float oceanCell;
 
   return {
     material, farMaterial, uTime, uOrigin, sparkle, shipWake,
-    tableTarget, tableScene, tableCamera,
     heightUniforms: {
       uTime, uOrigin,
       uWaveDir: sparkle.uWaveDir, uWaveAmp: sparkle.uWaveAmp,
@@ -391,9 +332,6 @@ ${SPARKLE_COMMON}${displace ? `${OCEAN_SLOPE_GLSL}\n  attribute float oceanCell;
       groundTexture.dispose()
       rippleMap.dispose()
       foamNoise.dispose()
-      tableTarget?.dispose()
-      tableMaterial?.dispose()
-      tableQuad?.geometry.dispose()
     },
   }
 }

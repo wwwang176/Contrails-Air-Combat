@@ -135,8 +135,8 @@ export function createScene(
   // 環境反射只在畫面效果開著時有：關著時材質沒有環境圖
   const environment = effects ? createEnvironment(renderer) : null
   enableReflection(fx.reflection)
-  // 【要排在建地形之前】海面的逐面量表需要一個 renderer 才畫得出來，而
-  // 沒登記時近海會退回逐片段自己算（畫面相同，只是比較慢）
+  // 【要排在建地形之前】船的航跡遮罩要這個 renderer 才畫得出來，沒登記時
+  // 海面上沒有航跡
   setOceanRenderer(renderer)
   let quality = DEFAULT_QUALITY
   // 【世界沒有影子】只有座艙那一趟自己開（`cockpit/pit.ts`）。種類先定好：它是每個材質的程式

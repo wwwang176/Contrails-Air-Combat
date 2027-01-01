@@ -13,11 +13,8 @@ import { createOceanMaterials } from './oceanMaterials'
 import type { SeaBed, ShoreSea } from './shoreFoam'
 
 /**
- * 算逐面量的那個 renderer。**`createScene` 建好 renderer 就登記**，而
- * `createOcean` 在那之後才跑（每個會建地形的頁面都是這個次序）。
- *
- * 【沒有登記時走逐片段那條】headless 的測試與任何沒有 renderer 的呼叫端
- * 因此完全不受影響 —— 畫面相同，只是每個片段自己算。
+ * 畫船的航跡遮罩要用的 renderer。**`createScene` 建好 renderer 就登記**，`createOcean` 在
+ * 那之後才跑。沒有登記（headless 的測試）時海面照畫，只是沒有航跡
  */
 let oceanRenderer: WebGLRenderer | null = null
 
@@ -106,17 +103,8 @@ export function createOcean(
     clipmapLevelGeometry(OCEAN_BASE_CELL * 2 ** i, OCEAN_RING_SEGMENTS, i > 0))
   const levelGeometries = levels.map((l) => l.geometry)
 
-  /**
-   * 逐面量的表。沒有登記 renderer（headless、單元測試）時是 `null`，近海就
-   * 走逐片段那條。
-   */
-  // 【浮點 render target 不是每張卡都有】沒有 EXT_color_buffer_float 就建不出
-  // 這張表，而建失敗的症狀是整片近海壞掉。偵測不到就走逐片段那條 —— 那是
-  // 原本的算法，每個片段自己算，只是比較慢
-  const useTable = oceanRenderer !== null
-    && oceanRenderer.extensions.has('EXT_color_buffer_float')
-  const surface = createOceanMaterials(shore, useTable, ground, bed)
-  const { material, farMaterial, uTime, uOrigin, sparkle, tableTarget, tableScene, tableCamera } = surface
+  const surface = createOceanMaterials(shore, ground, bed)
+  const { material, farMaterial, uTime, uOrigin, sparkle } = surface
 
   const mesh = new Group()
   /**
@@ -238,16 +226,6 @@ export function createOcean(
       // 【遠海不吸附】吸附是為了避免頂點在格點之間滑動造成面的形狀逐幀改變，
       // 而遠海是平的、沒有面可言。精確跟著相機走，才不會在極端座標下累積偏差。
       farMesh.position.set(centerX, FAR_SEA_Y, centerZ)
-
-      // 【表在這裡重畫，不在算繪迴圈裡】它只吃 uTime 與 uOrigin，而這兩個
-      // 就是上面剛寫的 —— 換句話說「輸入變了」與「表重畫」是同一件事。
-      // 沒有呼叫 update 的那些幀（暫停）輸入沒變，舊表仍然是對的
-      if (tableTarget !== null && oceanRenderer !== null) {
-        const prev = oceanRenderer.getRenderTarget()
-        oceanRenderer.setRenderTarget(tableTarget)
-        oceanRenderer.render(tableScene, tableCamera)
-        oceanRenderer.setRenderTarget(prev)
-      }
     },
     cull(camera) {
       if (CULL.enabled) frustumPlanesOf(camera, planes)

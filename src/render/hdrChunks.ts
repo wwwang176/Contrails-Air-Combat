@@ -19,7 +19,7 @@ import { ShaderChunk } from 'three'
  * 【一定要在第一次編譯前裝】three 的程式快取不看 chunk 的內容，裝之前編好的程式不會重編。
  *
  * 【畫進內部目標的著色器不能 include `colorspace_fragment`】覆寫對所有程式都生效：田地
- * 烘圖、海面逐面表這類存資料的目標，被編碼成 sRGB 就錯了。
+ * 烘圖這類存資料的目標，被編碼成 sRGB 就錯了。
  */
 
 /** 開著時的 `colorspace_fragment` */
