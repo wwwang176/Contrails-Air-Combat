@@ -40,9 +40,9 @@ interface Frame {
 /** 左右輪離中線、一道輪痕的半寬、烘進貼圖那一份的帶子半寬，m */
 const WHEEL = 0.95, TYRE = 0.24, HALF = 1.35
 /** 繞著墊面外圍走的趟數 */
-const ROUNDS = 26
+const ROUNDS = 18
 /** 穿越廠區的趟數；從巷道轉進空地的路線數、每一條最多幾趟 */
-const TRIPS = 60, YARDS = 420, PASSES = 5
+const TRIPS = 26, YARDS = 420, PASSES = 3
 /** 空地裡一段最長、最短，m */
 const REACH = 95, SHORT = 22
 /** 補空地：格子多大、每一格要有幾條不同的路線經過、找不到路時試幾次；縫隙裡的車開得短一點，m */
@@ -169,7 +169,7 @@ function routes(t: Traffic, f: Frame, blocked: (x: number, z: number) => boolean
       nodes.push([x0, z1], [(r(10) < 0.5 ? -1 : 1) * f.halfX, z1])
     }
     if (r(11) < 0.5) nodes.reverse()
-    add(drive(nodes, 0.05 + 0.14 * r(12), n + 1, 7))
+    add(drive(nodes, 0.11 + 0.3 * r(12), n + 1, 7))
   }
   // 繞著墊面外圍走一邊再轉一個角，有的半路轉進廠區
   for (let n = 0; n < ROUNDS; n++) {
@@ -180,7 +180,7 @@ function routes(t: Traffic, f: Frame, blocked: (x: number, z: number) => boolean
     if (r(4) < 0.5) nodes.push([x, sz * (f.halfZ - gap)], [sx * f.halfX * 0.2 * r(5), sz * (f.halfZ - gap)])
     else { const z = t.z.reduce((a, b) => Math.abs(b + from) < Math.abs(a + from) ? b : a); nodes.push([x, z], [pick(t.x, t.busy.x, r(6), r(7)), z]) }
     if (r(8) < 0.5) nodes.reverse()
-    add(drive(nodes, 0.25 + 0.25 * r(9), 7000 + n, 6))
+    add(drive(nodes, 0.3 + 0.3 * r(9), 7000 + n, 6))
   }
   // 從巷道轉進街廓的空地，前面擋住就往空的那一邊轉。同一條路線好幾趟，轉彎的位置與半徑各不相同
   const shut = (x: number, z: number): boolean => Math.abs(x) > f.halfX - 8 || Math.abs(z) > f.halfZ - 8
@@ -217,7 +217,7 @@ function routes(t: Traffic, f: Frame, blocked: (x: number, z: number) => boolean
     const r = (k: number): number => hash01(n * 211 + k + 90001)
     const upright = r(0) < 0.45, lanes = upright ? t.x : t.z, lane = lanes[Math.floor(r(1) * lanes.length)]!
     const along = (r(2) * 2 - 1) * ((upright ? f.halfZ : f.halfX) - 60), into = r(3) < 0.5 ? -1 : 1, back = (r(4) < 0.5 ? -1 : 1) * (35 + 40 * r(5))
-    roam(upright ? [[lane, along + back], [lane, along]] : [[along + back, lane], [along, lane]], upright ? into : 0, upright ? 0 : into, SHORT, 1 + Math.floor(r(41) * 3), 1 + Math.floor(r(40) * PASSES), 0.42, n)
+    roam(upright ? [[lane, along + back], [lane, along]] : [[along + back, lane], [along, lane]], upright ? into : 0, upright ? 0 : into, SHORT, 1 + Math.floor(r(41) * 3), 1 + Math.floor(r(40) * PASSES), 0.52, n)
   }
   // 【逐格補】建築前面、管架底下的空地隨機碰不太到：還不夠的格子就從裡面找一個停得下車的地方開出去
   for (let c = 0; c < seen.length; c++) for (let n = 0; n < TRIES && seen[c]! < WANT; n++) {
@@ -227,7 +227,7 @@ function routes(t: Traffic, f: Frame, blocked: (x: number, z: number) => boolean
     // 往最空的那一邊開，才不會都是短短一截
     let best = 0, dx = 1, dz = 0
     for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) { const q = free(x, z, a, b) * (0.5 + r(3 + a + 2 * b)); if (q > best) { best = q; dx = a; dz = b } }
-    roam([[x, z]], dx, dz, TIGHT, r(10) < 0.45 ? 1 : 2, 1 + Math.floor(r(9) * 3), 0.46, seed)
+    roam([[x, z]], dx, dz, TIGHT, r(10) < 0.45 ? 1 : 2, 1 + Math.floor(r(9) * 2), 0.54, seed)
   }
   return out
 }
