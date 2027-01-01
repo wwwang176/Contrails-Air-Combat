@@ -102,4 +102,25 @@ describe('共用大氣濾波的生命週期', () => {
     expect(bank.activeFilters).toBe(2)
     route.sleep(); expect(bank.activeFilters).toBe(0)
   })
+  it('聲源來回移動時重用節點，不一直建新的；尾音還沒放完的不借給別的輸出', () => {
+    const ctx = context() as unknown as { currentTime: number; createConvolver(): unknown; createGain(): unknown }
+    let made = 0
+    const convolver = ctx.createConvolver, gain = ctx.createGain
+    const out = gain() as AudioNode, other = gain() as AudioNode
+    ctx.createConvolver = () => { made++; return convolver() }
+    ctx.createGain = () => { made++; return gain() }
+    const bank = createAirAbsorption(ctx as unknown as BaseAudioContext, out), route = bank.createRoute()
+    route.setDistance(500, 0); route.wake()
+    const pass = (): void => {
+      for (const d of [500, 900, 1500, 900]) { ctx.currentTime += 0.5; bank.update(ctx.currentTime); route.setDistance(d, ctx.currentTime) }
+    }
+    pass(); pass()
+    const settled = made
+    for (let k = 0; k < 20; k++) pass()
+    expect(made).toBe(settled)
+
+    // 同一刻換輸出：舊的兩個還在放尾音，要另外建
+    route.setOutput(other)
+    expect(made).toBe(settled + 2)
+  })
 })
