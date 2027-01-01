@@ -45,6 +45,12 @@ interface VegetationRebuild {
 }
 
 /**
+ * 一幀最多送多少到顯示卡，位元組。一次重建有三、四 MB，整份擠在同一幀送的話那一幀會停
+ * 五、六十毫秒；分開送只是晚零點幾秒換級，`LEAD_SECONDS` 蓋得住
+ */
+const SEND_BYTES = 192 * 1024
+
+/**
  * 進行中的重建。**寫的是沒掛上的那一份，全部寫完才一起換上去。**
  *
  * 【進行中不補格、不放格、不換級】放掉的 tile 緩衝會被新的格借走，寫到
@@ -83,8 +89,10 @@ export function createVegetationRebuild(
   const tileFade = new Uint8Array(tileCache)
   /** 這一次有沒有任何一格換級 */
   let anyFade = false
-  /** 走到第幾組：0 一般、1 淡入、2 淡出 */
+  /** 走到第幾組：0 一般、1 淡入、2 淡出、3 寫完了在送 */
   let phase = 0
+  /** 送到哪一池的第幾株 */
+  let sendPool = 0, sendAt = 0
   const fadePools = new Uint8Array(pools.poolCount)
 
   /**
@@ -189,8 +197,9 @@ export function createVegetationRebuild(
 
   /** 往下寫，走過至少 `budget` 筆就停；寫完最後一格就換上去 */
   function stepRebuild(budget: number): boolean {
+    if (phase === 3) return send(budget === Infinity ? Infinity : SEND_BYTES)
     let work = 0
-    while (state.active && work < budget) {
+    while (state.active && phase !== 3 && work < budget) {
       if (jobPos >= orderLen) {
         endPhase()
         continue
@@ -302,8 +311,9 @@ export function createVegetationRebuild(
         for (let c = 0; c < 6; c++) box[e * 6 + c] = acc[p * 6 + c]!
       }
     }
-    if (state.active && jobPos >= orderLen) endPhase()
-    return !state.active
+    if (state.active && phase !== 3 && jobPos >= orderLen) endPhase()
+    // 【要求一次做完的當場送完】跳躍與定格要的是「現在就對」
+    return phase === 3 && budget === Infinity ? send(Infinity) : !state.active
   }
 
   /**
@@ -318,7 +328,7 @@ export function createVegetationRebuild(
         entFadeOut[p]![jobSide[p]!] = entN[p]![jobSide[p]!]!
       }
       if (!anyFade) {
-        finishRebuild()
+        startSend()
         return
       }
       phase = 1
@@ -333,10 +343,44 @@ export function createVegetationRebuild(
       jobPos = 0
       return
     }
-    finishRebuild()
+    startSend()
   }
 
-  /** 換上寫好的那一份、發布實例數、標上傳 */
+  function startSend(): void {
+    phase = 3
+    sendPool = sendAt = 0
+  }
+
+  /**
+   * 把寫好的那一份送到顯示卡，最多送 `bytes` 這麼多；送完就換上去，回 true。
+   * 標了上傳的那一段在這一幀畫之前送出，所以送最後一段的那一幀就能換
+   */
+  function send(bytes: number): boolean {
+    let left = bytes
+    for (; sendPool < poolCount; sendPool++, sendAt = 0) {
+      if (jobDirty[sendPool] === 0) continue
+      const name = POOL_NAMES[sendPool]!, point = IS_POINT[name]
+      const used = jobCounts[sendPool]!, each = point ? 20 : 76
+      const n = Math.min(used - sendAt, Math.floor(left / each))
+      if (n > 0) {
+        // 【只上傳用到的那一段】容量是實測最大值的兩倍，整條傳等於白傳一倍
+        const sd = jobSide[sendPool]!
+        const a = point ? altPt[name]![sd]![0]! : altMat[name]![sd]!, b = point ? altPt[name]![sd]![1]! : altCol[name]![sd]!
+        const sa = point ? 3 : 16, sb = point ? 2 : 3
+        a.addUpdateRange(sendAt * sa, n * sa)
+        a.needsUpdate = true
+        b.addUpdateRange(sendAt * sb, n * sb)
+        b.needsUpdate = true
+        sendAt += n
+        left -= n * each
+      }
+      if (sendAt < used) return false
+    }
+    finishRebuild()
+    return true
+  }
+
+  /** 換上寫好、送完的那一份、發布實例數 */
   function finishRebuild(): void {
     for (let p = 0; p < poolCount; p++) {
       if (jobDirty[p] === 0) continue
@@ -352,19 +396,6 @@ export function createVegetationRebuild(
           geo.setAttribute('position', a[0]!)
           geo.setAttribute('aPlant', a[1]!)
         }
-        // 【逐條寫，不走 `[[attr, size], …]` 的迴圈】那種寫法每次重建都配一組臨時陣列
-        a[0]!.addUpdateRange(0, used * 3)
-        a[0]!.needsUpdate = true
-        a[1]!.addUpdateRange(0, used * 2)
-        a[1]!.needsUpdate = true
-      } else {
-        // 【只上傳用到的那一段】容量是實測最大值的兩倍，整條傳等於白傳一倍
-        const mat = altMat[name]![side[name]!]!
-        const col = altCol[name]![side[name]!]!
-        mat.addUpdateRange(0, used * 16)
-        mat.needsUpdate = true
-        col.addUpdateRange(0, used * 3)
-        col.needsUpdate = true
       }
       // 【換上時整條畫】下一次 `cull` 才分段；沒有人呼叫 `cull` 的話就一直是整條
       showAll(p)
@@ -375,6 +406,7 @@ export function createVegetationRebuild(
     }
     stats.overflow = jobOverflow
     stats.overflowPools?.set(jobOverflowOf)
+    phase = 0
     state.active = false
     stats.rebuilds++
   }
@@ -382,6 +414,7 @@ export function createVegetationRebuild(
   function abort(poolDirty: Record<PoolName, boolean>): void {
     if (!state.active) return
     for (let p = 0; p < poolCount; p++) if (jobDirty[p] === 1) poolDirty[POOL_NAMES[p]!] = true
+    phase = 0
     state.active = false
   }
 

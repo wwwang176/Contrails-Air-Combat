@@ -2,7 +2,7 @@
 import {
   BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, FrontSide, Group,
   InstancedBufferAttribute, InstancedInterleavedBuffer, InstancedMesh, InterleavedBufferAttribute,
-  MeshStandardMaterial, Points, Sphere, Vector3, Vector4, type Camera, type WebGLRenderer,
+  MeshStandardMaterial, Points, PointsMaterial, Sphere, Vector3, Vector4, type Camera, type WebGLRenderer,
 } from 'three'
 import { CULL, frustumPlanesOf, shareGeometry, visibleRuns } from './cullRuns'
 import {
@@ -217,6 +217,8 @@ export function createVegetationPools(
   const meshRuns: Partial<Record<PoolName, MeshRun[]>> = {}
   /** 點池的每一段。`[0]` 是池物件本身；各段的幾何共用同一批屬性 */
   const pointRuns: Partial<Record<PoolName, Points[]>> = {}
+  // 【淡入組一開始就掛淡入的材質】還沒開始淡時那一組是空的，看不出差別；掛一般材質的話載入時
+  // 的試畫碰不到淡入那一支程式，飛行中第一次換級會卡兩百毫秒
   for (const name of POOL_NAMES) {
     if (IS_POINT[name]) {
       const n = cap[name]
@@ -240,7 +242,7 @@ export function createVegetationPools(
         // 【包圍球自己給無限大】內容每次重建都換，three 算出來的球會過期；
         // 而 three 的剔除本來就關掉了 —— 見檔頭
         geo.boundingSphere = new Sphere(new Vector3(), Infinity)
-        const pts = new Points(geo, pointMaterialSets[name as PointPool][r < RUN_CAP * 2 ? 0 : 2]!)
+        const pts = new Points(geo, pointMaterialSets[name as PointPool][Math.floor(r / RUN_CAP)]!)
         pts.frustumCulled = false
         pts.renderOrder = floraRenderOrder(name)
         pts.onBeforeRender = beforePoint
@@ -267,7 +269,7 @@ export function createVegetationPools(
     const runs: MeshRun[] = []
     for (let r = 0; r < RUN_CAP * GROUPS; r++) {
       runs.push(createMeshRun(r === 0 ? base : shareGeometry(base),
-        meshMaterialSets[name as MeshPool][r < RUN_CAP * 2 ? 0 : 2]!, mats[0]!, cols[0]!, /Near|Mid/.test(name) ? impostors.shoot : undefined))
+        meshMaterialSets[name as MeshPool][Math.floor(r / RUN_CAP)]!, mats[0]!, cols[0]!, /Near|Mid/.test(name) ? impostors.shoot : undefined))
       runs[r]!.mesh.renderOrder = floraRenderOrder(name)
       if (r > 0) {
         runs[r]!.mesh.visible = false
@@ -278,6 +280,24 @@ export function createVegetationPools(
     pools[name] = runs[0]!.mesh
     group.add(runs[0]!.mesh)
   }
+
+  /**
+   * 什麼都不畫，只讓 three 每幀替它檢查屬性：兩份緩衝都掛在這裡，沒掛上的那一份才能在換上去
+   * 之前先分幾幀送到顯示卡（見 `vegetationRebuild.ts`）。材質看不見時 three 照樣更新屬性
+   */
+  const carrier = new Points(new BufferGeometry(), new PointsMaterial({ visible: false }))
+  carrier.geometry.setAttribute('position', new BufferAttribute(new Float32Array(3), 3))
+  carrier.frustumCulled = false
+  carrier.geometry.setDrawRange(0, 0)
+  carrier.renderOrder = floraRenderOrder(POOL_NAMES[0]!)
+  for (const name of POOL_NAMES) for (let sd = 0; sd < 2; sd++) {
+    if (IS_POINT[name]) altPt[name]![sd]!.forEach((a, k) => carrier.geometry.setAttribute(`${name}${sd}${k}`, a))
+    else {
+      carrier.geometry.setAttribute(`${name}${sd}0`, new InterleavedBufferAttribute(altMat[name]![sd]!, 4, 0))
+      carrier.geometry.setAttribute(`${name}${sd}1`, new InterleavedBufferAttribute(altCol[name]![sd]!, 3, 0))
+    }
+  }
+  pools[POOL_NAMES[0]!].add(carrier)
 
   // ── 剔除用的區段表 ────────────────────────────────────
   /**
@@ -453,6 +473,8 @@ export function createVegetationPools(
     disposeFloraGeometries(geometries)
     for (const m of meshList) m.dispose()
     impostors.dispose()
+    carrier.geometry.dispose()
+    carrier.material.dispose()
     for (const m of pointList) m.dispose()
     for (const name of POOL_NAMES) {
       for (const run of meshRuns[name] ?? []) {
