@@ -117,6 +117,20 @@ export function stepDamageMarks(marks: DamageMark[], dt: number): void {
   }
 }
 
+/** 受擊的紅光剩多少強度時，擦過的白光才開始浮現 */
+export const NEAR_RETURN_INTENSITY = 0.3
+
+/**
+ * 擦過的白光此刻能亮幾成，0..1。受擊的紅光還亮著時是 0，紅光快消失時漸漸回到 1。
+ *
+ * 【為什麼要讓】敵人連續開火時白光一直被補到最亮，紅光只亮半秒，疊在一起就看不出自己被打中。
+ */
+export function nearMarkLevel(damage: readonly DamageMark[]): number {
+  let red = 0
+  for (let i = 0; i < damage.length; i++) red = Math.max(red, damage[i]!.intensity)
+  return Math.max(0, 1 - red / NEAR_RETURN_INTENSITY)
+}
+
 /**
  * 全部清空。
  *

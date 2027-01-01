@@ -1,5 +1,5 @@
 import {
-  angleDelta, damageWindow, markAngle, markOffAxis, DAMAGE_HALF_WIDTH, type DamageMark,
+  angleDelta, damageWindow, markAngle, markOffAxis, nearMarkLevel, DAMAGE_HALF_WIDTH, type DamageMark,
 } from '../damageMarks'
 import type { HudFrame, HudLayout } from '../types'
 
@@ -25,7 +25,7 @@ export const DAMAGE_PEAK_ALPHA = 0.55
  */
 const DAMAGE_COLOR = '255, 42, 32'
 
-/** 子彈擦過的白光：最亮處的 alpha。比受擊淡，兩個同時亮的時候紅的蓋過它 */
+/** 子彈擦過的白光：最亮處的 alpha。受擊的紅光亮著時不畫（`nearMarkLevel`） */
 export const NEAR_PEAK_ALPHA = 0.3
 const NEAR_COLOR = '255, 255, 255'
 
@@ -82,7 +82,8 @@ const B: BorderPoint = { x: 0, y: 0, dx: 0, dy: 0 }
 export function drawDamageEdge(
   ctx: CanvasRenderingContext2D, L: HudLayout, f: HudFrame,
 ): void {
-  drawEdge(ctx, L, f.nearMarks, NEAR_COLOR, NEAR_PEAK_ALPHA)
+  const near = nearMarkLevel(f.damageMarks)
+  if (near > 0) drawEdge(ctx, L, f.nearMarks, NEAR_COLOR, NEAR_PEAK_ALPHA * near)
   drawEdge(ctx, L, f.damageMarks, DAMAGE_COLOR, DAMAGE_PEAK_ALPHA)
 }
 

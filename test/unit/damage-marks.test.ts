@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { DEG } from '../../src/core/math'
 import {
   angleDelta, damageWindow, markAngle, markOffAxis,
-  createDamageMarks, pushDamageMark, stepDamageMarks, resetDamageMarks,
-  DAMAGE_HALF_WIDTH, DAMAGE_MARK_CAPACITY, DAMAGE_MARK_SECONDS,
+  createDamageMarks, pushDamageMark, stepDamageMarks, resetDamageMarks, nearMarkLevel,
+  DAMAGE_HALF_WIDTH, DAMAGE_MARK_CAPACITY, DAMAGE_MARK_SECONDS, NEAR_RETURN_INTENSITY,
   type DamageMark,
 } from '../../src/hud/damageMarks'
 
@@ -202,5 +202,28 @@ describe('痕跡池', () => {
     pushDamageMark(marks, -1, 0, 0)
     resetDamageMarks(marks)
     expect(live(marks).length).toBe(0)
+  })
+})
+
+describe('nearMarkLevel：紅光亮著時白光讓開', () => {
+  it('沒中彈時白光照常', () => {
+    expect(nearMarkLevel(createDamageMarks())).toBe(1)
+  })
+
+  it('剛中彈不畫白光，紅光快消失時漸漸回來', () => {
+    const marks = createDamageMarks()
+    pushDamageMark(marks, 1, 0, 0)
+    expect(nearMarkLevel(marks)).toBe(0)
+    marks[0]!.intensity = NEAR_RETURN_INTENSITY
+    expect(nearMarkLevel(marks)).toBe(0)
+    marks[0]!.intensity = NEAR_RETURN_INTENSITY / 2
+    expect(nearMarkLevel(marks)).toBeCloseTo(0.5, 6)
+  })
+
+  it('有幾個方向的紅光時看最亮的那一個', () => {
+    const marks = createDamageMarks()
+    marks[2]!.intensity = 0.1
+    marks[4]!.intensity = 1
+    expect(nearMarkLevel(marks)).toBe(0)
   })
 })
