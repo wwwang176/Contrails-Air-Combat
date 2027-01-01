@@ -28,6 +28,8 @@ const VERTS = GRID * GRID
 const PER_FRAME = 2
 /** 載入時先備好幾架份的網格 */
 const READY = 12
+/** 載入時空跑幾次 */
+const REHEARSALS = 40
 const QUEUE = 64
 /** 離鏡頭多遠就不畫，m。這時候最大的彈孔也只剩一兩個像素 */
 const RANGE = 320
@@ -279,7 +281,7 @@ export interface BulletHoles {
   readonly object: Object3D
   /** 座艙那一趟用的材質：同一份材質輪流在兩個燈數不同的場景裡畫，每一幀要重算兩次該用哪支程式 */
   readonly pitMaterial: MeshStandardMaterial
-  /** 先整理好這個機種的外殼。載入時呼叫；沒做的話第一次中彈那一幀多花幾毫秒 */
+  /** 先整理好這個機種的外殼。載入時呼叫；沒做的話第一次中彈那一幀多花幾毫秒。不留下彈孔 */
   prepare(id: string, group: Object3D): void
   /**
    * 一發打中飛機。位置與來彈方向（指回射手）是世界座標；要在命中的那一個物理子步呼叫，飛機的姿態才對得上。
@@ -456,9 +458,28 @@ export function createBulletHoles(modelOf: (c: Combatant) => Object3D | null): B
       // 掛在機翼邊緣外面的那一角淡掉
       color.setXYZW(k, 1, 1, 1, found ? 1 : 0)
     }
-    pos.needsUpdate = nor.needsUpdate = uv.needsUpdate = color.needsUpdate = true
+    // 只傳這一個洞的那一段：整份重傳會讓顯示卡隔幾幀停下來等一次
+    for (const a of [pos, nor, uv, color]) {
+      a.addUpdateRange(at * a.itemSize, VERTS * a.itemSize)
+      a.needsUpdate = true
+    }
     g.setDrawRange(0, patch.count * (GRID - 1) * (GRID - 1) * 6)
     return true
+  }
+
+  let rehearsed = false
+  /** 往一個不在場景裡的空物件貼幾個再收掉。這段程式整場第一次執行時還沒編譯，不先跑過，第一次中彈那一幀會多花幾毫秒 */
+  function rehearse(id: string): void {
+    rehearsed = true
+    const nobody = new Group(), from = serial
+    for (let k = 0; k < REHEARSALS; k++) {
+      P.set(0, 0, k / REHEARSALS * 4 - 2)
+      D.set(0.3, -1, -0.3).normalize()
+      place(nobody, id, 20)
+    }
+    serial = from
+    const i = used.findIndex((u) => u.owner === nobody)
+    if (i >= 0) release(i)
   }
 
   return {
@@ -467,6 +488,7 @@ export function createBulletHoles(modelOf: (c: Combatant) => Object3D | null): B
     prepare(id, group) {
       skinOf(id, group)
       if (spare.length + used.length < READY) spare.push(makePatch())
+      if (!rehearsed) rehearse(id)
     },
     hit(victim, x, y, z, dx, dy, dz, caliber) {
       if (waiting === QUEUE) return

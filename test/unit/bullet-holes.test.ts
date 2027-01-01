@@ -56,6 +56,16 @@ describe('飛機蒙皮上的彈孔', () => {
     expect(holes.count).toBe(0)
   })
 
+  it('載入時的空跑不留洞，也不動到那一架的模型', () => {
+    const { holes, group, shoot } = setup()
+    const kids = group.children.length
+    holes.prepare(P51D.id, group)
+    expect(holes.count).toBe(0)
+    expect(group.children.length).toBe(kids)
+    shoot(new Vector3(2.5, 30, 0), new Vector3(2.5, 0.5, 0))
+    expect(holes.count).toBe(1)
+  })
+
   it('一架有上限，滿了換掉最舊的', () => {
     const { holes, shoot } = setup()
     for (let i = 0; i < HOLES_PER_PLANE + 5; i++) shoot(new Vector3(2 + i * 0.02, 30, 0), new Vector3(2 + i * 0.02, 0.5, 0))
