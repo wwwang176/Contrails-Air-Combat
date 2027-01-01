@@ -14,10 +14,7 @@ import Stats from 'three/addons/libs/stats.module.js'
  *
  * 【它走的是遊戲的那條路徑】`createScene` ＋ `createTerrain('leuna', gfx)` ＋
  * `applyTimeOfDay`，與 `main.ts` 相同 —— 地形自己建 clipmap、自己換材質，
- * 這裡只拿 `terrain.fieldClip` 來切模式與讀統計。
- *
- * 【三個模式是同一個 program】算式／純貼圖／內圈算式＋貼圖差的只有兩個
- * uniform，切換不重編譯、不換材質，A/B 看到的差就是那兩個 uniform 的差。
+ * 這裡只拿 `terrain.fieldClip` 來讀統計。
  *
  * 進入方式：`npm run dev` 之後開 /tools/clipmap.html。
  */
@@ -28,7 +25,7 @@ const ctx = createScene(canvas)
 // 【廠區的佈景與河道】`createTerrain` 是同步的，要先載完
 await preloadTerrainScenery('leuna')
 
-const terrain: Terrain = createTerrain('leuna', { renderer: ctx.renderer, fieldInner: 500, fineRiver: true })
+const terrain: Terrain = createTerrain('leuna', { renderer: ctx.renderer, fineRiver: true })
 ctx.scene.add(terrain.object)
 applyTimeOfDay(ctx, terrain, 'novemberNoon')
 if (terrain.fieldClip === null) throw new Error('洛伊納給了 renderer 卻沒有田色 clipmap')
@@ -74,30 +71,6 @@ canvas.addEventListener('pointermove', (e) => {
 const TARGET = new Vector3()
 
 // ── 面板 ──
-type Mode = 'proc' | 'clip' | 'hybrid'
-const MODES: readonly { id: Mode; name: string }[] = [
-  { id: 'proc', name: '算式' },
-  { id: 'clip', name: '純貼圖' },
-  { id: 'hybrid', name: '內圈算式＋貼圖' },
-]
-let mode: Mode = 'hybrid'
-let inner = 500
-
-const modes = document.getElementById('modes') as HTMLElement
-function selectMode(m: Mode): void {
-  mode = m
-  clipmap.setBypass(m === 'proc')
-  clipmap.setInnerRadius(m === 'hybrid' ? inner : 0)
-  for (const b of Array.from(modes.children)) b.classList.toggle('on', b.id === 'm-' + m)
-}
-for (const m of MODES) {
-  const b = document.createElement('button')
-  b.id = 'm-' + m.id
-  b.textContent = m.name
-  b.addEventListener('click', () => selectMode(m.id))
-  modes.appendChild(b)
-}
-
 const POSES: readonly { name: string; x: number; y: number; z: number; pitch: number }[] = [
   { name: '貼地 250 m', x: 0, y: 250, z: -3500, pitch: -8 },
   { name: '1 km', x: 0, y: 1000, z: -3000, pitch: -22 },
@@ -116,26 +89,6 @@ for (const p of POSES) {
   poses.appendChild(b)
 }
 
-const rows = document.getElementById('rows') as HTMLElement
-{
-  const d = document.createElement('div')
-  d.className = 'row'
-  const l = document.createElement('label')
-  l.textContent = '內圈半徑'
-  const r = document.createElement('input')
-  r.type = 'range'; r.min = '0'; r.max = '2000'; r.step = '50'; r.value = String(inner)
-  const v = document.createElement('span')
-  v.className = 'val'
-  v.textContent = `${inner} m`
-  r.addEventListener('input', () => {
-    inner = Number(r.value)
-    v.textContent = `${inner} m`
-    if (mode === 'hybrid') clipmap.setInnerRadius(inner)
-  })
-  d.append(l, r, v)
-  rows.appendChild(d)
-}
-
 const statsEl = document.getElementById('stats') as HTMLElement
 // 【右上角的 stats.js】每幀更新，點一下切 FPS／MS。左上角面板那一行是一秒平均，
 // 兩者看的是不同的東西：這個看瞬間的抖動，那個看平均
@@ -152,14 +105,11 @@ let secStart = performance.now()
 
 // ── 量測出口 ──
 ;(window as unknown as Record<string, unknown>)['__cam'] = placeCamera
-;(window as unknown as Record<string, unknown>)['__mode'] = (m: Mode): void => selectMode(m)
 ;(window as unknown as Record<string, unknown>)['__stats'] = () => ({
-  mode, inner, fps, frameMs, ...clipmap.stats,
+  fps, frameMs, ...clipmap.stats,
   cam: [cam.position.x, cam.position.y, cam.position.z],
   lost: ctx.renderer.getContext().isContextLost(),
 })
-
-selectMode('hybrid')
 
 let last = performance.now()
 let elapsed = 0

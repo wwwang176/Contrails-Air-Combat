@@ -91,9 +91,6 @@ function at(dx: number, dz: number): { x: number; z: number } {
  */
 export const PLANT_PAD = { halfX: 750, halfZ: 1500 } as const
 
-/** 墊面的外接圓半徑，m。轉過角度之後「離廠區多遠」只剩這一個軸對齊的量 */
-export const PLANT_PAD_RADIUS = /* @__PURE__ */ Math.hypot(PLANT_PAD.halfX, PLANT_PAD.halfZ)
-
 /**
  * 墊面之外還要這麼寬的一圈不長樹，m。
  *
@@ -343,19 +340,6 @@ export const RAILS: readonly (readonly { x: number; z: number }[])[] = [
     { x: -14500, z: -2000 },
   ],
 ]
-
-/**
- * 佈景的擺法，相對廠區中心。**純佈景**：一顆合併網格，沒有命中盒、不算分。
- * 圓管是三角柱，其餘是盒子與柱體 —— 見 `render/geometry/ground/plantScenery.ts`。
- */
-export const PLANT_SCENERY = {
-  /** 圍牆：沿墊面四周，門口留空。每一段 60 m */
-  wall: { height: 2.5, segment: 60, gate: 24 },
-  /** 沙包：砲位周圍一圈 */
-  sandbags: { radius: 6, count: 12 },
-  /** 電線桿：沿連外道路 */
-  poles: { spacing: 40, height: 8 },
-} as const
 
 /**
  * 巷道的中心線，相對廠區中心。`x` 是縱向（沿 Z 走）的巷、`z` 是橫向的。

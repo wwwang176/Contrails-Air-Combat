@@ -12,8 +12,8 @@ import { createDrawnTiles } from '../../src/render/drawnTiles'
 /** 建構時只問非等向的上限；烘圖要到 `update` 才碰 GL */
 const RENDERER = { capabilities: { getMaxAnisotropy: () => 1 } } as unknown as WebGLRenderer
 
-/** 地面材質的片段著色器與 uniform（跑一次它的 onBeforeCompile） */
-function compiled(tree: boolean): { frag: string, uniforms: Record<string, { value: unknown }> } {
+/** 地面材質的著色器與 uniform（跑一次它的 onBeforeCompile） */
+function compiled(tree: boolean): { vert: string, frag: string, uniforms: Record<string, { value: unknown }> } {
   const shade = createViewShade('lateAutumn')
   const drawnTiles = createDrawnTiles()
   const clip = createFieldClipmap(RENDERER, {
@@ -31,7 +31,7 @@ function compiled(tree: boolean): { frag: string, uniforms: Record<string, { val
   clip.dispose()
   shade.dispose()
   drawnTiles.dispose()
-  return { frag: shader.fragmentShader, uniforms: shader.uniforms }
+  return { vert: shader.vertexShader, frag: shader.fragmentShader, uniforms: shader.uniforms }
 }
 
 describe('田色的樹冠份量（fieldTree）', () => {
@@ -82,43 +82,21 @@ describe('烘進地面的林子照點的算式畫', () => {
   })
 
   /** 【份量照顏色的權重混】少跟一步的話，那一層的交界會出現接縫 */
-  it('份量與顏色同一套權重：中圖、近圖、最外層、內圈的算式都跟著混', () => {
+  it('份量與顏色同一套權重：中圖、近圖、最外層都跟著混', () => {
     const { frag } = compiled(true)
     expect(frag).toContain('ts *= 1.0 - drawn;')
     expect(frag).toContain('ts *= tN;')
     expect(frag).toContain('ts = mix(ts, hs, tF);')
     expect(frag).toContain('hs = mix(hS, bs, f);')
     expect(frag).toContain('bs = mix(textureGrad(uBackS, fract(qB), dBx, dBy).rg, avgS, tA);')
-    expect(frag).toContain('s = proc ? mix(s, ts, tIn) : ts;')
-    expect(frag).toContain('if (proc) { c = fieldColorAt(w); s = fieldTree * 0.500; }')
+    expect(frag).toContain('vec2 s = ts;')
   })
 
-  it('表預設在頂點查；可以切到像素查，切換時程式的鍵跟著換', () => {
-    const shade = createViewShade('lateAutumn')
-    const clip = createFieldClipmap(RENDERER, {
-      season: 'lateAutumn', near: FIELD_CLIP_NEAR, far: FIELD_CLIP_FAR, viewShade: shade,
-    })
-    const run = (): { vert: string, frag: string } => {
-      const shader = {
-        uniforms: {} as Record<string, { value: unknown }>,
-        vertexShader: ShaderLib.standard.vertexShader,
-        fragmentShader: ShaderLib.standard.fragmentShader,
-      }
-      clip.material.onBeforeCompile(shader as never, undefined as never)
-      return { vert: shader.vertexShader, frag: shader.fragmentShader }
-    }
-    expect(clip.canopyLookup()).toBe(false)
-    const vx = run()
-    expect(vx.vert).toContain('vCanopyKB = viewShade(0.0, toCam);')
-    expect(vx.frag).toContain('uCanopyBroad * vCanopyKB')
-    const keyVx = clip.material.customProgramCacheKey()
-    expect(clip.canopyLookup(true)).toBe(true)
-    const px = run()
-    expect(px.vert).not.toContain('vCanopyKB')
-    expect(px.frag).toContain('uCanopyBroad * viewShade(0.0, toCam)')
-    expect(clip.material.customProgramCacheKey()).not.toBe(keyVx)
-    clip.dispose()
-    shade.dispose()
+  it('表在頂點查，像素只讀內插的值', () => {
+    const { vert, frag } = compiled(true)
+    expect(vert).toContain('vCanopyKB = viewShade(0.0, toCam);')
+    expect(frag).toContain('uCanopyBroad * vCanopyKB')
+    expect(frag).not.toContain('viewShade(')
   })
 
   it('樹冠那一份換成點的光、不反光', () => {

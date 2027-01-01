@@ -4,7 +4,7 @@ const OCC_CELL = 32
 const OCC_MAX = 36
 
 /**
- * 已經佔掉的圓。**所有聚落共用一份**（`settlementFlora`）—— 相鄰的村可以只隔
+ * 已經佔掉的圓。**所有聚落共用一份**（`settlementLayout`）—— 相鄰的村可以只隔
  * 三四百公尺。依格分桶：鎮上幾千棟，逐一比對是平方的。
  */
 export class Occupancy {

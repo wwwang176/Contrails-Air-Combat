@@ -51,7 +51,7 @@ export function buildSettlementGround(
  * 跨過窄街染到隔壁的街廓。多邊形跟著街廓的邊走，烘進貼圖時邊是準的。
  *
  * 【不與地形共平面】多邊形的邊不在地形的格線上，坡地上中間會沉一點。平常整顆
- * 烘進田色貼圖（`terrain.ts`），只在旁路時畫
+ * 烘進田色貼圖（`terrain.ts`），網格只在沒有 GPU 貼圖時畫
  */
 export function buildGreens(sample: HeightSampler, greens: readonly GreenPatch[]): Mesh {
   const pos: number[] = []

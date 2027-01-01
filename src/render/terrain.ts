@@ -387,7 +387,7 @@ function createInlandTerrain(
   const clipmap = gfx === undefined ? null : createFieldClipmap(gfx.renderer, {
     season, candidates: ground.candidates, ...(site === undefined ? {} : { site }), open,
     near: FIELD_CLIP_NEAR, far: FIELD_CLIP_FAR, horizon: FIELD_CLIP_HORIZON, backdrop: FIELD_CLIP_BACKDROP,
-    innerRadius: gfx.fieldInner, detail: true,
+    detail: true,
     ...(drawnTiles === undefined ? {} : { mid: FIELD_CLIP_MID, drawnTiles }),
     // 草原的遠處沒有樹冠色（林帶是另一個顏色），不多烘那一張
     ...(steppe ? {} : { viewShade }),
@@ -490,7 +490,7 @@ function createInlandTerrain(
   if (clipmap !== null && roofs !== null) {
     for (const m of dressing?.baked ?? []) {
       clipmap.addOverlay(m.geometry, true, false, m.userData['ground'] as OverlayGround | undefined)
-      clipmap.replaces(m)
+      m.visible = false
     }
     // 草原的沖溝：不透明的溝帶蓋掉底下的田與路，再把凹路穿過溝的地方補回去（渡口）。先進
     // `villageGeometry`，下面那一圈照次序烘，所以在最底（村的菜園與支路壓過它）

@@ -18,8 +18,7 @@
       #panel { top: 12px; left: 12px; width: 330px; max-height: calc(100vh - 110px); overflow-y: auto; }
       #panel h1 { margin: 0 0 4px; font-size: 14px; color: #9fc8e5; }
       #panel p { margin: 0 0 10px; color: #8ea7ba; }
-      #quality { display: grid; grid-template-columns: 1fr; gap: 6px; }
-      #tabs, #upsample, #lighting, #camera-smoke {
+      #tabs, #lighting, #camera-smoke {
         display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px;
       }
       #tabs { margin: 0 0 10px; }
@@ -75,16 +74,7 @@
         <button data-time="night">夜間</button>
         <button data-time="novemberNoon">十一月正午</button>
       </div>
-      <div class="label">煙霧解析度</div>
-      <div id="quality">
-        <button data-scale="1">原始解析度（100% 像素）</button>
-        <button data-scale="0.5" class="on">半邊長（25% 像素）</button>
-        <button data-scale="0.25">四分之一邊長（6.25% 像素）</button>
-      </div>
-      <div id="upsample">
-        <button data-depth="false">普通雙線性</button>
-        <button data-depth="true" class="on">深度感知</button>
-      </div>
+      <div class="label">煙霧光照</div>
       <div id="lighting">
         <button data-lighting="false">原始顏色</button>
         <button data-lighting="true" class="on">日照＋自遮蔽</button>

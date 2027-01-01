@@ -114,23 +114,15 @@ describe('圖形診斷', () => {
   it('讀取最新繪製統計，clipmap 操作跟著地形切換並回傳統計複本', () => {
     const { source, probe } = fixture()
     expect(probe.__fieldClip()).toBeNull()
-    expect(probe.__fieldBake()).toBeNull()
-    expect(probe.__canopyPerPixel(true)).toBeNull()
     const clip = {
       stats: { recentres: 1, pieces: 2, texels: 3 },
-      setInnerRadius: vi.fn(), setFineRadius: vi.fn(),
-      benchFarBake: vi.fn(() => 12.5),
-      canopyLookup: vi.fn((on?: boolean) => on ?? false),
+      setFineRadius: vi.fn(),
     }
     source.terrain.mockReturnValue({ object: new Group(), fieldClip: clip })
-    expect(probe.__canopyPerPixel(true)).toBe(true)
-    expect(clip.canopyLookup).toHaveBeenCalledWith(true)
     const stats = probe.__fieldClip(500)
-    expect(clip.setInnerRadius).toHaveBeenCalledWith(500)
+    expect(clip.setFineRadius).toHaveBeenCalledWith(500)
     expect(stats).toEqual(clip.stats)
     expect(stats).not.toBe(clip.stats)
-    expect(probe.__fieldBake(false)).toBe(12.5)
-    expect(clip.benchFarBake).toHaveBeenCalledWith(false)
     source.renderer.info.render.calls = 99
     expect(probe.__renderInfo()).toEqual({
       calls: 99, triangles: 20, programs: 2,

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { PointLight, Texture } from 'three'
-import { LOW_RES_TRANSPARENCY_LAYER } from '../../src/render/lowResTransparency'
 import {
   createFlareLights, FLARE_LIGHT_COUNT, flareBrightness, flareFlicker,
 } from '../../src/render/flares'
@@ -28,7 +27,7 @@ describe('照明彈的光', () => {
     expect(found.length).toBeGreaterThan(0)
     for (const l of found) {
       expect(l.layers.isEnabled(0)).toBe(true)
-      expect(l.layers.isEnabled(LOW_RES_TRANSPARENCY_LAYER)).toBe(true)
+      expect(l.layers.isEnabled(1)).toBe(true)
     }
   })
 

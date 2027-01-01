@@ -873,14 +873,6 @@ export function settlementPlacements(
  */
 const NO_PLACEMENTS: readonly Placement[] = []
 
-/** 全部聚落的建築與樹，當成一個散佈器 */
-export function settlementFlora(
-  places: readonly Place[], avoid: (x: number, z: number) => boolean,
-  eastOfSaale: (x: number, z: number) => boolean,
-): FloraSource {
-  return settlementLayout(places, avoid, eastOfSaale).flora
-}
-
 /**
  * 全部聚落的建築與樹（`flora`，散佈器）、鋪草色的街廓（`greens`，給
  * `buildSettlementGround`）、鎮上的街（`streets`，給 `buildStreets`）與村裡的院子（`yards`，給

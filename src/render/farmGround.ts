@@ -91,7 +91,7 @@ export function createFarmGround(
   field: HeightFieldData, season: Season = 'summer', site?: SiteLayout, open = false,
 ): {
   object: Object3D
-  /** 區塊候選表。田色 clipmap 烘圖與內圈的算式共用它，才不必再建一份 */
+  /** 區塊候選表。田色 clipmap 烘圖共用它，才不必再建一份 */
   candidates: { texture: DataTexture; table: RegionCandidates }
   setMaterial(material: MeshStandardMaterial): void
   dispose(): void

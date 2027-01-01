@@ -9,12 +9,11 @@ import {
 const RENDERER = { capabilities: { getMaxAnisotropy: () => 1 } } as unknown as WebGLRenderer
 
 /** 地面材質的片段著色器與 uniform（跑一次它的 onBeforeCompile） */
-function compiled(horizon: boolean, backdrop = false): {
+function compiled(backdrop = false): {
   frag: string, uniforms: Record<string, { value: unknown }>
 } {
   const clip = createFieldClipmap(RENDERER, {
-    season: 'summer', near: FIELD_CLIP_NEAR, far: FIELD_CLIP_FAR,
-    ...(horizon ? { horizon: FIELD_CLIP_HORIZON } : {}),
+    season: 'summer', near: FIELD_CLIP_NEAR, far: FIELD_CLIP_FAR, horizon: FIELD_CLIP_HORIZON,
     ...(backdrop ? { backdrop: FIELD_CLIP_BACKDROP } : {}),
   })
   const shader = {
@@ -29,37 +28,22 @@ function compiled(horizon: boolean, backdrop = false): {
 
 describe('田色 clipmap 的遠處', () => {
   /**
-   * 【有最外層就不走算式】遠圖窗外逐像素算的田格沒有過濾，15 km 外是閃爍的鋸齒，
-   * 而且那一圈是地面最貴的一段。算式只剩旁路與內圈
+   * 遠圖窗外逐像素算的田格沒有過濾，15 km 外是閃爍的鋸齒，而且那一圈是地面最貴的一段
    */
-  it('有最外層：遠圖窗外讀最外層的貼圖，再外面是它的平均色', () => {
-    const { frag, uniforms } = compiled(true)
-    expect(frag).toContain('bool proc = uBypass > 0.5 || tIn < 1.0;')
-    expect(frag).toContain('bool tex = uBypass < 0.5 && tIn > 0.0;')
+  it('遠圖窗外讀最外層的貼圖，再外面是它的平均色', () => {
+    const { frag, uniforms } = compiled()
     expect(frag).toContain('horizonColourAt(qH, dHx, dHy, eH)')
     // 平均色讀最小一級 mipmap：2048² 是第 11 級
     expect(frag).toContain('textureLod(uHor, vec2(0.5), uHorTop)')
     expect(uniforms['uHorTop']!.value).toBe(Math.log2(FIELD_CLIP_HORIZON.size))
   })
 
-  /** 【用不到就不編進去】整段田色算式留在著色器裡，不執行也讓地面貴上一倍多，而且看畫面看不出來 */
-  it('遊戲用的設定把逐像素算田色寫成編譯期的否；切到旁路才編回來', () => {
-    const clip = createFieldClipmap(RENDERER, {
-      season: 'summer', near: FIELD_CLIP_NEAR, far: FIELD_CLIP_FAR, horizon: FIELD_CLIP_HORIZON, detail: true,
-    })
-    const frag = (): string => {
-      const shader = { uniforms: {}, vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader }
-      clip.material.onBeforeCompile(shader as never, undefined as never)
-      return shader.fragmentShader
-    }
-    const key = clip.material.customProgramCacheKey()
-    expect(frag()).toContain('const bool proc = false;')
-    clip.setBypass(true)
-    expect(frag()).toContain('bool proc = uBypass > 0.5')
-    expect(clip.material.customProgramCacheKey()).not.toBe(key)
-    clip.setBypass(false)
-    expect(frag()).toContain('const bool proc = false;')
-    clip.dispose()
+  /** 【一律讀貼圖】田色的算式呼叫一次，就算不執行也讓地面貴上一倍多，而且看畫面看不出來 */
+  it('地面不逐像素算田色', () => {
+    const { frag } = compiled(true)
+    const main = frag.slice(frag.indexOf('void main()'))
+    expect(main).toContain('vFarmWorld')
+    expect(main).not.toContain('fieldColorAt')
   })
 
   /**
@@ -67,7 +51,7 @@ describe('田色 clipmap 的遠處', () => {
    * 疊圖跟著淡掉的話，鎮會在窗緣先消失再跳出來
    */
   it('淡成平均色時，疊圖覆蓋的地方不淡', () => {
-    const { frag } = compiled(true)
+    const { frag } = compiled()
     expect(frag).toContain('float keep = clamp(h.a * 4.0, 0.0, 1.0);')
     expect(frag).toContain('smoothstep(1.0 - uEdgeBlend, 1.0, eH) * (1.0 - keep)')
   })
@@ -115,7 +99,7 @@ describe('田色 clipmap 的遠處', () => {
 
   /** 【有遠景層】最外層外讀遠景層，平均色改取遠景層的，兩個交界以鏡頭為圓心 */
   it('有遠景層：最外層外讀遠景層，平均色取它的', () => {
-    const { frag, uniforms } = compiled(true, true)
+    const { frag, uniforms } = compiled(true)
     expect(frag).toContain('if (eH >= 1.0) return backdropColourAt(qB, dBx, dBy, rCam);')
     expect(frag).toContain('textureLod(uBack, vec2(0.5), uBackTop)')
     expect(frag).toContain('smoothstep(uHorFade.x, uHorFade.y, rCam) * (1.0 - keep)')
@@ -123,10 +107,4 @@ describe('田色 clipmap 的遠處', () => {
     expect(uniforms['uBackTop']!.value).toBe(Math.log2(FIELD_CLIP_BACKDROP.size))
   })
 
-  it('沒有最外層：遠圖窗外照舊走算式', () => {
-    const { frag } = compiled(false)
-    expect(frag).toContain('bool proc = uBypass > 0.5 || tIn < 1.0 || eF >= 1.0;')
-    expect(frag).toContain('bool tex = uBypass < 0.5 && tIn > 0.0 && eF < 1.0;')
-    expect(frag).not.toContain('horizonColourAt')
-  })
 })

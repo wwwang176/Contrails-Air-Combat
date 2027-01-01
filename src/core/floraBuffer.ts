@@ -26,7 +26,7 @@ export const enum FloraKind {
  * 面寬與樓高的倍率怎麼存：一個位元組，`值 / SHAPE_ONE` 就是倍率（0～3.98）。
  * 樹一律是 1。
  *
- * 【為什麼是位元組不是浮點】tile 快取是 `MAX_PER_TILE × TILE_CACHE` 格，兩個
+ * 【為什麼是位元組不是浮點】tile 快取是 `MAX_PER_TILE × 快取格數`，兩個
  * 浮點要多 6.4 MB，兩個位元組只多 1.6 MB；倍率只要 1/64 的精度。
  */
 export const SHAPE_ONE = 64

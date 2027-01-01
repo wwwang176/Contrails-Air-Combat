@@ -20,14 +20,6 @@ const BOMB_GAP = 2.2
 const BOMB_PER_ROW = 10
 const BOMB_ROW_GAP = 4
 
-export const DUMP_SIZE = {
-  bombDump: {
-    x: (BOMB_PER_ROW - 1) * BOMB_GAP + BOMB_R * 2,
-    y: 0.5 + BOMB_R,
-    z: 2 * BOMB_ROW_GAP + BOMB_LEN,
-  },
-} as const
-
 const DRUM_OLIVE = 0x3d4a3a
 const DRUM_DARK = 0x2f3330
 const DRUM_FADED = 0x5a5f4c

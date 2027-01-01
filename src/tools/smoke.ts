@@ -37,11 +37,6 @@ import {
 } from '../render/groundFires'
 import { createImpacts } from '../world/events'
 import { hash01 } from '../core/hash'
-import {
-  createLowResTransparencyPass,
-  useLowResTransparency,
-  type TransparencyScale,
-} from '../render/lowResTransparency'
 import { addSmokeLighting } from '../render/smokeLighting'
 import { assetUrl } from '../core/asset'
 import { createCameraSmoke } from '../render/cameraSmoke'
@@ -94,12 +89,6 @@ const tabButtons = Array.from(
 const timeButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>('[data-time]'),
 )
-const qualityButtons = Array.from(
-  document.querySelectorAll<HTMLButtonElement>('[data-scale]'),
-)
-const depthButtons = Array.from(
-  document.querySelectorAll<HTMLButtonElement>('[data-depth]'),
-)
 const lightingButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>('[data-lighting]'),
 )
@@ -125,7 +114,6 @@ const smokeLighting = addSmokeLighting(
   ctx.lights.sun.color,
   ctx.lights.sun.intensity,
 )
-useLowResTransparency(smoke.object)
 ctx.scene.add(smoke.object)
 
 // 航空炸彈頁籤使用遊戲真正的「火球 → 交棒煙」鏈，另加配方本身噴出的煙。
@@ -162,9 +150,6 @@ const burnSmokeLighting = addSmokeLighting(
   ctx.lights.sun.color,
   ctx.lights.sun.intensity,
 )
-useLowResTransparency(blastEmber.object)
-useLowResTransparency(blastSmoke.object)
-useLowResTransparency(burnSmoke.object)
 ctx.scene.add(
   blastFire.object,
   blastGlow.object,
@@ -184,8 +169,6 @@ const blastPools: BlastPools = {
 }
 const groundFire = createGroundFires(1)
 const emitGroundFirePuff = createFirePuff(blastPools, burnSmoke)
-
-const pass = createLowResTransparencyPass(ctx.renderer, 0.5)
 
 const fireMaterial = new MeshBasicMaterial({ color: 0xff7a21 })
 const frontMaterial = new MeshStandardMaterial({
@@ -261,13 +244,6 @@ flyButton.addEventListener('click', () => {
   setAutoFly(!autoFly)
 })
 
-function setScale(scale: TransparencyScale): void {
-  pass.setScale(scale)
-  for (const button of qualityButtons) {
-    button.classList.toggle('on', Number(button.dataset.scale) === scale)
-  }
-}
-
 function setCameraSmoke(enabled: boolean): void {
   cameraSmokeActive = enabled
   // 只重設遮罩歷史，不動煙霧與鏡頭，方便在同一位置比較。
@@ -282,25 +258,6 @@ function setCameraSmoke(enabled: boolean): void {
 for (const button of cameraSmokeButtons) {
   button.addEventListener('click', () => {
     setCameraSmoke(button.dataset.cameraSmoke === 'true')
-  })
-}
-
-for (const button of qualityButtons) {
-  button.addEventListener('click', () => {
-    setScale(Number(button.dataset.scale) as TransparencyScale)
-  })
-}
-
-function setDepthAware(enabled: boolean): void {
-  pass.setDepthAware(enabled)
-  for (const button of depthButtons) {
-    button.classList.toggle('on', (button.dataset.depth === 'true') === enabled)
-  }
-}
-
-for (const button of depthButtons) {
-  button.addEventListener('click', () => {
-    setDepthAware(button.dataset.depth === 'true')
   })
 }
 
@@ -480,14 +437,10 @@ function frame(now: number): void {
   controls.update()
   terrain.update(elapsed, ctx.camera.position.x, ctx.camera.position.z)
   if (cameraSmokeActive) cameraSmoke.update(ctx.scene, ctx.camera, wall, wall)
-  pass.render(ctx.scene, ctx.camera)
+  ctx.renderer.render(ctx.scene, ctx.camera)
   if (cameraSmokeActive) cameraSmoke.render(ctx.renderer)
   performanceStats.end()
 
-  const percent = Math.round(pass.scale * pass.scale * 10000) / 100
-  const resolution = pass.scale === 1
-    ? '主畫面完整解析度'
-    : `${pass.width} × ${pass.height}（${percent}% 像素）`
   const smokeLive = activeTab === 'stress'
     ? smoke.live
     : blastSmoke.live + blastEmber.live + burnSmoke.live
@@ -499,16 +452,12 @@ function frame(now: number): void {
     `時段　${activeTime}\n` +
     `近鏡頭煙霧　${cameraSmokeActive ? '淡出＋遮罩' : '原版機制'}\n` +
     (cameraSmokeActive ? `交接 ${cameraSmoke.stats.candidates} 顆／停止繪製 ${cameraSmoke.stats.culled} 顆\n` : '') +
-    `煙霧緩衝　${resolution}\n` +
-    `放大方式　${pass.depthAware ? '深度感知' : '普通雙線性'}\n` +
     `煙霧光照　${smokeLighting.enabled ? '日照＋自遮蔽' : '原始顏色'}`
 
   requestAnimationFrame(frame)
 }
 
 ;(window as unknown as Record<string, unknown>)['__smokeDemo'] = {
-  setScale,
-  setDepthAware,
   setLighting,
   setCameraSmoke,
   setTab,
@@ -516,10 +465,6 @@ function frame(now: number): void {
   triggerBlast,
   get state() {
     return {
-      scale: pass.scale,
-      depthAware: pass.depthAware,
-      width: pass.width,
-      height: pass.height,
       tab: activeTab,
       timeOfDay: activeTime,
       smoke: activeTab === 'stress'
@@ -537,7 +482,6 @@ function frame(now: number): void {
 window.addEventListener('beforeunload', () => {
   cameraSmoke.reset()
   cameraSmoke.dispose()
-  pass.dispose()
   smoke.dispose()
   blastFire.dispose()
   blastGlow.dispose()

@@ -22,7 +22,7 @@ export interface GraphicsDiagnosticsSource {
   readonly terrain: () => {
     readonly object: Object3D
     readonly fieldClip: Pick<
-      NonNullable<Terrain['fieldClip']>, 'stats' | 'setInnerRadius' | 'setFineRadius' | 'benchFarBake' | 'canopyLookup'
+      NonNullable<Terrain['fieldClip']>, 'stats' | 'setFineRadius'
     > | null
     readonly viewShade?: Terrain['viewShade']
   }
@@ -111,24 +111,11 @@ export function createGraphicsDiagnostics(source: GraphicsDiagnosticsSource) {
       return { calls: r.calls, triangles: r.triangles, programs: programs.length, names }
     },
 
-    __fieldClip(inner?: number, fine?: number) {
+    __fieldClip(fine?: number) {
       const c = source.terrain().fieldClip
       if (c === null) return null
-      if (inner !== undefined) c.setInnerRadius(inner)
       if (fine !== undefined) c.setFineRadius(fine)
       return { ...c.stats }
-    },
-
-    __fieldBake(trees = true) {
-      return source.terrain().fieldClip?.benchFarBake(trees) ?? null
-    },
-
-    /**
-     * 烘進地面的林子的表在像素查（true）或在頂點查（false，預設）。同頁 A/B 用：切換時重編
-     * 地面的程式。回傳目前是不是在像素查；沒有田色 clipmap 時是 null
-     */
-    __canopyPerPixel(on?: boolean): boolean | null {
-      return source.terrain().fieldClip?.canopyLookup(on) ?? null
     },
 
     /** 地面的鏡面反射倍率（`matteGround.ts`），0 = 不算、1 = 標準材質原本的。同頁 A/B 用 */

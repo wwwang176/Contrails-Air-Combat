@@ -58,7 +58,7 @@ reflectedLight.indirectSpecular *= uGroundSpecular;
  */
 export function matteGround(material: MeshStandardMaterial): void {
   const compile = material.onBeforeCompile
-  // 【每次重問原本的鍵】材質自己的鍵可能跟著設定變（`fieldClipmap.ts` 的 `canopyLookup`）；
+  // 【每次重問原本的鍵】材質自己的鍵可能跟著設定變；
   // 這裡記死的話換了設定 three 照樣重用舊的程式
   const key = material.customProgramCacheKey.bind(material)
   material.onBeforeCompile = function (shader, renderer) {

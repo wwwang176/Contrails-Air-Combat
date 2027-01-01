@@ -662,7 +662,7 @@ describe('植被引擎', () => {
     v.settle()
     expect(calls).toBeGreaterThan(before)
     // 【圈的大小必須對得上 FLORA_RADIUS】π R² / T² = 1,810。
-    // `TILE_CACHE` 忘了跟著放大的話會卡在快取大小，這一條就紅
+    // 快取格數忘了跟著半徑放大的話會卡在快取大小，這一條就紅
     const want = (Math.PI * FLORA_RADIUS * FLORA_RADIUS) / (TILE_SIZE * TILE_SIZE)
     expect(v.stats.tiles).toBeGreaterThan(want * 0.98)
     expect(v.stats.tiles).toBeLessThan(want * 1.02)

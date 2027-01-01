@@ -131,7 +131,7 @@ export const REBUILD_BUDGET = 10000
  * 單一 tile 最多幾株。**預設值，逐圖可以覆寫。**
  *
  * 農地實測最密的一格是 351 株（整格都是樹林的那種），384 留了一成的餘裕。
- * **這個數字乘上 `TILE_CACHE` 就是 20 MB**，所以餘裕不能隨手放大。
+ * **這個數字乘上快取的格數（`vegetation.ts` 的 `tileCache`，約兩千多格）就是二十幾 MB**，所以餘裕不能隨手放大。
  *
  * 【為什麼要逐圖】群島的島上是高密度的針葉林，一格最多 899 株 —— 而農地
  * 永遠用不到那個空間。兩張圖不會同時存在，所以各給各的最省。
@@ -144,8 +144,8 @@ export const MAX_PER_TILE = 384
  * 一格 250 m 的 tile 是 370 個 13 m 的網格；山頂的樹叢裡樹的接受率接近 1、
  * 灌木 0.7，滿格是 600 株上下。768 留了兩成八的餘裕。
  *
- * 【不隨手加倍】每一格都預配一份緩衝，`TILE_CACHE` 是 2,100 格 —— 768 是
- * 40 MB 的 CPU 記憶體，1,024 就是 54 MB。池那一側整組加倍只要 7 MB，兩者
+ * 【不隨手加倍】每一格都預配一份緩衝，快取是兩千多格 —— 768 是
+ * 四十幾 MB 的 CPU 記憶體，1,024 就再多三分之一。池那一側整組加倍只要 7 MB，兩者
  * 的單價差一個量級。
  */
 export const ISLAND_MAX_PER_TILE = 768
@@ -170,14 +170,6 @@ export const ISLAND_RADIUS = 12000
  * 的空白植被。`test/tools/island-coldstart.probe.ts` 有整張表。
  */
 export const ISLAND_TILES_PER_FRAME = 61
-
-/**
- * 快取幾格。圈內約 1,812 格，多留的是移動時的暫時重疊。
- *
- * 每槽 `MAX_PER_TILE × FLORA_STRIDE × 4` bytes 的資料加 `MAX_PER_TILE` bytes
- * 的種類，2,100 槽約 20.2 MB。全部開場配掉，之後不再配置。
- */
-export const TILE_CACHE = 2100
 
 /**
  * 換級時由舊的一級淡到新的一級要幾秒（真實時間）。只有換級的格會淡；淡化期間不開始

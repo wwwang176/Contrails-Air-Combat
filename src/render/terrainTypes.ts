@@ -11,8 +11,6 @@ import type { ViewShade } from './viewShade'
  */
 export interface TerrainGfx {
   readonly renderer: WebGLRenderer
-  /** 鏡頭周圍多少公尺內的田色仍逐像素算，m。見 `render/quality.ts` 的 `fieldInner` */
-  readonly fieldInner: number
   /** 河面用細緻版。見 `render/quality.ts` 的 `fineRiver` */
   readonly fineRiver: boolean
 }

@@ -484,6 +484,3 @@ function applyRunAltitude(self: Aircraft, profile: StrikeProfile, out: Command):
   out.aimWorld.y = Math.max(-slope, Math.min(slope, (err - RUN_ALT_DAMP * vy) / 400))
   out.aimWorld.normalize()
 }
-
-/** 常用的角度單位，給 profile 寫值用。 */
-export const STRIKE_DEG = DEG

@@ -25,9 +25,8 @@ import { VIEW_SHADE_GLSL, ViewShadeRow, type ViewShade } from './viewShade'
  *
  * 田的顏色由 `fields.ts` 的著色器**每個像素當場算**：區塊種子、田格邊界、樹籬
  * 帶、條紋，廠區再疊距離場。Iris Xe 上那支算式是整層地面成本的七成。這裡把它
- * **烘成兩張跟著鏡頭走的貼圖**，地面改成查貼圖；鏡頭周圍一圈仍走算式，
- * 那一圈的畫質與原本逐位元相同。遠圖外面可以再一層更粗的（`horizon`），再外面
- * 是那一層的平均色 —— 遠處不走算式。
+ * **烘成跟著鏡頭走的貼圖**，地面一律查貼圖。遠圖外面再一層更粗的（`horizon`），再外面
+ * 是那一層的平均色。
  *
  * ## 一層是什麼
  *
@@ -47,6 +46,9 @@ import { VIEW_SHADE_GLSL, ViewShadeRow, type ViewShade } from './viewShade'
  * 兩張 4096² 帶 mipmap 的貼圖就足以讓 ANGLE D3D11 報記憶體不足並丟掉 context，
  * 尺寸由呼叫端負責，見 `docs/superpowers/specs/2026-09-17-field-clipmap-showcase-design.md`。
  */
+
+/** 細紋往外淡掉的寬度，m */
+const FINE_BAND = 100
 
 /** 鏡頭離窗中心超過窗寬的幾分之幾就挪窗 */
 export const RECENTRE_FRACTION = 1 / 8
@@ -219,25 +221,20 @@ export interface FieldClipmapOptions {
   readonly drawnTiles?: DrawnTiles
   /**
    * 遠圖外面再一層，田色與疊圖都烘，遠處的樣子（與遠圖同一種烘法）。遠圖窗外讀它，
-   * 它的窗外讀它的平均色 —— 見地面著色器的 `horizonColourAt`。省略的話遠圖窗外
-   * 走算式，`beyondFar` 的粗網格畫在遠圖外
+   * 它的窗外讀它的平均色 —— 見地面著色器的 `horizonColourAt`
    */
-  readonly horizon?: ClipLevelSpec
+  readonly horizon: ClipLevelSpec
   /**
-   * 最外層外面再一層（要有 `horizon` 才有意義），同一種烘法。有它的話平均色取它的、
+   * 最外層外面再一層，同一種烘法。有它的話平均色取它的、
    * 兩個交界改成以鏡頭為圓心的圓環漸變 —— 見 `outerFades`
    */
   readonly backdrop?: ClipLevelSpec
   /**
-   * 區塊候選表（`farmGround.ts` 建的那一份）。給了的話烘圖與內圈的算式都查表，
+   * 區塊候選表（`farmGround.ts` 建的那一份）。給了的話烘圖的算式查表，
    * 每個片段少比五六顆種子；沒給就走完整的 3×3，答案相同
    */
   readonly candidates?: { texture: DataTexture; table: RegionCandidates }
-  /** 鏡頭周圍走算式的半徑，m。0 = 純貼圖。有 `detail` 時恆為 0：近處的細紋由 `fineRadius` 補 */
-  readonly innerRadius?: number
-  /** 內圈往外漸變到貼圖的寬度，m */
-  readonly innerBand?: number
-  /** 田色查貼圖、只有細紋逐像素補的半徑，m；0 = 不補。沒給是 500。只在 `detail` 有作用 */
+  /** 細紋逐像素補的半徑，m；0 = 不補。沒給是 500。只在 `detail` 有作用 */
   readonly fineRadius?: number
   /**
    * 植被的點用的那一張表（`viewShade.ts`）。給了的話遠處的樣子（遠圖、最外層、遠景層）
@@ -277,8 +274,7 @@ export interface FieldClipmap {
    * （y 不讀）、`color` 是頂點色（線性；四個分量的第四個是不透明度，三個分量的是
    * 1）。`near` 為 false 的不烘近圖（屋頂：近窗裡有真的房子）。加入後每一張整張重烘。
    *
-   * 【內圈也看得到】內圈的田色走算式，讀不到貼圖；烘圖時疊圖寫它的不透明度、田色
-   * 寫 0，內圈照近圖的透明度把疊圖疊回去。
+   * 貼圖的透明度記著疊圖的覆蓋率（田色是 0），最外層淡成平均色時只淡田色。
    *
    * 幾何歸呼叫端，`dispose` 不丟它。
    *
@@ -289,38 +285,18 @@ export interface FieldClipmap {
    * 只在 `detail` 有作用。
    */
   addOverlay(geometry: BufferGeometry, near: boolean, textured?: boolean, ground?: OverlayGround): void
-  /**
-   * 這顆網格已經整顆烘進兩張貼圖（`addOverlay(…, true)`）：平常不畫，旁路時畫
-   */
-  replaces(mesh: Mesh): void
-  /**
-   * 這顆網格只畫在遠圖外面（有最外層時是最外層外面）：窗裡的片段丟掉，旁路時整顆
-   * 不畫（那時 `replaces` 的那一份畫滿全圖）
-   */
+  /** 這顆網格只畫在最外層外面：窗裡的片段丟掉 */
   beyondFar(mesh: Mesh): void
   /** 換時段。有戰場痕跡的地圖把坑壁的明暗烘在田色裡，光線變了就整張重烘；其他地圖沒有作用 */
   setPalette(p: DayPalette): void
   /** 每幀叫，該挪窗就烘 */
   update(camX: number, camZ: number): void
   /**
-   * 這一點的地面由哪一層畫（與地面著色器同一個判斷），給測距工具看。旁路時是算式
+   * 這一點的地面由哪一層畫（與地面著色器同一個判斷），給測距工具看
    */
   layerAt(x: number, z: number): string
-  setInnerRadius(m: number): void
   /** 改 `fineRadius` */
   setFineRadius(m: number): void
-  /**
-   * **量測用**：烘遠圖時畫不畫空地的樹點，然後把遠圖整張重烘一次、等 GPU 做完，
-   * 回傳毫秒。同頁 A/B 烘圖的成本用
-   */
-  benchFarBake(trees: boolean): number
-  /** 整支改走算式。A/B 用 —— 兩邊是同一個 program，差的只有一個 uniform */
-  setBypass(on: boolean): void
-  /**
-   * 烘進地面的林子的表在頂點查（預設）還是在像素查；給了就切換（重編地面的程式），回傳目前
-   * 是不是在像素查。沒有樹冠份量（沒給 `viewShade`）時沒有作用
-   */
-  canopyLookup(perPixel?: boolean): boolean
   dispose(): void
 }
 
@@ -411,8 +387,8 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
   const drawn = opts.drawnTiles
   const mid = opts.mid === undefined || drawn === undefined ? null : level(opts.mid)
   const far = level(opts.far, tree)
-  const horizon = opts.horizon === undefined ? null : level(opts.horizon, tree)
-  const backdrop = horizon === null || opts.backdrop === undefined ? null : level(opts.backdrop, tree)
+  const horizon = level(opts.horizon, tree)
+  const backdrop = opts.backdrop === undefined ? null : level(opts.backdrop, tree)
   const stats: FieldClipmapStats = { recentres: 0, pieces: 0, texels: 0 }
   /** 近處的樣子（近圖、中圖）：林地色、細樹籬，`near = false` 的疊圖不烘 */
   const nearLook = (L: Level): boolean => L === near || L === mid
@@ -422,7 +398,7 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
     near.primed = false
     if (mid !== null) mid.primed = false
     far.primed = false
-    if (horizon !== null) horizon.primed = false
+    horizon.primed = false
     if (backdrop !== null) backdrop.primed = false
   }
   renderer.domElement?.addEventListener('webglcontextrestored', onRestored)
@@ -432,7 +408,6 @@ export function createFieldClipmap(renderer: WebGLRenderer, opts: FieldClipmapOp
     uniforms: {
       uCell0: { value: new Vector2() }, uCells: { value: new Vector2() }, uMetres: { value: 1 },
       uBakeFar: { value: 0 },
-      uBakeTrees: { value: 1 },
       ...candUniforms(),
       ...(detail ? groundDetailUniforms(anisotropy) : {}),
     },
@@ -443,9 +418,9 @@ void main() { vWorld = (uCell0 + uv * uCells) * uMetres; gl_Position = vec4(posi
     //
     // 【第二個輸出】three 把這支編成 GLSL 300 es，gl_FragColor 是它宣告的 location 0；
     // 樹冠份量寫 location 1
-    fragmentShader: `varying vec2 vWorld; uniform float uBakeFar; uniform float uBakeTrees;${TREE_OUT(second)}
+    fragmentShader: `varying vec2 vWorld; uniform float uBakeFar;${TREE_OUT(second)}
 ${detail ? `uniform float uMetres;\n${detailGlsl}` : glsl}
-void main() { fieldFar = uBakeFar; fieldTrees = uBakeFar * uBakeTrees; gl_FragColor = vec4(fieldColorAt(vWorld), 0.0);${
+void main() { fieldFar = uBakeFar; fieldTrees = uBakeFar; gl_FragColor = vec4(fieldColorAt(vWorld), 0.0);${
   detail ? `
   if (uDetailOn > 0.5) gl_FragColor.rgb = detailCoarseUnder(gl_FragColor.rgb, vWorld, uMetres, fieldTree);` : ''}${
   second ? ` treeBake = vec4(fieldTree * ${TREE_BAKE_SCALE.toFixed(3)}, 0.0, 0.0);` : ''}${
@@ -536,9 +511,6 @@ void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
   })
   const overlays = new Group()
   bakeScene.add(overlays)
-  /** 烘掉的網格（`replaces`）與只畫在遠圖外的網格（`beyondFar`）；旁路時對調 */
-  const replaced: Mesh[] = []
-  const beyond: Mesh[] = []
 
   const bakePiece = (L: Level, p: TorusPiece, last: boolean): void => {
     for (const o of overlays.children) o.visible = !nearLook(L) || o.userData['near'] === true
@@ -601,19 +573,14 @@ void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
       ...drawn.uniforms,
     }),
     uCam: { value: new Vector2() },
-    uInner: { value: detail ? 0 : opts.innerRadius ?? 500 },
-    uInnerBand: { value: opts.innerBand ?? 100 },
     ...(detail ? { uFine: { value: opts.fineRadius ?? 500 }, uNearInfo: { value: near.rt.textures[1]! } } : {}),
     uEdgeBlend: { value: opts.edgeBlend ?? 0.05 },
-    uBypass: { value: 0 },
-    ...(horizon === null ? {} : {
-      uHor: { value: horizon.rt.texture },
-      uHorCentre: { value: horizon.centre },
-      uHorSpan: { value: horizon.span },
-      // 最小一級 mipmap（1×1）的級數：那一格是整張窗的平均色
-      uHorTop: { value: Math.log2(horizon.n) },
-    }),
-    ...(horizon === null || backdrop === null ? {} : ((): Record<string, { value: unknown }> => {
+    uHor: { value: horizon.rt.texture },
+    uHorCentre: { value: horizon.centre },
+    uHorSpan: { value: horizon.span },
+    // 最小一級 mipmap（1×1）的級數：那一格是整張窗的平均色
+    uHorTop: { value: Math.log2(horizon.n) },
+    ...(backdrop === null ? {} : ((): Record<string, { value: unknown }> => {
       const f = outerFades(horizon.span, backdrop.span)
       return {
         uBack: { value: backdrop.rt.texture },
@@ -625,7 +592,7 @@ void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
     })()),
     ...(shade === undefined ? {} : {
       uFarS: { value: far.rt.textures[1]! },
-      ...(horizon === null ? {} : { uHorS: { value: horizon.rt.textures[1]! } }),
+      uHorS: { value: horizon.rt.textures[1]! },
       ...(backdrop === null ? {} : { uBackS: { value: backdrop.rt.textures[1]! } }),
       ...shade.uniforms,
       uCanopyGrain: { value: grain!.texture },
@@ -635,21 +602,20 @@ void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
       ) },
     }),
   }
-  const horizonDecl = (horizon === null ? ''
-    : 'uniform sampler2D uHor; uniform vec2 uHorCentre; uniform float uHorSpan; uniform float uHorTop;')
+  const horizonDecl = 'uniform sampler2D uHor; uniform vec2 uHorCentre; uniform float uHorSpan; uniform float uHorTop;'
     + (backdrop === null ? ''
       : '\nuniform sampler2D uBack; uniform float uBackSpan; uniform float uBackTop; uniform vec2 uHorFade; uniform vec2 uAvgFade;')
-    + (!tree ? '' : (horizon === null ? '' : '\nuniform sampler2D uHorS;') + (backdrop === null ? '' : '\nuniform sampler2D uBackS;'))
-  const horizonGrad = (horizon === null ? '' : `
+    + (!tree ? '' : '\nuniform sampler2D uHorS;' + (backdrop === null ? '' : '\nuniform sampler2D uBackS;'))
+  const horizonGrad = `
   vec2 qH = w / uHorSpan;
   vec2 dHx = dFdx(qH); vec2 dHy = dFdy(qH);
-  float eH = max(abs(w.x - uHorCentre.x), abs(w.y - uHorCentre.y)) / (0.5 * uHorSpan);`)
+  float eH = max(abs(w.x - uHorCentre.x), abs(w.y - uHorCentre.y)) / (0.5 * uHorSpan);`
     + (backdrop === null ? '' : `
   vec2 qB = w / uBackSpan;
   vec2 dBx = dFdx(qB); vec2 dBy = dFdy(qB);
   float rCam = distance(w, uCam);`)
   /**
-   * 遠圖外的顏色。**有最外層時整圈讀貼圖，不走算式**：
+   * 遠圖外的顏色，整圈讀貼圖：
    *
    * ```
    *   遠圖窗外、最外層窗內   最外層的貼圖（田色與疊圖都烘在裡面，有 mipmap）
@@ -658,7 +624,7 @@ void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
    *   沒有遠景層時           最外層窗外是最外層的平均色，照窗緣漸變
    * ```
    *
-   * 【為什麼不走算式】15 km 外一個像素蓋好幾十公尺，逐像素算的田格與樹籬沒有過濾，
+   * 【為什麼不逐像素算】15 km 外一個像素蓋好幾十公尺，逐像素算的田格與樹籬沒有過濾，
    * 畫出來是閃爍的鋸齒；而那一圈在低空平視時佔畫面不少，算式是地面最貴的一段
    * （洛伊納實測整圈換掉省 1.3～2.1 ms）。
    *
@@ -669,7 +635,7 @@ void main() { gl_FragColor = texture2D(uScarAtlas, vUv);${
   /**
    * 有樹冠份量時同一套取樣與權重多讀第二張，由 `hs` 帶出（存的是乘過 `TREE_BAKE_SCALE` 的值）
    */
-  const horizonColourTree = horizon === null ? '' : backdrop === null ? `
+  const horizonColourTree = backdrop === null ? `
 vec3 horizonColourAt(vec2 qH, vec2 dHx, vec2 dHy, float eH, out vec2 hs) {
   vec3 avg = textureLod(uHor, vec2(0.5), uHorTop).rgb;
   vec2 avgS = textureLod(uHorS, vec2(0.5), uHorTop).rg;
@@ -701,7 +667,7 @@ vec3 horizonColourAt(vec2 qH, vec2 dHx, vec2 dHy, float eH, vec2 qB, vec2 dBx, v
   hs = mix(hS, bs, f);
   return mix(h.rgb, b, f);
 }`
-  const horizonColour = tree ? horizonColourTree : horizon === null ? '' : backdrop === null ? `
+  const horizonColour = tree ? horizonColourTree : backdrop === null ? `
 vec3 horizonColourAt(vec2 qH, vec2 dHx, vec2 dHy, float eH) {
   vec3 avg = textureLod(uHor, vec2(0.5), uHorTop).rgb;
   if (eH >= 1.0) return avg;
@@ -724,17 +690,6 @@ vec3 horizonColourAt(vec2 qH, vec2 dHx, vec2 dHy, float eH, vec2 qB, vec2 dBx, v
   return mix(h.rgb, backdropColourAt(qB, dBx, dBy, rCam), f);
 }`
   const horizonArgs = backdrop === null ? 'qH, dHx, dHy, eH' : 'qH, dHx, dHy, eH, qB, dBx, dBy, rCam'
-  /** 遠圖窗外在不在「算式」那一邊：有最外層時整圈讀貼圖 */
-  const farOutProc = horizon === null ? ' || eF >= 1.0' : ''
-  const farOutTex = horizon === null ? ' && eF < 1.0' : ''
-  /**
-   * 用不到算式時寫成編譯期的常數，編譯器把整段田色算式拿掉。執行期的判斷不夠：那一段很長，
-   * 光是留在著色器裡，不執行也讓每個地面像素貴上一倍多
-   */
-  let bypassed = false
-  const procTest = (): string => detail && horizon !== null && !bypassed
-    ? 'const bool proc = false;'
-    : `bool proc = uBypass > 0.5 || tIn < 1.0${farOutProc};`
   const midDecl = mid === null ? ''
     : 'uniform sampler2D uMid; uniform vec2 uMidCentre; uniform float uMidSpan;\n'
       + 'uniform sampler2D uTreesDrawn; uniform vec2 uTreesOrigin;'
@@ -752,10 +707,7 @@ vec3 horizonColourAt(vec2 qH, vec2 dHx, vec2 dHy, float eH, vec2 qB, vec2 dBx, v
   /** 有畫樹的地方由遠圖換成中圖（近處的樣子） */
   const midMix = mid === null ? ''
     : '\n    if (drawn > 0.0) t = mix(t, textureGrad(uMid, fract(qM), dMx, dMy).rgb, drawn);'
-  const texBlockPlain = horizon === null ? `
-    vec3 t = textureGrad(uFar, fract(qF), dFx, dFy).rgb;${midMix}
-    float tN = smoothstep(1.0 - uEdgeBlend, 1.0, eN);
-    if (tN < 1.0) t = mix(textureGrad(uNear, fract(qN), dNx, dNy).rgb, t, tN);` : `
+  const texBlockPlain = `
     // 【遠圖讀不到的地方不讀】窗外是環面上別處的內容
     float tF = smoothstep(1.0 - uEdgeBlend, 1.0, eF);
     vec3 t = vec3(0.0);
@@ -769,11 +721,7 @@ vec3 horizonColourAt(vec2 qH, vec2 dHx, vec2 dHy, float eH, vec2 qB, vec2 dBx, v
   // 權重衰減；每一處少跟一步，遠圖與最外層的交界就會出現接縫
   const midMixTree = mid === null ? ''
     : '\n    if (drawn > 0.0) { t = mix(t, textureGrad(uMid, fract(qM), dMx, dMy).rgb, drawn); ts *= 1.0 - drawn; }'
-  const texBlockTree = horizon === null ? `
-    vec3 t = textureGrad(uFar, fract(qF), dFx, dFy).rgb;
-    vec2 ts = textureGrad(uFarS, fract(qF), dFx, dFy).rg;${midMixTree}
-    float tN = smoothstep(1.0 - uEdgeBlend, 1.0, eN);
-    if (tN < 1.0) { t = mix(textureGrad(uNear, fract(qN), dNx, dNy).rgb, t, tN); ts *= tN; }` : `
+  const texBlockTree = `
     // 【遠圖讀不到的地方不讀】窗外是環面上別處的內容
     float tF = smoothstep(1.0 - uEdgeBlend, 1.0, eF);
     vec3 t = vec3(0.0);
@@ -795,24 +743,20 @@ vec3 horizonColourAt(vec2 qH, vec2 dHx, vec2 dHy, float eH, vec2 qB, vec2 dBx, v
   // 加上樹冠的光並把那一份的鏡面反射拿掉。`canopyLight`、`canopyMatte` 是全域變數，兩段
   // 之間靠它們傳
   //
-  // 【表在頂點查或在像素查】兩次查表放在像素裡，德 M3 地形 3000 m 往下看多 0.45 ms（Iris Xe）；
-  // 放在頂點、像素之間內插只多 0.06 ms。地面網格密，頂點查的與像素查的看不出差別。
-  // `canopyLookup` 可以同頁切換
-  let perPixel = false
-  const treeDecl = (): string => !tree ? '' : `
+  // 【表在頂點查】兩次查表放在像素裡，德 M3 地形 3000 m 往下看多 0.45 ms（Iris Xe）；
+  // 放在頂點、像素之間內插只多 0.06 ms。地面網格密，兩種看不出差別
+  const treeDecl = !tree ? '' : `
 uniform sampler2D uFarS;
 uniform vec3 uCanopyBroad; uniform vec3 uCanopyCone; uniform vec3 uCanopyGap;
-${perPixel ? VIEW_SHADE_GLSL : 'uniform vec2 uViewSunH; varying vec3 vCanopyKB; varying vec3 vCanopyKC;'}
+uniform vec2 uViewSunH; varying vec3 vCanopyKB; varying vec3 vCanopyKC;
 ${canopyGrainGlsl(grain!.mean)}
 vec3 canopyLight = vec3(0.0);
 float canopyMatte = 0.0;`
-  const canopyK = (row: ViewShadeRow, varying: string): string =>
-    perPixel ? `viewShade(${row.toFixed(1)}, toCam)` : varying
   // 份量 s（乘過 TREE_BAKE_SCALE）→ 闊葉、針葉各自的面積份量；樹籬折成闊葉，最多到 1.27。
   // 覆蓋：點從這個仰角看過去蓋住地面的比例；沒蓋到的是林地。
   // 【哪一種林子】樹林田整塊一個樹種，空地的林子闊葉、針葉固定照 OPEN_CONIFER_SHARE 記
   // （fieldShaders.ts）：兩個分量照那個比例同時有的那一份是空地的林子，點比較稀
-  const treeShade = (): string => !tree ? '' : `
+  const treeShade = !tree ? '' : `
   vec2 share = s / ${TREE_BAKE_SCALE.toFixed(3)};
   float shareSum = share.x + share.y;
   if (shareSum > 1.0e-3) {
@@ -824,19 +768,19 @@ float canopyMatte = 0.0;`
     float grain = canopyGrain(w, dFx * uFarSpan, dFy * uFarSpan, dot(-toCam.xz, uViewSunH) / max(length(toCam.xz), 1.0e-5));
     c = max(c - share.x * BROAD_FAR_COLOR - share.y * CONE_FAR_COLOR, vec3(0.0))
       + (share.x * (1.0 - coverB) + share.y * (1.0 - coverC)) * WOOD_COLOR;
-    canopyLight = (share.x * coverB * uCanopyBroad * ${canopyK(ViewShadeRow.Broad, 'vCanopyKB')}
-      + share.y * coverC * uCanopyCone * ${canopyK(ViewShadeRow.Cone, 'vCanopyKC')}) * grain;
+    canopyLight = (share.x * coverB * uCanopyBroad * vCanopyKB
+      + share.y * coverC * uCanopyCone * vCanopyKC) * grain;
     canopyMatte = clamp(share.x * coverB + share.y * coverC, 0.0, 1.0);
   }`
   const material = new MeshStandardMaterial({ roughness: ROUGHNESS })
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, U, candUniforms(), detail ? groundDetailUniforms(anisotropy) : {})
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vFarmWorld;${tree && !perPixel ? `
+      .replace('#include <common>', `#include <common>\nvarying vec3 vFarmWorld;${tree ? `
 varying vec3 vCanopyKB; varying vec3 vCanopyKC;
 ${VIEW_SHADE_GLSL}` : ''}`)
       .replace('#include <begin_vertex>',
-        `#include <begin_vertex>\nvFarmWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;${tree && !perPixel ? `
+        `#include <begin_vertex>\nvFarmWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;${tree ? `
 {
   vec3 toCam = normalize(cameraPosition - vFarmWorld);
   vCanopyKB = viewShade(${ViewShadeRow.Broad.toFixed(1)}, toCam);
@@ -847,10 +791,9 @@ ${VIEW_SHADE_GLSL}` : ''}`)
 varying vec3 vFarmWorld;
 uniform sampler2D uNear; uniform vec2 uNearCentre; uniform float uNearSpan;
 uniform sampler2D uFar; uniform vec2 uFarCentre; uniform float uFarSpan;
-uniform vec2 uCam; uniform float uInner; uniform float uInnerBand; uniform float uEdgeBlend;
-uniform float uBypass;
+uniform vec2 uCam; uniform float uEdgeBlend;
 ${detail ? 'uniform sampler2D uNearInfo; uniform float uFine;\n' : ''}${midDecl}
-${horizonDecl}${treeDecl()}
+${horizonDecl}${treeDecl}
 ${detail ? detailGlsl + siteWarpGlsl(opts.site) : glsl}
 ${horizonColour}`)
       .replace('#include <color_fragment>', `
@@ -867,38 +810,16 @@ ${horizonColour}`)
   vec2 dFx = ${detail ? 'gx0 / uFarSpan' : 'dFdx(qF)'}; vec2 dFy = ${detail ? 'gy0 / uFarSpan' : 'dFdy(qF)'};${horizonGrad}${midGrad}
   float eN = max(abs(w.x - uNearCentre.x), abs(w.y - uNearCentre.y)) / (0.5 * uNearSpan);
   float eF = max(abs(w.x - uFarCentre.x), abs(w.y - uFarCentre.y)) / (0.5 * uFarSpan);
-  float tIn = uInner <= 0.0 ? 1.0 : smoothstep(uInner - uInnerBand, uInner, distance(w, uCam));
-  ${procTest()}
-  bool tex = uBypass < 0.5 && tIn > 0.0${farOutTex};
-  vec3 c = vec3(0.0);
-  // 算式：旁路、內圈；沒有最外層時還有遠窗外。近窗外、沒有畫樹的地方畫遠處的樣子，
-  // 與遠圖烘的相同；有畫樹的地方與中圖相同。照 drawn 連續變（植被換級淡化時它逐幀走）
-  fieldFar = eN >= 1.0 ? 1.0 - drawn : 0.0;${tree ? `
-  vec2 s = vec2(0.0);
-  if (proc) { c = fieldColorAt(w); s = fieldTree * ${TREE_BAKE_SCALE.toFixed(3)}; }` : `
-  if (proc) c = fieldColorAt(w);`}
-  // 【內圈疊回烘進貼圖的平面】算式裡沒有街、鎮地面、礦坑；貼圖的透明度記著它們。
-  // 近圖外（內圈可以伸出近窗）讀遠圖。
-  // 【不是 mix(c, rgb, a)】過濾過的 rgb 本來就是田色與疊圖照覆蓋率混好的，再乘一次
-  // 覆蓋率，疊圖的邊會淡掉；有兩成五以上就整個用貼圖的顏色
-  if (proc && uBypass < 0.5 && eF < 1.0) {
-    vec4 o = eN < 1.0 ? textureGrad(uNear, fract(qN), dNx, dNy) : textureGrad(uFar, fract(qF), dFx, dFy);${tree ? `
-    float k = clamp(o.a * 4.0, 0.0, 1.0);
-    c = mix(c, o.rgb, k);
-    s = mix(s, eN < 1.0 ? vec2(0.0) : textureGrad(uFarS, fract(qF), dFx, dFy).rg, k);` : `
-    c = mix(c, o.rgb, clamp(o.a * 4.0, 0.0, 1.0));`}
-  }
-  if (tex) {${texBlock}
+${texBlock}
 ${detail ? `
     // 【用沒歪過的座標】紋理跟著歪會捲成大理石紋
     if (uDetailOn > 0.5 && eN < 1.0 && uFine > 0.0) {
       t *= detailBeyond(w0, gx0, gy0, uNearSpan / ${near.n.toFixed(1)});
-      float fine = 1.0 - smoothstep(uFine - uInnerBand, uFine, distance(w0, uCam));
+      float fine = 1.0 - smoothstep(uFine - ${FINE_BAND.toFixed(1)}, uFine, distance(w0, uCam));
       if (fine > 0.0 && detailRead(texelFetch(uNearInfo, ivec2(fract(qN) * ${near.n.toFixed(1)}), 0), w0)) t = detailFine(t, w0, gx0, gy0, fine, fine);
     }` : ''}
-    c = proc ? mix(c, t, tIn) : t;${tree ? `
-    s = proc ? mix(s, ts, tIn) : ts;` : ''}
-  }${treeShade()}
+  vec3 c = t;${tree ? `
+  vec2 s = ts;` : ''}${treeShade}
   diffuseColor.rgb = c;
 }`)
     if (detail) {
@@ -918,8 +839,8 @@ reflectedLight.indirectSpecular *= 1.0 - canopyMatte;`)
   const id = instances++
   material.customProgramCacheKey = () =>
     `field-clipmap:${opts.season}:${opts.site === undefined ? '' : 'site'}:${cand === undefined ? '' : 'cand'}`
-    + `:${opts.open === true ? 'open' : ''}:${horizon === null ? '' : 'horizon'}:${mid === null ? '' : 'mid'}`
-    + `:${tree ? (perPixel ? 'tree-px' : 'tree-vx') : ''}:${detail ? 'detail' : ''}:${bypassed ? 'bypass' : ''}:${id}`
+    + `:${opts.open === true ? 'open' : ''}:${mid === null ? '' : 'mid'}`
+    + `:${tree ? 'tree' : ''}:${detail ? 'detail' : ''}:${id}`
   matteGround(material)
 
   return {
@@ -933,24 +854,16 @@ reflectedLight.indirectSpecular *= 1.0 - canopyMatte;`)
       mesh.userData['near'] = toNear
       overlays.add(mesh)
       far.primed = false
-      if (horizon !== null) horizon.primed = false
+      horizon.primed = false
       if (toNear) {
         near.primed = false
         if (mid !== null) mid.primed = false
       }
     },
-    replaces(mesh) {
-      replaced.push(mesh)
-      mesh.visible = U.uBypass.value > 0.5
-    },
     beyondFar(mesh) {
-      beyond.push(mesh)
-      mesh.visible = U.uBypass.value < 0.5
       const m = mesh.material as MeshStandardMaterial
-      // 有最外層的話它蓋得到的地方地面讀得到疊圖，粗網格只畫在它外面
-      const outer = horizon === null
-        ? { uFarCentre: U.uFarCentre, uFarSpan: U.uFarSpan }
-        : { uFarCentre: { value: horizon.centre }, uFarSpan: { value: horizon.span } }
+      // 最外層蓋得到的地方地面讀得到疊圖，粗網格只畫在它外面
+      const outer = { uOuterCentre: { value: horizon.centre }, uOuterSpan: { value: horizon.span } }
       m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
         Object.assign(shader.uniforms, outer)
         shader.vertexShader = shader.vertexShader
@@ -960,13 +873,12 @@ reflectedLight.indirectSpecular *= 1.0 - canopyMatte;`)
         shader.fragmentShader = shader.fragmentShader
           .replace('#include <common>', `#include <common>
 varying vec2 vBeyondXZ;
-uniform vec2 uFarCentre; uniform float uFarSpan;`)
-          // 與地面著色器同一個判斷：窗內（遠圖的 eF < 1，有最外層時是它的 eH < 1）
-          // 地面讀得到烘好的那一份
+uniform vec2 uOuterCentre; uniform float uOuterSpan;`)
+          // 與地面著色器同一個判斷：窗內（eH < 1）地面讀得到烘好的那一份
           .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 {
   vec2 w = vBeyondXZ;
-  if (max(abs(w.x - uFarCentre.x), abs(w.y - uFarCentre.y)) < 0.5 * uFarSpan) discard;
+  if (max(abs(w.x - uOuterCentre.x), abs(w.y - uOuterCentre.y)) < 0.5 * uOuterSpan) discard;
 }`)
       }
       m.customProgramCacheKey = () => `beyond-far:${id}`
@@ -977,16 +889,13 @@ uniform vec2 uFarCentre; uniform float uFarSpan;`)
       recentre(near, camX, camZ)
       if (mid !== null) recentre(mid, camX, camZ)
       recentre(far, camX, camZ)
-      if (horizon !== null) recentre(horizon, camX, camZ)
+      recentre(horizon, camX, camZ)
       if (backdrop !== null) recentre(backdrop, camX, camZ)
       U.uCam.value.set(camX, camZ)
     },
     layerAt(x, z) {
-      if (U.uBypass.value > 0.5) return '旁路：全部逐像素算'
       const edge = (c: Vector2, span: number): number => Math.max(Math.abs(x - c.x), Math.abs(z - c.y)) / (0.5 * span)
-      const inner = U.uInner.value > 0 && Math.hypot(x - U.uCam.value.x, z - U.uCam.value.y) < U.uInner.value
       const km = (m: number): string => `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`
-      if (inner) return `內圈：逐像素算（${Math.round(U.uInner.value)} m 內）`
       if (edge(near.centre, near.span) < 1) {
         return `近圖：${near.m.toFixed(1)} m／格（±${km(near.span / 2)}），樹籬細線、無屋頂樹冠色塊`
       }
@@ -997,7 +906,6 @@ uniform vec2 uFarCentre; uniform float uFarSpan;`)
       if (edge(far.centre, far.span) < 1) {
         return `遠圖：${far.m.toFixed(1)} m／格（±${km(far.span / 2)}），寬樹籬、屋頂樹冠色塊`
       }
-      if (horizon === null) return '遠圖外：田逐像素算＋粗網格'
       if (backdrop !== null) {
         const f = outerFades(horizon.span, backdrop.span)
         const r = Math.hypot(x - U.uCam.value.x, z - U.uCam.value.y)
@@ -1018,41 +926,13 @@ uniform vec2 uFarCentre; uniform float uFarSpan;`)
       lightScars(p)
       if (!sun.equals(scarSun.value) || !light.equals(scarLight.value)) onRestored()
     },
-    setInnerRadius(m) { if (!detail) U.uInner.value = m },
     setFineRadius(m) { if ('uFine' in U) (U.uFine as { value: number }).value = m },
-    benchFarBake(trees) {
-      bakeMat.uniforms['uBakeTrees']!.value = trees ? 1 : 0
-      // 【讀回一個像素才等得到 GPU】瀏覽器的 finish 不保證等 GPU 做完
-      const px = new Uint8Array(4)
-      renderer.readRenderTargetPixels(far.rt, 0, 0, 1, 1, px)
-      const t0 = performance.now()
-      far.primed = false
-      recentre(far, U.uCam.value.x, U.uCam.value.y)
-      renderer.readRenderTargetPixels(far.rt, 0, 0, 1, 1, px)
-      return performance.now() - t0
-    },
-    setBypass(on) {
-      U.uBypass.value = on ? 1 : 0
-      if (on !== bypassed) {
-        bypassed = on
-        material.needsUpdate = true
-      }
-      for (const m of replaced) m.visible = on
-      for (const m of beyond) m.visible = !on
-    },
-    canopyLookup(on) {
-      if (on !== undefined && on !== perPixel) {
-        perPixel = on
-        material.needsUpdate = true
-      }
-      return perPixel
-    },
     dispose() {
       renderer.domElement?.removeEventListener('webglcontextrestored', onRestored)
       near.rt.dispose()
       mid?.rt.dispose()
       far.rt.dispose()
-      horizon?.rt.dispose()
+      horizon.rt.dispose()
       backdrop?.rt.dispose()
       grain?.texture.dispose()
       bakeMat.dispose()

@@ -1,7 +1,7 @@
 import { Color, NormalBlending, Vector3, type Texture } from 'three'
 import { createParticles, type Particles } from './particles'
 import { coneDirection } from './scatter'
-import { FLAK_SMOKE, type BurstEvents } from '../world/flak'
+import type { BurstEvents } from '../world/flak'
 
 /**
  * # 高砲的黑雲
@@ -18,15 +18,6 @@ import { FLAK_SMOKE, type BurstEvents } from '../world/flak'
 
 /** 一朵雲幾顆 */
 export const FLAK_PUFFS = 18
-
-/**
- * 一朵雲的粒子散得多開，m。**5 吋艦砲那一發的值**，與 `world/flak.ts` 的
- * `FLAK_SMOKE` 同值。
- *
- * 【實際用的是逐發帶的那一格】每一發自己帶著 `smoke`（`ShipGunSpec.burstSmoke`）
- * —— 這個常數只是預設值與護欄的參考點。
- */
-export const FLAK_SPREAD = FLAK_SMOKE
 
 /**
  * 粒子的初速，m/s。

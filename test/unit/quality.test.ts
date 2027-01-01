@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   ANTIALIAS_LEVELS, DEFAULT_ANTIALIAS, DEFAULT_QUALITY, QUALITY_LEVELS,
-  antialiasNeedsReload, effectiveAntialias, fieldInnerFor, fineRiverFor, pixelRatioFor, qualityAvailable, readAntialias, readQuality,
+  antialiasNeedsReload, effectiveAntialias, fineRiverFor, pixelRatioFor, qualityAvailable, readAntialias, readQuality,
   saveAntialias,
 } from '../../src/render/quality'
 import { en } from '../../src/i18n/en'
@@ -66,15 +66,6 @@ describe('畫質檔位', () => {
     for (const dpr of [2, 3]) {
       expect(QUALITY_LEVELS.every((lv) => qualityAvailable(lv.pixelRatio, dpr))).toBe(true)
     }
-  })
-
-  /**
-   * 田色的內圈：前兩檔留一圈算式，其餘純貼圖。**查不到的檔位回到第一檔** ——
-   * 手改過的存檔不該讓貼地的畫面變軟而沒有人選過。
-   */
-  it('前兩檔留內圈算式、其餘純貼圖，查不到的檔位回到第一檔', () => {
-    expect(QUALITY_LEVELS.map((lv) => fieldInnerFor(lv.pixelRatio))).toEqual([500, 500, 0, 0, 0])
-    expect(fieldInnerFor(0.7)).toBe(QUALITY_LEVELS[0]!.fieldInner)
   })
 
   it('低與最低兩檔的河面是平面版', () => {

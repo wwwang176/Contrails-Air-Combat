@@ -191,7 +191,7 @@ npx tsc --noEmit
 
 舊預覽指令 `node scripts/preview-campaign-briefings.mjs` 已轉接現行分層預覽，輸出位置與 `preview-layered-briefings.mjs` 相同。
 
-早期區域地圖使用 Natural Earth 公有領域海岸線與河流，見[授權說明](https://www.naturalearthdata.com/about/terms-of-use/)及[來源資料](https://github.com/nvkelso/natural-earth-vector/tree/master/geojson)。使用的資料檔為 `ne_50m_land.geojson`、`ne_50m_rivers_lake_centerlines.geojson`；`src/ui/missionMapData.ts` 屬於該舊區域地圖流程。
+早期區域地圖使用 Natural Earth 公有領域海岸線與河流，見[授權說明](https://www.naturalearthdata.com/about/terms-of-use/)及[來源資料](https://github.com/nvkelso/natural-earth-vector/tree/master/geojson)。使用的資料檔為 `ne_50m_land.geojson`、`ne_50m_rivers_lake_centerlines.geojson`。
 
 ## 舊流程的界線
 

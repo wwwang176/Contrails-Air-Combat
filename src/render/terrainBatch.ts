@@ -39,7 +39,7 @@ function prepareMaterial(material: MeshStandardMaterial): void {
   if (prepared.has(material)) return
   prepared.add(material)
   const compile = material.onBeforeCompile
-  // 【每次重問原本的鍵】材質自己的鍵可能跟著設定變（`fieldClipmap.ts` 的 `canopyLookup`）
+  // 【每次重問原本的鍵】材質自己的鍵可能跟著設定變
   const key = material.customProgramCacheKey.bind(material)
   material.onBeforeCompile = function(shader, renderer) {
     compile.call(this, shader, renderer)

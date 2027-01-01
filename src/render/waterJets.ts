@@ -22,7 +22,6 @@ export const JET_RISE = 0.06
 export const JET_FADE = 0.45
 /** 出生時的高度佔滿高的比例 */
 export const JET_SEED = 0.12
-export const JET_CAPACITY = 256
 
 /**
  * 年齡比例 → 高度佔滿高的比例。

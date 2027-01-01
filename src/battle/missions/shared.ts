@@ -161,9 +161,6 @@ export const RENNELL_FLEET: MissionFleet = {
   ],
 }
 
-/** 德 M3 撤退段的終點在多遠，m */
-export const RETREAT_DISTANCE = 12000
-
 /**
  * 三條戰役各四關。
  *

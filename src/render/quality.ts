@@ -18,15 +18,6 @@ export interface QualityLevel {
   readonly labelKey: MessageKey
   /** 給 renderer 的 pixel ratio，再夾到 `pixelRatioFor` 的上限 */
   readonly pixelRatio: number
-  /**
-   * 鏡頭周圍多少公尺內的田色仍逐像素算，m；0 = 全部查貼圖。有地面細節的地圖
-   * （`groundDetail.ts`）每一檔都查貼圖，不看這一項。
-   *
-   * 【為什麼前兩檔要留一圈】貼圖是 2 m 一格，貼地 100 m 以下田埂的邊緣會軟；
-   * 算式在那一圈裡與貼圖上線前的畫面逐位元相同。代價只在貼地飛時付 ——
-   * 平飛與投彈時那一圈是畫面很小的一塊。見 `render/fieldClipmap.ts`。
-   */
-  readonly fieldInner: number
   /** 河面要不要順彎的岸線、岸邊變淺、水紋與天光；沒有就是單色平面、折線的岸（`river.ts`） */
   readonly fineRiver: boolean
 }
@@ -38,11 +29,11 @@ export interface QualityLevel {
  * 還是順，不是解析度乘數。
  */
 export const QUALITY_LEVELS: readonly QualityLevel[] = [
-  { labelKey: 'settings.res.highest', pixelRatio: 2, fieldInner: 500, fineRiver: true },
-  { labelKey: 'settings.res.high', pixelRatio: 1.5, fieldInner: 500, fineRiver: true },
-  { labelKey: 'settings.res.medium', pixelRatio: 1, fieldInner: 0, fineRiver: true },
-  { labelKey: 'settings.res.low', pixelRatio: 0.75, fieldInner: 0, fineRiver: false },
-  { labelKey: 'settings.res.lowest', pixelRatio: 0.5, fieldInner: 0, fineRiver: false },
+  { labelKey: 'settings.res.highest', pixelRatio: 2, fineRiver: true },
+  { labelKey: 'settings.res.high', pixelRatio: 1.5, fineRiver: true },
+  { labelKey: 'settings.res.medium', pixelRatio: 1, fineRiver: true },
+  { labelKey: 'settings.res.low', pixelRatio: 0.75, fineRiver: false },
+  { labelKey: 'settings.res.lowest', pixelRatio: 0.5, fineRiver: false },
 ]
 
 /** 沒有設定過時用的檔位：平衡 */
@@ -59,17 +50,7 @@ function deviceCap(devicePixelRatio: number): number {
   return Math.min(dpr, MAX_PIXEL_RATIO)
 }
 
-/**
- * 檔位的田色內圈半徑。**存的是 `pixelRatio`，查表拿另一個欄位** —— 設定只記一個
- * 數字，其餘都由它查出來。對不上任何檔位（手改過的存檔）回到第一檔：
- * 寧可多算一圈，也不要讓貼地的畫面變軟而沒有人選過。
- */
-export function fieldInnerFor(pixelRatio: number): number {
-  const lv = QUALITY_LEVELS.find((q) => q.pixelRatio === pixelRatio)
-  return (lv ?? QUALITY_LEVELS[0]!).fieldInner
-}
-
-/** 檔位的河面。對不上任何檔位時同 `fieldInnerFor`，回到第一檔 */
+/** 檔位的河面。對不上任何檔位（手改過的存檔）時回到第一檔 */
 export function fineRiverFor(pixelRatio: number): boolean {
   return (QUALITY_LEVELS.find((q) => q.pixelRatio === pixelRatio) ?? QUALITY_LEVELS[0]!).fineRiver
 }

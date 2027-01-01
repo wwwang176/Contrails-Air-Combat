@@ -25,7 +25,7 @@ import { createFlakBursts } from '../render/flakBursts'
 import { syncGlowGains } from '../render/glowGain'
 import { createGroundFires, lightGroundFire, stepGroundFires } from '../render/groundFires'
 import { createMuzzleBlast } from '../render/muzzleBlast'
-import { fieldInnerFor, fineRiverFor, readQuality } from '../render/quality'
+import { fineRiverFor, readQuality } from '../render/quality'
 import { createScene } from '../render/scene'
 import { createShipFireSmoke, createSteam } from '../render/smoke'
 import { addSmokeLighting } from '../render/smokeLighting'
@@ -256,7 +256,7 @@ const heightAt = (x: number, z: number): number => terrain.heightAt(x, z, elapse
 function useTerrain(name: 'farmland' | 'sea'): void {
   if (terrain !== undefined) ctx.scene.remove(terrain.object)
   terrain = lands[name] ??= createTerrain(name, {
-    renderer: ctx.renderer, fieldInner: fieldInnerFor(readQuality()), fineRiver: fineRiverFor(readQuality()),
+    renderer: ctx.renderer, fineRiver: fineRiverFor(readQuality()),
   })
   ctx.scene.add(terrain.object)
   applyTimeOfDay(ctx, terrain, tod, name)
