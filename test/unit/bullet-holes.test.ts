@@ -3,6 +3,7 @@ import { Group, Quaternion, Vector3, type BufferAttribute } from 'three'
 import { collectSkin, createBulletHoles, HOLES_PER_PLANE, type BulletHoles } from '../../src/render/bulletHoles'
 import { buildAircraft } from '../../src/render/geometry/buildAircraft'
 import { P51D } from '../../src/specs/p51d'
+import { COCKPITS } from '../../src/render/cockpit/planes'
 import type { Combatant } from '../../src/world/combatant'
 import { loadGlbTemplatesForNode } from '../fixtures/glb'
 
@@ -54,6 +55,13 @@ describe('飛機蒙皮上的彈孔', () => {
     const { holes, shoot } = setup()
     shoot(new Vector3(20, 30, 0), new Vector3(20, 0, 0))
     expect(holes.count).toBe(0)
+  })
+
+  it('正後方來的子彈先擦到機尾的碰撞盒，洞還是留在前面的座艙罩上', () => {
+    // 這條路線在機尾的碰撞盒上是座艙後方 5.4 m
+    const { holes, group, shoot } = setup(), [x, y, z] = COCKPITS[P51D.id]!.eye
+    shoot(new Vector3(x + 0.1, y, z + 30), new Vector3(x + 0.1, y, z + 5.4))
+    expect(holes.glassOf(group)?.count).toBe(1)
   })
 
   it('載入時的空跑不留洞，也不動到那一架的模型', () => {
