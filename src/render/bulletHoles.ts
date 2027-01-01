@@ -28,6 +28,8 @@ const VERTS = GRID * GRID
 const PER_FRAME = 2
 /** 載入時先備好幾架份的網格 */
 const READY = 12
+/** 一架最多記幾發打中玻璃的 */
+const GLASS_HITS = 24
 /** 載入時空跑幾次 */
 const REHEARSALS = 40
 const QUEUE = 64
@@ -197,7 +199,7 @@ export interface Skin {
   readonly count: number
   readonly tri: Float32Array
   readonly normal: Float32Array
-  /** 1 = 蒙皮；0 = 玻璃、窗框這種擋得住子彈但不貼彈孔的 */
+  /** 1 = 蒙皮；0 = 窗框，擋得住子彈但不貼彈孔；2 = 玻璃 */
   readonly solid: Uint8Array
 }
 
@@ -224,7 +226,7 @@ export function collectSkin(group: Object3D): Skin {
         }
         const [a, b, c] = v
         tri.push(a.x, a.y, a.z, b.x - a.x, b.y - a.y, b.z - a.z, c.x - a.x, c.y - a.y, c.z - a.z)
-        solid.push(isSkin ? 1 : 0)
+        solid.push(isSkin ? 1 : mat.transparent ? 2 : 0)
       }
     }
     for (const c of o.children) walk(c, m)
@@ -269,6 +271,22 @@ function castSkin(
   return HIT.tri >= 0
 }
 
+/** 一架的玻璃中了哪些彈，機體座標。依打中的先後，只增不減；換一架就是另一個物件 */
+export class GlassHits {
+  count = 0
+  private readonly data = new Float32Array(GLASS_HITS * 5)
+  add(x: number, y: number, z: number, caliber: number): void {
+    if (this.count === GLASS_HITS) return
+    this.data.set([x, y, z, caliber, this.count], this.count * 5)
+    this.count++
+  }
+  /** 位置、口徑、亂數種子 */
+  at(k: number): readonly [x: number, y: number, z: number, caliber: number, seed: number] {
+    const d = this.data, o = k * 5
+    return [d[o]!, d[o + 1]!, d[o + 2]!, d[o + 3]!, d[o + 4]!]
+  }
+}
+
 export const HOLES_NAME = 'bulletHoles'
 /** 畫在機身之後、座艙那一趟的螺旋槳與玻璃（`PIT_ORDER`）之前 */
 const ORDER = 0.5
@@ -292,6 +310,8 @@ export interface BulletHoles {
   update(camera: Vector3, magnification: number): void
   /** 這一架的彈孔，機體座標；沒有就是 null */
   geometryOf(group: Object3D): BufferGeometry | null
+  /** 這一架的玻璃中了哪些彈；沒有就是 null */
+  glassOf(group: Object3D): GlassHits | null
   /** 現在一共貼著幾個 */
   readonly count: number
   reset(): void
@@ -348,6 +368,7 @@ export function createBulletHoles(modelOf: (c: Combatant) => Object3D | null): B
 
   const used: Patch[] = [], spare: Patch[] = []
   const skins = new Map<string, Skin>()
+  const glass = new Map<Object3D, GlassHits>()
   /** 排隊的：命中點、彈道方向（機體座標）、口徑 */
   const queue = new Float32Array(QUEUE * 7)
   const queueOwner: (Object3D | null)[] = new Array<Object3D | null>(QUEUE).fill(null)
@@ -385,8 +406,14 @@ export function createBulletHoles(modelOf: (c: Combatant) => Object3D | null): B
   function place(owner: Object3D, id: string, caliber: number): boolean {
     const skin = skinOf(id, owner)
     W.copy(P).addScaledVector(D, -BACK)
-    if (!castSkin(skin, W.x, W.y, W.z, D.x, D.y, D.z, BACK + AHEAD, null, skin.count) || skin.solid[HIT.tri] !== 1) return false
+    if (!castSkin(skin, W.x, W.y, W.z, D.x, D.y, D.z, BACK + AHEAD, null, skin.count)) return false
     C.copy(W).addScaledVector(D, HIT.t)
+    if (skin.solid[HIT.tri] === 2) {
+      let g = glass.get(owner)
+      if (g === undefined) glass.set(owner, g = new GlassHits())
+      g.add(C.x, C.y, C.z, caliber)
+    }
+    if (skin.solid[HIT.tri] !== 1) return false
     const T = skin.tri, o = HIT.tri * 9
     U.set(T[o + 3]!, T[o + 4]!, T[o + 5]!)
     V.set(T[o + 6]!, T[o + 7]!, T[o + 8]!)
@@ -478,6 +505,7 @@ export function createBulletHoles(modelOf: (c: Combatant) => Object3D | null): B
       place(nobody, id, 20)
     }
     serial = from
+    glass.delete(nobody)
     const i = used.findIndex((u) => u.owner === nobody)
     if (i >= 0) release(i)
   }
@@ -522,13 +550,16 @@ export function createBulletHoles(modelOf: (c: Combatant) => Object3D | null): B
         if (p.owner!.parent === null) { release(i); continue }
         p.mesh.visible = p.owner!.position.distanceToSquared(camera) < far * far
       }
+      for (const owner of glass.keys()) if (owner.parent === null) glass.delete(owner)
     },
+    glassOf: (group) => glass.get(group) ?? null,
     geometryOf(group) {
       for (const p of used) if (p.owner === group) return p.geometry
       return null
     },
     reset() {
       while (used.length > 0) release(used.length - 1)
+      glass.clear()
       queueOwner.fill(null)
       head = waiting = 0
     },

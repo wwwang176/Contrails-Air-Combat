@@ -3,6 +3,7 @@ import type { SceneContext } from '../render/scene'
 import type { SceneOverlay } from '../render/hdrFrame'
 import type { AircraftSpec } from '../specs/types'
 import type { InputState } from '../input/InputState'
+import type { GlassHits } from '../render/bulletHoles'
 import type { Combatant } from '../world/combatant'
 import { buildAircraft } from '../render/geometry/buildAircraft'
 import { createPit, type Pit, type PitReadings } from '../render/cockpit/pit'
@@ -47,6 +48,8 @@ export interface CockpitView {
   ): void
   /** 自己機身上的彈孔，機體座標；沒有就給 null */
   showHoles(geometry: BufferGeometry | null, material: Material): void
+  /** 自己的玻璃中了哪些彈；沒有就給 null */
+  showGlass(hits: GlassHits | null): void
   /** 疊在世界上面的那一趟；固定的一顆函式，交給 `ctx.draw` */
   readonly overlay: SceneOverlay
 }
@@ -167,6 +170,7 @@ export function createCockpitView(ctx: Pick<SceneContext, 'renderer' | 'camera' 
       pit.setPropSpin(propRotation, me.command.throttle > 0.15, me.command.throttle)
     },
     showHoles(geometry, material) { pit?.showHoles(geometry, material) },
+    showGlass(hits) { pit?.showGlass(hits) },
     overlay(under, world) {
       if (pit === null) return
       const { camera } = ctx

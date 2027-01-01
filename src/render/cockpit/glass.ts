@@ -1,6 +1,6 @@
 import {
   BackSide, CanvasTexture, Color, CustomBlending, Mesh, OneFactor, OneMinusSrcAlphaFactor, RepeatWrapping, ShaderMaterial,
-  SrcAlphaFactor, Vector3, type Object3D, type Quaternion, type Texture,
+  SrcAlphaFactor, Vector3, type IUniform, type Object3D, type Quaternion, type Texture,
 } from 'three'
 import type { Lights } from '../lighting'
 import { DAY_PALETTES } from '../timeOfDay'
@@ -210,6 +210,8 @@ const MAX_GAIN = 1.2
 
 export interface DirtyGlass {
   readonly mesh: Mesh
+  /** 太陽與天光的 uniform，`glassDamage.ts` 共用 */
+  readonly light: Readonly<Record<string, IUniform>>
   /** 可以原樣存成 `public/cockpit/<id>_glass.bin` */
   readonly baked: Uint8Array
   readonly fromSaved: boolean
@@ -236,7 +238,7 @@ export function createDirtyGlass(parts: GlassParts, root: Object3D, eye: readonl
   const mesh = new Mesh(geometry, material)
   mesh.renderOrder = PIT_ORDER.glass
   return {
-    mesh, baked, fromSaved,
+    mesh, baked, fromSaved, light: material.uniforms,
     sync(lights, toBody) {
       sun.copy(lights.sun.position).normalize().applyQuaternion(toBody)
       material.uniforms['uSunGain']!.value = Math.min(MAX_GAIN, lights.sun.intensity / NOON.sunIntensity)

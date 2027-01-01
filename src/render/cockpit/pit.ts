@@ -12,6 +12,8 @@ import type { Lights } from '../lighting'
 import { needleAngle, type CockpitConfig, type NeedleSource } from './config'
 import { DIALS, dialMask } from './dials'
 import { createDirtyGlass, OVERLAY, PIT_ORDER } from './glass'
+import { createGlassDamage } from './glassDamage'
+import type { GlassHits } from '../bulletHoles'
 import type { GlassParts } from './glassGeometry'
 import { createGlassRain } from './glassRain'
 import { createPitGun } from './gun'
@@ -67,6 +69,8 @@ export interface Pit {
   compile(renderer: WebGLRenderer): Promise<void>
   /** 自己機身上的彈孔，機體座標；沒有就給 null。幾何與材質由呼叫端持有 */
   showHoles(geometry: BufferGeometry | null, material: Material): void
+  /** 自己的玻璃中了哪些彈；沒有就給 null */
+  showGlass(hits: GlassHits | null): void
   dispose(): void
 }
 
@@ -286,7 +290,8 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
     mesh.material = c
   })
   const water = keep(createGlassRain(glass.mesh.geometry, cfg.eye))
-  root.add(glass.mesh, ...water.meshes)
+  const damage = keep(createGlassDamage(glass.mesh.geometry, cfg.eye, cfg.armored === true, glass.light))
+  root.add(glass.mesh, ...water.meshes, damage.object)
 
   // ── 燈：與世界同方向，多一張影子，窗框的影子才會隨機身轉動掃過儀表板 ──
   const sun = new DirectionalLight()
@@ -360,6 +365,7 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
     setPropSpin: (r, blur, thr) => own.setPropSpin(r, blur, thr),
     aimGun: (dir) => gun?.aim(dir),
     rain: water.update,
+    showGlass: damage.show,
     showHoles(geometry, material) {
       holes.visible = geometry !== null
       if (geometry === null) return
@@ -431,6 +437,7 @@ export async function createPit(id: string, cfg: CockpitConfig, own: AircraftMod
     },
     async compile(rd) {
       prepare(rd, root.quaternion)
+      rd.initTexture(damage.texture)
       const done = rd.compileAsync(scene, camera)
       restore(rd)
       await done

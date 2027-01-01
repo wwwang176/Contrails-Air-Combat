@@ -2129,7 +2129,11 @@ function stepAndDrawBattle(frameSeconds: number, worldSeconds: number): void {
     cockpit.update(player, renderPos, renderQuat, propRotation, sceneWeather.rain !== null, worldSeconds)
   }
   bulletHoles.update(ctx.camera.position, rig.magnification)
-  if (cockpit.active) cockpit.showHoles(bulletHoles.geometryOf(visuals.get(player)!.model.group), bulletHoles.pitMaterial)
+  if (cockpit.active) {
+    const mine = visuals.get(player)!.model.group
+    cockpit.showHoles(bulletHoles.geometryOf(mine), bulletHoles.pitMaterial)
+    cockpit.showGlass(bulletHoles.glassOf(mine))
+  }
   turretBarrels.conceal(cockpit.active ? player.index : -1, cockpit.gunTurret)
   hudFrame.cockpit = cockpit.active
   hudFrame.cockpitSight = cockpit.active && cockpit.hasSight

@@ -4,6 +4,7 @@ import type { CockpitConfig } from './config'
 export const COCKPITS: Readonly<Record<string, CockpitConfig>> = {
   f4f4: {
     eye: [0, 0.99, 0.86],
+    armored: true,
     clipX: 0.66,
     engine: { map: [18, 48], rpm: [1200, 2700] },
     pedals: -0.42,
@@ -32,6 +33,7 @@ export const COCKPITS: Readonly<Record<string, CockpitConfig>> = {
   },
   f6f5: {
     eye: [0, 1.285, 1.02],
+    armored: true,
     clipX: 0.68,
     ownFrames: false,
     skinPosts: true,
@@ -62,6 +64,7 @@ export const COCKPITS: Readonly<Record<string, CockpitConfig>> = {
   },
   p51d: {
     eye: [0, 0.885, 1.1],
+    armored: true,
     clipX: 0.4,
     ownFrames: false,
     skinPosts: true,
@@ -88,6 +91,7 @@ export const COCKPITS: Readonly<Record<string, CockpitConfig>> = {
   },
   bf109k4: {
     eye: [0, 0.89, 1.12],
+    armored: true,
     clipX: 0.41,
     ownFrames: false,
     skinPosts: true,
@@ -114,6 +118,7 @@ export const COCKPITS: Readonly<Record<string, CockpitConfig>> = {
   },
   fw190: {
     eye: [0, 0.8, 1.58],
+    armored: true,
     clipX: 0.49,
     ownFrames: false,
     skinPosts: true,
@@ -195,6 +200,7 @@ export const COCKPITS: Readonly<Record<string, CockpitConfig>> = {
   },
   ki84: {
     eye: [0, 0.94, 1.27],
+    armored: true,
     clipX: 0.52,
     ownFrames: false,
     engine: { map: [18, 48], rpm: [1200, 2900] },

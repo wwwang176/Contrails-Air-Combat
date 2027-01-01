@@ -47,6 +47,8 @@ export interface CockpitConfig {
   readonly skinPosts?: boolean
   /** 外觀模型的座艙坑壁沒有獨立材質時給：這個範圍（兩個對角，機體座標，m）裡朝內的面不畫 */
   readonly pitBox?: readonly [readonly [number, number, number], readonly [number, number, number]]
+  /** 正前方的風擋是防彈玻璃：中彈不穿，碎成一團白。省略 = 會穿 */
+  readonly armored?: boolean
   /** 進氣壓力與轉速在油門 0 與 1 時的讀數 */
   readonly engine: { readonly map: readonly [number, number]; readonly rpm: readonly [number, number] }
   /** 操縱柱往前推到底、往後拉到底的角度，度。省略 = 16 */
