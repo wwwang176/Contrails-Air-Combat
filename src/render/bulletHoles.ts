@@ -60,11 +60,11 @@ const KINDS = [
 ] as const
 const CLOTH = 3
 
-/** 一格的半寬，m。洞口直徑約是 7.7 mm 1.8 公分、12.7 mm 2.4 公分、20 mm 7 公分、30 mm 18 公分；機槍的洞比真的大，機外視角才看得到 */
+/** 一格的半寬，m。洞口直徑約是 7.7 mm 7 公分、12.7 mm 10 公分、20 mm 14 公分、30 mm 22 公分；比真的大，機外視角才看得到 */
 export function holeHalf(caliber: number): number {
-  if (caliber >= 28) return 0.23
-  if (caliber >= 18) return 0.12
-  return caliber >= 11 ? 0.06 : 0.045
+  if (caliber >= 28) return 0.275
+  if (caliber >= 18) return 0.233
+  return caliber >= 11 ? 0.25 : 0.175
 }
 const kindOf = (caliber: number): number => (caliber >= 28 ? 2 : caliber >= 18 ? 1 : 0)
 
