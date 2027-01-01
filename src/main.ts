@@ -83,7 +83,7 @@ import {
 import { MORTAR_BLAST_SCALE } from './render/mortarBlast'
 import { createFireball } from './render/fireball'
 import { createSolidEffects } from './render/solidEffects'
-import { DIRT_BURST_TEXTURES, DIRT_LOOK, FIRE_CLOUD_TEXTURES, createFireClouds } from './render/fireClouds'
+import { createFlatBlasts } from './render/flatBlasts'
 import { createFlakBursts, emitFlakBursts, resetFlakBurstSeed } from './render/flakBursts'
 import { createFlareLights } from './render/flares'
 import { createShipModels } from './render/ships'
@@ -821,20 +821,10 @@ const blastSmokeLighting = addSmokeLighting(
 /** 碎片拖的煙帶。加進場景要早於 `fireClouds`：火球蓋在煙帶的起點上 */
 const debrisTrails = createSmokeTrails(DEBRIS_CAPACITY, blastLights.smokeUniforms)
 ctx.scene.add(debrisTrails.object)
-/** 油料燒起來的火球與黑煙：空中擊墜用。火與煙在同一張圖裡，不走上面那幾池 */
-const fireClouds = createFireClouds(
-  new TextureLoader().load(assetUrl(FIRE_CLOUD_TEXTURES[0])),
-  new TextureLoader().load(assetUrl(FIRE_CLOUD_TEXTURES[1])),
-  blastLights.smokeUniforms,
-)
-ctx.scene.add(fireClouds.object)
-/** 炸彈落地掀起的土 */
-const dirtBursts = createFireClouds(
-  new TextureLoader().load(assetUrl(DIRT_BURST_TEXTURES[0])),
-  new TextureLoader().load(assetUrl(DIRT_BURST_TEXTURES[1])),
-  blastLights.smokeUniforms, DIRT_LOOK,
-)
-ctx.scene.add(dirtBursts.object)
+/** 平面版的火球與土柱，圖用到才下載。什麼時候下載見 `readyBlasts` */
+const flatBlasts = createFlatBlasts(ctx.renderer, blastLights.smokeUniforms)
+const fireClouds = flatBlasts.fire, dirtBursts = flatBlasts.dirt
+ctx.scene.add(fireClouds.object, dirtBursts.object)
 /**
  * 立體的爆炸、火與煙。資料在背景下載，還沒好或關掉時自動走上面那些平面的池。
  * 沒有畫面效果的裝置畫不了，一律平面
@@ -845,6 +835,54 @@ const solid = createSolidEffects({
   // 【轉一手】殘骸池建得比這裡晚
   anchors: { frame: (i, p, q) => wrecks.anchors.frame(i, p, q) }, wrecks: MAX_COMBATANTS,
 })
+
+/** 立體的爆炸與煙這一刻該用哪個檔次 */
+function wantedSolid(): SolidSmoke {
+  return ctx.hdr !== null && solidSmokeAvailable() ? readPostFx().solidSmoke : 'off'
+}
+
+/**
+ * 照設定備好爆炸：立體的備好就用立體的；關掉或備不成才下載平面的圖。
+ * 【圖到了才關掉立體的】先關的話，下載期間的爆炸看不見；下載失敗就繼續用立體的，下次進場再試
+ */
+async function readyBlasts(onFile?: (done: number, total: number) => void): Promise<void> {
+  const want = wantedSolid()
+  if (want !== 'off') {
+    solid.choose(want)
+    await solid.load()
+    if (solid.active) return
+  }
+  if (await flatBlasts.load(onFile) && want === 'off') solid.choose('off')
+}
+
+/**
+ * 設定頁換了煙的檔次。要下載或編著色器的蓋著載入畫面做完，回到遊戲時已經換好；
+ * 備過的直接換。
+ */
+async function switchBlasts(): Promise<void> {
+  const want = wantedSolid(), fresh = want === 'off' ? !flatBlasts.ready : solid.parts === null
+  // 手機的爆炸一律平面，雲照設定
+  clouds.choose(readPostFx().solidSmoke)
+  if (!fresh) { solid.choose(want); return }
+  loading.show()
+  try {
+    await loading.hold()
+    await loading.step('loading.effects', 0, { to: 0.7, seconds: 3 })
+    await readyBlasts((done, total) => loading.set('loading.effects', 0.8 * fileFraction(done, total)))
+    await clouds.load()
+    await loading.step('loading.view', 0.8, { to: 0.95, seconds: 1 })
+    const endRehearsal = solid.active ? solid.rehearse(ctx.camera) : null
+    ctx.draw(ctx.scene, ctx.camera)
+    endRehearsal?.()
+    // 讀回像素才會等顯示卡做完，否則收掉載入畫面的那一幀會卡
+    const gl = ctx.renderer.getContext()
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+    await loading.finish('loading.done')
+  } finally {
+    loading.hide()
+  }
+}
+
 const fireSmokeLighting = [
   solid.lighting,
   fireClouds.lighting,
@@ -1537,7 +1575,7 @@ async function loadBattle(): Promise<void> {
       battleLoadWithin('loading.audio', fileFraction(done, total))
     })
     // 【立體煙的資料要在編著色器之前到】晚到的話第一次爆炸才編，那一幀會卡
-    await solid.load()
+    await readyBlasts(() => loading.set('loading.effects', loadPlan['loading.audio'].to))
     await clouds.load()
     await battleLoadStep('loading.shaders')
     // 船與地面單位擺到定位，會動的砲塔這時才有數量；數量是 0 的東西畫了等於沒畫
@@ -2579,9 +2617,7 @@ const menu = createMenu(document.getElementById('ui') as HTMLElement, {
       ctx.hdr.setOptions({ bloom: fx.bloom, motionBlur: fx.motionBlur })
       syncGlowGains(fx.bloom)
       enableReflection(fx.reflection)
-      solid.choose(solidSmokeAvailable() ? fx.solidSmoke : 'off')
-      void solid.load()
-      clouds.choose(fx.solidSmoke)
+      void switchBlasts()
     }
     menu.renderPostFx(fx)
   },
@@ -2795,12 +2831,9 @@ const initialRecoveryFailure = recoveryWorkerFailure()
 if (initialRecoveryFailure !== null) {
   blockForRecoveryWorker(initialRecoveryFailure)
 } else {
-  // 【沒有畫面效果的裝置不下載】立體煙要畫進半浮點畫面。跟模型同時下載
-  if (ctx.hdr !== null) {
-    solid.choose(solidSmokeAvailable() ? readPostFx().solidSmoke : 'off')
-    void solid.load()
-    clouds.choose(readPostFx().solidSmoke)
-  }
+  // 跟模型同時下載。立體煙要畫進半浮點畫面，沒有畫面效果的裝置改下載平面的圖
+  void readyBlasts()
+  if (ctx.hdr !== null) clouds.choose(readPostFx().solidSmoke)
   await preloadStartupAssets(loading, prepareMenuBackground)
   // 【不擋開場】選單先出來，音效在背景下載；進戰鬥時 `loadBattle` 才等它
   void audio.load()
@@ -3345,7 +3378,7 @@ Object.assign(window, createSceneryInspection({
  * 爆炸的發射口，讓腳本在指定的地方引爆
  */
 ;(window as unknown as Record<string, unknown>)['__solid'] = (on?: boolean | SolidSmoke) => {
-  if (on !== undefined) { solid.choose(on === true ? 'medium' : on === false ? 'off' : on); void solid.load() }
+  if (on !== undefined) { solid.choose(on === true ? 'medium' : on === false ? 'off' : on); void (on === false || on === 'off' ? flatBlasts.load() : solid.load()) }
   return { solid, world, blast: blastPresentation, terrain, camera: ctx.camera, renderer: ctx.renderer, scene: ctx.scene }
 }
 

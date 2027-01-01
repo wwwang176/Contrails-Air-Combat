@@ -437,6 +437,7 @@ export const zh = {
   'loading.cockpit': '準備座艙',
   'loading.fields': '鋪設地面',
   'loading.view': '準備畫面',
+  'loading.effects': '載入特效',
 
   'recovery.title': '無法啟動飛行',
   'recovery.body': '為避免 AI 在缺少防墜預演時繼續飛行，遊戲已停止。請重新整理；若仍出現，請改用支援 Web Worker 的瀏覽器。',

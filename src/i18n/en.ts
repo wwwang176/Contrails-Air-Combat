@@ -435,6 +435,7 @@ export const en: Record<MessageKey, string> = {
   'loading.cockpit': 'Preparing cockpit',
   'loading.fields': 'Painting the ground',
   'loading.view': 'Preparing the view',
+  'loading.effects': 'Loading effects',
 
   'recovery.title': 'Cannot start flight',
   'recovery.body': 'The game has stopped so the AI does not fly without its crash-avoidance check. Please reload; if this keeps happening, use a browser that supports Web Workers.',
