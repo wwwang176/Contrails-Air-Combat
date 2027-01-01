@@ -299,6 +299,8 @@ export interface BulletHoles {
   readonly object: Object3D
   /** 座艙那一趟用的材質：同一份材質輪流在兩個燈數不同的場景裡畫，每一幀要重算兩次該用哪支程式 */
   readonly pitMaterial: MeshStandardMaterial
+  /** 載入時在座艙那一趟試畫用的一片 */
+  readonly sample: BufferGeometry
   /** 先整理好這個機種的外殼。載入時呼叫；沒做的話第一次中彈那一幀多花幾毫秒。不留下彈孔 */
   prepare(id: string, group: Object3D): void
   /**
@@ -511,7 +513,7 @@ export function createBulletHoles(modelOf: (c: Combatant) => Object3D | null): B
   }
 
   return {
-    object, pitMaterial,
+    object, pitMaterial, sample: sample.geometry,
     get count() { return used.reduce((n, p) => n + p.count, 0) },
     prepare(id, group) {
       skinOf(id, group)

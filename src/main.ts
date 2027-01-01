@@ -1532,6 +1532,8 @@ function battleLoadWithin(label: BattleLoadStep, f: number): void {
 function drawCockpitOnce(position: Vector3, orientation: Quaternion): void {
   if (!cockpit.ready(player.aircraft.spec)) return
   cockpit.update(player, position, orientation, 0, sceneWeather.rain !== null, 0)
+  // 彈孔在座艙裡用自己的一份材質；不先畫過，坐在裡面第一次中彈會卡兩百毫秒。下一幀就換回真的
+  cockpit.showHoles(bulletHoles.sample, bulletHoles.pitMaterial)
   cockpit.seat(ctx.camera, position, orientation)
   if (ctx.hdr !== null) ctx.draw(ctx.scene, ctx.camera, cockpit.overlay)
   else cockpit.overlay(null, null)
