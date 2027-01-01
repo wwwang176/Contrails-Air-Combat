@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { createContactFeed } from '../../src/hud/contactFeed'
+import { FAINT_ALPHA } from '../../src/hud/style'
 import { createHudFrame, HUD_MAX_CONTACTS } from '../../src/hud/types'
 import { createFlights, compactFlights } from '../../src/battle/flights'
 import { World } from '../../src/world/World'
@@ -22,15 +23,17 @@ function fixture(count = 4) {
   const camera = new PerspectiveCamera(90, 2, 1, 100000)
   camera.updateMatrixWorld()
   const flights = createFlights(world.combatants, player.index)
+  const sky = { time: 0, hides: () => false }, lost = new Set<number>()
   const feed = createContactFeed({
     hudFrame, camera, visuals, projectDistance: 1000, isObjective: (c) => c.index === 3,
+    isUnaware: (c) => lost.has(c.index), sky: () => sky,
   })
   const renderPos = visuals.get(player)!.position
   const godPosition = new Vector3(100, 300, 400)
   const fill = (godView = false, activePlayer = player) => feed(
     world.combatants, activePlayer, flights, visuals.get(activePlayer)!.position, godView, godPosition,
   )
-  return { world, visuals, player, hudFrame, camera, flights, renderPos, godPosition, fill }
+  return { world, visuals, player, hudFrame, camera, flights, renderPos, godPosition, fill, sky, lost }
 }
 
 describe('HUD 接觸目標的資料', () => {
@@ -98,6 +101,49 @@ describe('HUD 接觸目標的資料', () => {
     compactFlights(f.flights, f.world.combatants)
     f.fill(true)
     expect(f.hudFrame.contactCount).toBe(0)
+  })
+})
+
+describe('HUD 標示的深淺與不知道玩家在哪', () => {
+  it('越遠越淡；同小隊與任務目標不因為遠而淡；上帝視角一律是實的', () => {
+    const f = fixture()
+    for (const c of f.world.combatants.slice(1)) f.visuals.get(c)!.position.z = -9000
+    f.fill()
+    const [mate, enemy, goal] = f.hudFrame.contacts
+    expect([mate!.alpha, enemy!.alpha, goal!.alpha]).toEqual([1, FAINT_ALPHA, 1])
+    f.fill(true)
+    for (let i = 0; i < f.hudFrame.contactCount; i++) expect(f.hudFrame.contacts[i]!.alpha).toBe(1)
+  })
+
+  it('隔著雲的敵機慢慢變淡，出來慢慢變回；友軍不受影響；重開一場不留', () => {
+    const f = fixture(), step = (t: number) => { f.sky.time = t; f.fill() }
+    step(1)
+    f.sky.hides = () => true
+    step(1.2)
+    const [mate, enemy] = f.hudFrame.contacts
+    expect(enemy!.alpha).toBeLessThan(1)
+    expect(enemy!.alpha).toBeGreaterThan(FAINT_ALPHA)
+    step(2)
+    expect([mate!.alpha, enemy!.alpha]).toEqual([1, FAINT_ALPHA])
+    f.sky.hides = () => false
+    step(2.2)
+    expect(enemy!.alpha).toBeGreaterThan(FAINT_ALPHA)
+    step(3)
+    expect(enemy!.alpha).toBe(1)
+    f.sky.hides = () => true
+    step(4)
+    f.sky.hides = () => false
+    step(0)
+    expect(enemy!.alpha).toBe(1)
+  })
+
+  it('不知道玩家在哪只標在敵機上，上帝視角不標', () => {
+    const f = fixture()
+    f.lost.add(1).add(2)
+    f.fill()
+    expect(f.hudFrame.contacts.slice(0, 3).map((c) => c.unaware)).toEqual([false, true, false])
+    f.fill(true)
+    expect(f.hudFrame.contacts.slice(0, 4).some((c) => c.unaware)).toBe(false)
   })
 })
 

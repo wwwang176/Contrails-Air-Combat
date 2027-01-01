@@ -36,6 +36,10 @@ export interface HudContact {
    * 在你被咬時回頭，卻與陌生友機同色（M6 spec §10）。
    */
   flightMate: boolean
+  /** 這架敵機不知道玩家在哪：還沒發現，或跟丟了。標示改用黃色 */
+  unaware: boolean
+  /** 標示的深淺（`rangeAlpha` 與隔著雲）。小地圖不吃它 */
+  alpha: number
   /** 相對高度差，m（正 = 比我高）。小地圖符號依它選三角／方／倒三角 */
   deltaY: number
   worldX: number
@@ -78,7 +82,7 @@ export const HUD_MAX_CONTACTS = 48
 
 export function createHudContact(): HudContact {
   return {
-    active: false, x: 0, y: 0, behind: false, radius: 0, hostile: true, flightMate: false,
+    active: false, x: 0, y: 0, behind: false, radius: 0, hostile: true, flightMate: false, unaware: false, alpha: 1,
     deltaY: 0, worldX: 0, worldZ: 0, range: 0,
     leadX: 0, leadY: 0, leadValid: false, leadBehind: false,
     flightLeader: false, flightAlive: 0, flightSize: 0, objective: false,
@@ -117,6 +121,8 @@ export interface HudMarker {
   /** 物體的世界座標，m。小地圖用（螢幕座標畫不了小地圖，相機背後的也要畫） */
   worldX: number
   worldZ: number
+  /** 標示的深淺（`rangeAlpha`）。主要目標恆為 1 */
+  alpha: number
 }
 
 /**
@@ -134,7 +140,7 @@ export const HUD_MAX_MARKERS = 200
 export function createHudMarker(): HudMarker {
   return {
     active: false, x: 0, y: 0, behind: false, hostile: true, objective: false, range: 0, radius: 0,
-    centerX: 0, centerY: 0, worldX: 0, worldZ: 0,
+    centerX: 0, centerY: 0, worldX: 0, worldZ: 0, alpha: 1,
   }
 }
 
@@ -508,11 +514,6 @@ export interface HudFrame {
   messageAge: number
   /** 敵方還沒警戒（倫內爾島，`battle/alert.ts`）：敵方的框與標記用黃色 */
   enemyUnaware: boolean
-  /**
-   * 這一關的當下規則有要玩家去打的東西（`hasAttackTargets`）。成立時主要目標以外的
-   * 敵方淡化；不成立時（護航、守艦隊、撤離）照常不淡化
-   */
-  objectiveTargets: boolean
   /** 前機槍的熱度（`control/gunHeat.ts`）：十字準星綠／黃／紅。代飛與上帝視角時恆為冷 */
   gunHeat: GunHeatLevel
   /** 過熱閃爍的這一幀亮不亮。只有 `gunHeat === 'hot'` 時有意義 */
@@ -595,7 +596,6 @@ export function createHudFrame(): HudFrame {
     message: '',
     messageAge: -1,
     enemyUnaware: false,
-    objectiveTargets: false,
     gunHeat: 'cool',
     gunHeatBlink: true,
   }

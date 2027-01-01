@@ -1,9 +1,11 @@
 import { Vector3, type PerspectiveCamera } from 'three'
 import type { Combatant } from '../world/combatant'
+import type { SkySight } from '../world/skySight'
 import { solveLead, NO_INTERCEPT } from '../world/lead'
 import { PROJECTILE_LIFETIME } from '../world/Projectiles'
 import { flightOfCombatant, isFlightLeader, type FlightIndex } from '../battle/flights'
 import { DEG } from '../core/math'
+import { FAINT_ALPHA, rangeAlpha } from './style'
 import { HUD_MAX_CONTACTS, type HudFrame } from './types'
 
 interface ContactFeedDependencies {
@@ -13,17 +15,27 @@ interface ContactFeedDependencies {
   projectDistance: number
   /** 這一架是不是任務的主要目標（`battle/objectiveQueries.ts` 的 `isObjectiveAircraft`） */
   isObjective: (c: Combatant) => boolean
+  /** 這架敵機不知道玩家在哪 */
+  isUnaware: (c: Combatant, player: Combatant) => boolean
+  /** 天上的遮蔽（`World.sky`）；null = 沒有雲會擋 */
+  sky: () => Pick<SkySight, 'time' | 'hides'> | null
 }
+
+/** 隔著雲多久查一次、變淡與變回來要多久，s */
+const CLOUD_CHECK = 0.1, CLOUD_FADE = 0.4
 
 /** 只更新接觸點池；暫存與投影依賴在建構時綁定，每幀不配置。 */
 export function createContactFeed({
-  hudFrame, camera, visuals, projectDistance: HUD_PROJECT_DISTANCE, isObjective,
+  hudFrame, camera, visuals, projectDistance: HUD_PROJECT_DISTANCE, isObjective, isUnaware, sky,
 }: ContactFeedDependencies) {
   const probe = new Vector3()
   const relPos = new Vector3()
   const relVel = new Vector3()
   const leadDir = new Vector3()
   const leadProbe = new Vector3()
+  /** 每一架：此刻隔著雲、雲讓標示淡了幾成（0..1）。照 `Combatant.index` */
+  let hidden = new Uint8Array(0), cloud = new Float64Array(0)
+  let lastTime = 0, checkedAt = -Infinity
 
   return function fillContacts(
     combatants: readonly Combatant[],
@@ -61,6 +73,13 @@ export function createContactFeed({
     // 分隊標示（`godMarkers`）的「框依距離縮放」吃的就是它。
     const refPos = godView ? godPosition : renderPos
     const refY = refPos.y
+    const veil = sky(), now = veil === null ? 0 : veil.time
+    // 【時間倒退就是重開了一場】上一場的遮蔽不能留
+    if (now < lastTime) { cloud.fill(0); checkedAt = -Infinity }
+    const fade = Math.max(0, now - lastTime) / CLOUD_FADE, check = veil !== null && now - checkedAt >= CLOUD_CHECK
+    lastTime = now
+    if (check) checkedAt = now
+    if (cloud.length < combatants.length) { hidden = new Uint8Array(combatants.length); cloud = new Float64Array(combatants.length) }
     let n = 0
     for (const c of combatants) {
       // 【上帝視角下自機也要進接觸點】座艙裡排除自己是對的（你就坐在裡面），
@@ -88,11 +107,20 @@ export function createContactFeed({
         / Math.tan((camera.fov * DEG) / 2)
       contact.hostile = c.team !== player.team
       contact.objective = isObjective(c)
+      // 【上帝視角不分顏色與深淺】那是旁觀全場，看的不是誰找得到你
+      contact.unaware = contact.hostile && !godView && isUnaware(c, player)
       // 【`playerFlightIndex >= 0` 這道守衛不能省】玩家退場時它是 −1，而場上
       // 每一架已退場者的 `flightOf` 也是 −1 —— 少了守衛就會 `-1 === -1`，
       // 一整批飛機被畫成隊友色。
       contact.flightMate = playerFlightIndex >= 0
         && flights.flightOf[c.index] === playerFlightIndex
+      // 【雲只淡敵機】友軍知道是自己人就夠，閃動反而搶眼。擦過小雲時慢慢變
+      const i = c.index
+      if (check) hidden[i] = contact.hostile && veil.hides(aircraft.state.position, c.aircraft.state.position) ? 1 : 0
+      cloud[i] = Math.min(1, Math.max(0, cloud[i]! + (hidden[i] === 1 ? fade : -fade)))
+      // 【主要目標不因為遠而淡】在好幾公里外正要找它；同小隊的永遠是實的
+      contact.alpha = godView || contact.flightMate ? 1
+        : Math.min(contact.objective ? 1 : rangeAlpha(contact.range), 1 - cloud[i]! + FAINT_ALPHA * cloud[i]!)
       // 【分隊標示只認長機】`compactFlights` 每個物理步重壓，所以長機陣亡時
       // 標示自動跳到繼任者，這裡不需要任何同步。玩家那一架恆為 true ——
       // 他釘死在 `members[0]`（`FlightIndex.pinned`）。

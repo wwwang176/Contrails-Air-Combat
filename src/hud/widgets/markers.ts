@@ -1,5 +1,5 @@
 import type { HudFrame, HudLayout } from '../types'
-import { contactBoxRadius, contactColor, dimmedHostile, HUD_COLORS, hudFont, NON_OBJECTIVE_ALPHA } from '../style'
+import { contactBoxRadius, contactColor, HUD_COLORS, hudFont } from '../style'
 import {
   contactRangeLabel, drawBrackets, drawEdgeArrow, edgeIndicatorPosition, OBJECTIVE_BRACKET_WIDTH,
 } from './contacts'
@@ -54,7 +54,7 @@ const P = new Float64Array(6)
  *
  * 【主要目標畫成目標框，其餘是三角形】主要目標用四角括號與底下的距離讀數，
  * 與飛機的主要目標同一個樣子；一顆正在落下的炸彈、一座高砲的距離不影響任何
- * 決定，只標位置。有主要目標的關，其餘敵方淡化。
+ * 決定，只標位置，越遠越淡。
  */
 export function drawMarkers(ctx: CanvasRenderingContext2D, L: HudLayout, f: HudFrame): void {
   const aspect = L.width / L.height
@@ -88,7 +88,7 @@ export function drawMarkers(ctx: CanvasRenderingContext2D, L: HudLayout, f: HudF
     if (f.intro) continue
 
     markerPath(L.cx + m.x * L.unit, L.cy - m.y * L.unit, L.scale, P)
-    ctx.globalAlpha = dimmedHostile(f.objectiveTargets, m.hostile, m.objective) ? NON_OBJECTIVE_ALPHA : 1
+    ctx.globalAlpha = m.alpha
     ctx.fillStyle = color
     ctx.beginPath()
     ctx.moveTo(P[0]!, P[1]!)

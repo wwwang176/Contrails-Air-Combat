@@ -1,6 +1,6 @@
 import type { HudFrame, HudLayout } from '../types'
 import {
-  contactBoxRadius, contactColor, dimmedHostile, HUD_COLORS, hudFont, NON_OBJECTIVE_ALPHA,
+  contactBoxRadius, contactColor, HUD_COLORS, hudFont,
 } from '../style'
 
 /**
@@ -108,13 +108,13 @@ export function drawContacts(ctx: CanvasRenderingContext2D, L: HudLayout, f: Hud
     const c = f.contacts[i]!
     if (!c.active) continue
 
-    const color = contactColor(c.hostile, c.flightMate, f.enemyUnaware)
+    const color = contactColor(c.hostile, c.flightMate, f.enemyUnaware || c.unaware)
     const aspect = L.width / L.height
     const onScreen = !c.behind && Math.abs(c.x) <= aspect && Math.abs(c.y) <= 1
     // 【開場導覽只畫畫面內的任務目標框】邊緣箭頭與預瞄環都是開打之後才用得到的
     if (f.intro && (!c.objective || !onScreen)) continue
-    // 【預瞄環不淡化】護航機咬上來時還是要打得到它
-    ctx.globalAlpha = dimmedHostile(f.objectiveTargets, c.hostile, c.objective) ? NON_OBJECTIVE_ALPHA : 1
+    // 框、箭頭、預瞄環與連線同一個深淺：它們說的是同一架
+    ctx.globalAlpha = c.alpha
 
     if (onScreen) {
       const x = L.cx + c.x * L.unit
@@ -141,7 +141,6 @@ export function drawContacts(ctx: CanvasRenderingContext2D, L: HudLayout, f: Hud
       // 畫面外指示：**畫全部**，無距離門檻（spec §8）
       drawEdgeArrow(ctx, L, edgeIndicatorPosition(c.x, c.y, c.behind, aspect), color, c.objective)
     }
-    ctx.globalAlpha = 1
 
     if (c.leadValid && !c.leadBehind && !f.intro) {
       const lx = L.cx + c.leadX * L.unit
@@ -165,5 +164,6 @@ export function drawContacts(ctx: CanvasRenderingContext2D, L: HudLayout, f: Hud
         ctx.setLineDash([])
       }
     }
+    ctx.globalAlpha = 1
   }
 }

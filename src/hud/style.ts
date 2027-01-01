@@ -3,7 +3,7 @@ export const HUD_COLORS = {
   dim: 'rgba(125, 251, 168, 0.45)',
   warn: '#ffcc44',
   danger: '#ff5a4d',
-  /** 還沒警戒的敵方（倫內爾島）。敵方一律暖色，自己人一律冷色 */
+  /** 不知道玩家在哪的敵方。敵方一律暖色，自己人一律冷色 */
   unaware: '#ffee33',
   /** 同小隊的隊友。【不能用 `warn`】與 `unaware` 的黃色太近，而且琥珀色只能是警告 */
   mate: '#2fe05a',
@@ -17,14 +17,17 @@ export const HUD_COLORS = {
 } as const
 
 /**
- * 有主要目標的關裡，其他敵方的透明度：還看得到，但不搶主要目標的眼。主要目標
- * 與其他敵方同色，靠形狀（括號）與這一層淡化分開
+ * 標示的深淺說的是此刻要多留意它：又近又看得到是實的，遠的、隔著濃雲的是淡的。
+ * 是不是任務目標由形狀（括號）說，知不知道玩家在哪由顏色說。
  */
-export const NON_OBJECTIVE_ALPHA = 0.45
+export const FAINT_ALPHA = 0.45
+/** 這個距離以內全實、以外最淡，m */
+const FADE_NEAR = 2000, FADE_FAR = 5000
 
-/** 這一個要不要淡化：這一關有主要目標，而它是不屬於主要目標的敵方 */
-export function dimmedHostile(objectiveTargets: boolean, hostile: boolean, objective: boolean): boolean {
-  return objectiveTargets && hostile && !objective
+/** 依距離的深淺 */
+export function rangeAlpha(range: number): number {
+  const t = Math.min(1, Math.max(0, (range - FADE_NEAR) / (FADE_FAR - FADE_NEAR)))
+  return 1 - t + FAINT_ALPHA * t
 }
 
 /** 地圖與狀態條共用細框，線條收在給定範圍內，不擴張遮擋面積。 */

@@ -1,4 +1,5 @@
 import { HUD_MAX_MARKERS, type HudFrame } from './types'
+import { rangeAlpha } from './style'
 import { teamSlot } from '../world/team'
 import type { Ship } from '../world/ships'
 import type { GroundTarget } from '../world/groundTargets'
@@ -114,7 +115,10 @@ function put(
   m.hostile = team !== own
   m.objective = objective
   const ref = objectives.ref
-  m.range = objective ? Math.hypot(x - ref.x, y - ref.y, z - ref.z) : 0
+  const range = Math.hypot(x - ref.x, y - ref.y, z - ref.z)
+  m.range = objective ? range : 0
+  // 【主要目標不因為遠而淡】在好幾公里外正要找它
+  m.alpha = objective ? 1 : rangeAlpha(range)
   // 【與目標框同一條式子】`HudContact.radius` 也是半徑 ÷ 距離 ÷ tan(半視角)
   m.radius = objective ? worldRadius / Math.max(m.range, 1) / objectives.tanHalfFov : 0
   m.centerX = m.x

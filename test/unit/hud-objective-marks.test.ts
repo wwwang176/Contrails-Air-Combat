@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { createHudFrame, type HudLayout } from '../../src/hud/types'
-import { contactBoxRadius, HUD_COLORS, NON_OBJECTIVE_ALPHA } from '../../src/hud/style'
+import { contactBoxRadius, HUD_COLORS, FAINT_ALPHA } from '../../src/hud/style'
 import { drawContacts } from '../../src/hud/widgets/contacts'
 import { drawMarkers } from '../../src/hud/widgets/markers'
 import { drawGodMarkers } from '../../src/hud/widgets/godMarkers'
@@ -24,57 +24,53 @@ function fakeCtx() {
   return { ctx: ctx as unknown as CanvasRenderingContext2D, ops, raw: ctx }
 }
 
-function contactFrame(objective: boolean, objectiveTargets: boolean) {
+function contactFrame(objective: boolean, alpha = 1) {
   const f = createHudFrame()
-  f.objectiveTargets = objectiveTargets
   f.contactCount = 1
   const c = f.contacts[0]!
-  Object.assign(c, { active: true, x: 0.2, y: 0.1, behind: false, radius: 0.02, hostile: true, range: 1500, objective })
+  Object.assign(c, { active: true, x: 0.2, y: 0.1, behind: false, radius: 0.02, hostile: true, range: 1500, objective, alpha })
   return f
 }
 
-describe('目標框：主要目標用括號、其餘敵機淡化', () => {
-  it('主要目標用同色的四角括號，不畫整個方框、不淡化', () => {
+describe('目標框：主要目標用括號，深淺照資料', () => {
+  it('主要目標用同色的四角括號，不畫整個方框', () => {
     const { ctx, ops } = fakeCtx()
-    drawContacts(ctx, LAYOUT, contactFrame(true, true))
+    drawContacts(ctx, LAYOUT, contactFrame(true))
     expect(ops.some(o => o.op === 'rect')).toBe(false)
     const strokes = ops.filter(o => o.op === 'stroke')
     expect(strokes.length).toBeGreaterThan(0)
     for (const o of ops) expect([o.color, o.alpha]).toEqual([HUD_COLORS.danger, 1])
   })
 
-  it('有主要目標的關，其他敵機照舊紅框但淡化', () => {
+  it('淡的敵機照舊紅框，畫完把透明度還原', () => {
     const { ctx, ops, raw } = fakeCtx()
-    drawContacts(ctx, LAYOUT, contactFrame(false, true))
-    expect(ops.find(o => o.op === 'rect')).toEqual({ op: 'rect', color: HUD_COLORS.danger, alpha: NON_OBJECTIVE_ALPHA })
+    drawContacts(ctx, LAYOUT, contactFrame(false, FAINT_ALPHA))
+    expect(ops.find(o => o.op === 'rect')).toEqual({ op: 'rect', color: HUD_COLORS.danger, alpha: FAINT_ALPHA })
     expect(raw.globalAlpha).toBe(1)
   })
 
-  it('沒有主要目標的關（護航、撤離）照舊：紅框、不淡化', () => {
-    const { ctx, ops } = fakeCtx()
-    drawContacts(ctx, LAYOUT, contactFrame(false, false))
-    expect(ops.find(o => o.op === 'rect')).toEqual({ op: 'rect', color: HUD_COLORS.danger, alpha: 1 })
+  it('預瞄環與連線跟目標框同一個深淺', () => {
+    const f = contactFrame(false, FAINT_ALPHA)
+    Object.assign(f.contacts[0]!, { leadValid: true, leadX: 0.3, leadY: 0.1, leadBehind: false })
+    const { ctx, ops, raw } = fakeCtx()
+    drawContacts(ctx, LAYOUT, f)
+    expect(ops.filter(o => o.op === 'stroke').map(o => o.alpha)).toEqual([FAINT_ALPHA, FAINT_ALPHA])
+    expect(raw.globalAlpha).toBe(1)
   })
 })
-
-function markerFrame(objectiveTargets: boolean) {
-  const f = createHudFrame()
-  f.objectiveTargets = objectiveTargets
-  return f
-}
 
 function putMarker(
   f: ReturnType<typeof createHudFrame>, x: number, y: number, behind: boolean, objective: boolean, range: number,
 ): void {
   Object.assign(f.markers[f.markerCount]!, {
-    active: true, x, y, behind, hostile: true, objective, range,
+    active: true, x, y, behind, hostile: true, objective, range, alpha: objective ? 1 : FAINT_ALPHA,
   })
   f.markerCount++
 }
 
 describe('地面與船的標記', () => {
-  it('主要目標只畫括號與距離、不畫三角形；其他敵方是淡化的三角形', () => {
-    const f = markerFrame(true)
+  it('主要目標只畫括號與距離、不畫三角形；其他是三角形，深淺照資料', () => {
+    const f = createHudFrame()
     putMarker(f, 0.1, 0, false, true, 900)
     putMarker(f, -0.1, 0, false, false, 0)
     const { ctx, ops } = fakeCtx()
@@ -82,12 +78,12 @@ describe('地面與船的標記', () => {
     expect(ops).toEqual([
       { op: 'stroke', color: HUD_COLORS.danger, alpha: 1 },
       { op: 'text', color: HUD_COLORS.danger, alpha: 1 },
-      { op: 'fill', color: HUD_COLORS.danger, alpha: NON_OBJECTIVE_ALPHA },
+      { op: 'fill', color: HUD_COLORS.danger, alpha: FAINT_ALPHA },
     ])
   })
 
   it('括號跟著物體在畫面上的大小，與目標框同一把尺', () => {
-    const f = markerFrame(true)
+    const f = createHudFrame()
     putMarker(f, 0, 0, false, true, 300)
     f.markers[0]!.radius = 0.1
     const xs: number[] = []
@@ -100,7 +96,7 @@ describe('地面與船的標記', () => {
   })
 
   it('最近的主要目標在畫面外時畫一個邊緣箭頭；只畫最近那一個', () => {
-    const f = markerFrame(true)
+    const f = createHudFrame()
     putMarker(f, 3, 0, false, true, 5000)
     putMarker(f, 0, 0, true, true, 2000)
     putMarker(f, -3, 0, false, true, 8000)
@@ -113,7 +109,7 @@ describe('地面與船的標記', () => {
   })
 
   it('最近的主要目標在畫面內就不畫箭頭', () => {
-    const f = markerFrame(true)
+    const f = createHudFrame()
     putMarker(f, 0.1, 0, false, true, 1000)
     putMarker(f, 3, 0, false, true, 5000)
     const { ctx, ops } = fakeCtx()
@@ -124,34 +120,24 @@ describe('地面與船的標記', () => {
 })
 
 describe('上帝視角的分隊框比照座艙', () => {
-  function godFrame(objective: boolean, objectiveTargets: boolean) {
-    const f = contactFrame(objective, objectiveTargets)
+  function godFrame(objective: boolean) {
+    const f = contactFrame(objective)
     Object.assign(f.contacts[0]!, { flightLeader: true, flightAlive: 2, flightSize: 4 })
     return f
   }
 
   it('主要目標的分隊用括號，不畫方框', () => {
     const { ctx, ops } = fakeCtx()
-    drawGodMarkers(ctx, LAYOUT, godFrame(true, true))
+    drawGodMarkers(ctx, LAYOUT, godFrame(true))
     expect(ops.some(o => o.op === 'rect')).toBe(false)
     expect(ops.filter(o => o.op === 'stroke').length).toBe(1)
     for (const o of ops) expect(o.alpha).toBe(1)
-  })
-
-  it('有主要目標的關，其他敵方分隊淡化；沒有時照舊', () => {
-    const dim = fakeCtx()
-    drawGodMarkers(dim.ctx, LAYOUT, godFrame(false, true))
-    expect(dim.ops.find(o => o.op === 'rect')!.alpha).toBe(NON_OBJECTIVE_ALPHA)
-    expect(dim.raw.globalAlpha).toBe(1)
-    const plain = fakeCtx()
-    drawGodMarkers(plain.ctx, LAYOUT, godFrame(false, false))
-    expect(plain.ops.find(o => o.op === 'rect')!.alpha).toBe(1)
   })
 })
 
 describe('任務目標的邊緣箭頭外面多一圈框', () => {
   function offscreen(objective: boolean) {
-    const f = contactFrame(objective, true)
+    const f = contactFrame(objective)
     f.contacts[0]!.x = 5
     return f
   }
@@ -172,7 +158,7 @@ describe('任務目標的邊緣箭頭外面多一圈框', () => {
   })
 
   it('地面任務目標的箭頭也加框', () => {
-    const f = markerFrame(true)
+    const f = createHudFrame()
     putMarker(f, 5, 0, false, true, 3000)
     const { ctx, ops } = fakeCtx()
     drawMarkers(ctx, LAYOUT, f)
@@ -187,18 +173,18 @@ describe('開場導覽的 HUD', () => {
   })
 
   it('目標框只畫任務目標；一般目標框、邊緣箭頭不畫', () => {
-    const plain = contactFrame(false, true)
+    const plain = contactFrame(false)
     plain.intro = true
     const a = fakeCtx()
     drawContacts(a.ctx, LAYOUT, plain)
     expect(a.ops).toEqual([])
-    const off = contactFrame(true, true)
+    const off = contactFrame(true)
     off.intro = true
     off.contacts[0]!.x = 5
     const b = fakeCtx()
     drawContacts(b.ctx, LAYOUT, off)
     expect(b.ops).toEqual([])
-    const on = contactFrame(true, true)
+    const on = contactFrame(true)
     on.intro = true
     const c = fakeCtx()
     drawContacts(c.ctx, LAYOUT, on)
@@ -206,7 +192,7 @@ describe('開場導覽的 HUD', () => {
   })
 
   it('標記只畫任務目標框；三角形與邊緣箭頭不畫', () => {
-    const f = markerFrame(true)
+    const f = createHudFrame()
     f.intro = true
     putMarker(f, 0.1, 0, false, true, 900)
     putMarker(f, -0.1, 0, false, false, 0)

@@ -130,6 +130,8 @@ const STALEMATE_SHOT_RANGE = 800
 const DANGER_TAIL_RANGE = 1000
 /** 隊友在這個距離內會喊「你後面有人」，m */
 const MATE_WARN_RANGE = 2000
+/** 不知道他在哪持續多久才算，s */
+const AWARE_HOLD = 1.5
 const HEARD_AT = new Vector3(), HEARD_V = new Vector3()
 /** 算敵我人數的範圍，m */
 const ODDS_RANGE = 2500
@@ -219,6 +221,8 @@ export class AiController implements Controller, ThreatNotice {
   private scanSelf: Aircraft | null = null
   private matesNear = false
   private wary = false
+  /** 最後一次知道每一架敵機在哪是幾秒時 */
+  private knownAt = new Float64Array(0)
   /** 這一架的個性。沒有接線時是中性的 */
   pilot: Pilot = NEUTRAL_PILOT
   /**
@@ -463,6 +467,7 @@ export class AiController implements Controller, ThreatNotice {
   resetGauges(): void {
     this.awareness.reset()
     this.lastSeen.reset()
+    this.knownAt.fill(-Infinity)
     this.attackerHidden = false
     this.dangerField.clear()
     this.will.reset()
@@ -1596,8 +1601,28 @@ export class AiController implements Controller, ThreatNotice {
       index, this.board!.assignments.length, self, enemy, range,
       alarm > 0 && !hidden, firing, this.hitSinceDecision, this.matesNear, 1 / AI_DECISION_HZ, this.pilot, veil,
     )
+    if (sky !== null && known && (this.wary || veil < 1)) {
+      if (this.knownAt.length <= index) {
+        const grown = new Float64Array(this.board!.assignments.length).fill(-Infinity)
+        grown.set(this.knownAt)
+        this.knownAt = grown
+      }
+      this.knownAt[index] = sky.time
+    }
     if (sky !== null && known && near && veil < 1) sky.report(index, this.selfIndex, enemy.state.position, enemy.state.velocity)
     return known && !hidden
+  }
+
+  /**
+   * 知不知道第 `index` 架在哪，給 HUD 用。正在追的看有沒有跟丟；其餘的看最近有沒有發現。
+   *
+   * 【不知道要持續一下才算】他一回頭又看到你，標示會一直跳色
+   */
+  aware(index: number): boolean {
+    if (this.sky === null) return true
+    const now = this.sky.time, age = now - (this.knownAt[index] ?? -Infinity)
+    return this.targetIndex === index && this.target !== null && !this.lastSeen.gone(now)
+      || age >= 0 && age < (this.wary ? AWARE_HOLD : AWARENESS.recall)
   }
 
   /** 雲或太陽讓我多看不到他，0..1 */

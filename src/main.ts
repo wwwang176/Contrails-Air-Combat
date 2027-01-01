@@ -1155,6 +1155,8 @@ const fillContacts = createContactFeed({
   hudFrame, camera: ctx.camera, visuals, projectDistance: HUD_PROJECT_DISTANCE,
   // 讀當下的 `battle.rules`：返航節拍換掉規則之後就沒有主要目標
   isObjective: (c) => isObjectiveAircraft(c, battle.rules, world.groundTargets),
+  isUnaware: (c, me) => c.controller instanceof AiController && !c.controller.aware(me.index),
+  sky: () => world.sky,
 })
 const bombSightHudScratch: BombSightHudScratch = {
   probe,

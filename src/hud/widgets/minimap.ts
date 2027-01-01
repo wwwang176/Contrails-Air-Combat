@@ -181,7 +181,7 @@ function mapInterior(
     ctx.globalAlpha = beyond ? 0.35 : 1
     ctx.translate(rx, rz)
     ctx.rotate(f.heading)
-    ctx.fillStyle = contactColor(c.hostile, c.flightMate, f.enemyUnaware)
+    ctx.fillStyle = contactColor(c.hostile, c.flightMate, f.enemyUnaware || c.unaware)
     const s = 4 * L.scale
     ctx.beginPath()
     switch (minimapSymbol(c.deltaY)) {

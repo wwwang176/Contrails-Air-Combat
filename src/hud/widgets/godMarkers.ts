@@ -1,5 +1,5 @@
 import type { HudContact, HudFrame, HudLayout } from '../types'
-import { contactBoxRadius, contactColor, dimmedHostile, hudFont, NON_OBJECTIVE_ALPHA } from '../style'
+import { contactBoxRadius, contactColor, hudFont } from '../style'
 import { drawBrackets, OBJECTIVE_BRACKET_PAD, OBJECTIVE_BRACKET_WIDTH } from './contacts'
 
 /**
@@ -68,9 +68,8 @@ export function drawGodMarkers(
     const y = L.cy - c.y * L.unit
     const r = contactBoxRadius(c.radius, L.unit, L.scale)
     const color = godMarkerColor(c.hostile, f.enemyUnaware)
-    // 【主要目標與淡化比照座艙】長機是主要目標就畫括號；有主要目標的關，其餘敵方分隊淡化
-    ctx.globalAlpha = dimmedHostile(f.objectiveTargets, c.hostile, c.objective) ? NON_OBJECTIVE_ALPHA : 1
 
+    // 【比照座艙】長機是主要目標就畫括號
     ctx.strokeStyle = color
     if (c.objective) {
       ctx.lineWidth = OBJECTIVE_BRACKET_WIDTH * L.scale
@@ -84,5 +83,4 @@ export function drawGodMarkers(
     ctx.fillStyle = color
     ctx.fillText(flightStrengthLabel(c.flightAlive, c.flightSize), x, y + r + 3 * L.scale)
   }
-  ctx.globalAlpha = 1
 }
