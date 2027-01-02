@@ -62,7 +62,7 @@ def main(faces, winter=False):
     # 螺旋槳整流罩
     for v in PLAN:
         L.rect(v, -0.5, -3.0, 0.5, SPINNER_END, RLM70)
-    # 【不畫白色螺旋】整流罩和機身是同一塊、不跟著螺旋槳轉，畫上去的螺旋是停著的
+    # 白色螺旋不畫在這裡：整流罩跟著螺旋槳轉，用自己的貼圖（spinner.ts）
     for v in SIDE:
         L.rect(v, -3.0, -0.5, SPINNER_END, 1.2, RLM70)
 

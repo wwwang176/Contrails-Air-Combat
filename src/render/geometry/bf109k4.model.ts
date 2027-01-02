@@ -18,7 +18,7 @@ import { FLUSH_RIVETS } from './skinDetail'
  * 材質約定（與 `bf109k4.glb` 的材質名一致，GLB 換了要跟著對）：`BF109_Body`、
  * `BF109_Accent`、`BF109_Glass`、`BF109_Cockpit`（座艙內裝與進氣口的黑色）、`BF109_Frame`（窗框）。
  *
- * 節點約定：螺旋槳是 `BF109_Prop`。`BF109_Wing` 要帶 glTF extras
+ * 節點約定：螺旋槳是 `BF109_Prop`，整流罩是 `BF109_Spinner`（跟著轉）。`BF109_Wing` 要帶 glTF extras
  * `part = 'wing0'` —— 少了它 `glb.ts` 標不出主翼，`geometry.test.ts` 的「四分之一
  * 弦線落在原點」量不到任何 mesh、算出 NaN。
  *
@@ -91,4 +91,9 @@ export const BF109K4_MODEL: GlbAircraft = {
    * 半徑照史實 VDM 螺旋槳直徑 3.10 m（槳葉也是同一半徑）。
    */
   props: [{ node: 'BF109_Prop', hubY: 0.36, hubZ: -2.29, radius: 1.55 }],
+  /** 黑綠色，白色螺旋由尖端繞一圈到接近後緣 */
+  spinner: {
+    node: 'BF109_Spinner', tip: -2.578, back: -2.09, base: 0x282e26, stripe: 0xdcdcd4,
+    cap: 0.03, pitch: 0.4, width: 0.07, end: 0.43,
+  },
 }

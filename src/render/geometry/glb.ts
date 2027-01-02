@@ -2,7 +2,7 @@ import type { GlbTemplate } from './glbInstance'
 export { buildFromTemplate, type GlbTemplate } from './glbInstance'
 import {
   CircleGeometry, DoubleSide, Group, Material, Mesh, MeshStandardMaterial, Object3D,
-  SRGBColorSpace, TextureLoader, Vector3, type Texture,
+  SRGBColorSpace, TextureLoader, Vector3, type BufferGeometry, type Texture,
 } from 'three'
 import { createGltfLoader } from './gltfLoader'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -13,6 +13,7 @@ import { applyLiveryUv, liveryMoveFor, type LiveryLayout } from './livery'
 import { registerReflective } from '../environment'
 import { installCowlDirt, installFramePaint, installSkinDetail, type SkinDetail } from './skinDetail'
 import { CREASE_DEG, smoothNormals } from './smoothNormals'
+import { applySpinnerUv, createSpinnerMaterials, type SpinnerPaint } from './spinner'
 
 
 /**
@@ -100,6 +101,8 @@ export interface GlbAircraft {
    * —— 單一閉包會讓第二具以後永遠不轉。單發機就是一筆。
    */
   props: readonly GlbProp[]
+  /** 跟著第一具螺旋槳轉的整流罩。不給的話整流罩是靜態零件，顏色來自塗裝 */
+  spinner?: SpinnerPaint
 }
 
 export interface GlbProp {
@@ -268,6 +271,7 @@ export async function parseGlbTemplate(
   // 單位矩陣），烘進去等於什麼都沒做；萬一某個節點帶了變換，烘進去才放得對位置。
   const propMeshes: Mesh[][] = def.props.map(() => [])
   const statics: Mesh[] = []
+  const spinnerGeos: BufferGeometry[] = []
   const seen = new Set<string>()
   scene.updateMatrixWorld(true)
   scene.traverse((o: Object3D) => {
@@ -280,6 +284,10 @@ export async function parseGlbTemplate(
     let geo = mesh.geometry.clone()
     geo.applyMatrix4(mesh.matrixWorld)
     geo.deleteAttribute('uv')
+    if (def.spinner !== undefined && isNamed(mesh, def.spinner.node)) {
+      spinnerGeos.push(geo.index === null ? geo : geo.toNonIndexed())
+      return
+    }
     // 【機身色的面一律帶 UV】同一個材質的面要嘛全有、要嘛全沒有，否則下面按
     // 材質合併時 `mergeGeometries` 會回 null。有索引的先展開：相鄰的面可能
     // 歸到不同視圖，共用頂點只能有一組 UV
@@ -310,6 +318,8 @@ export async function parseGlbTemplate(
   def.props.forEach((p, i) => {
     if (propMeshes[i]!.length === 0) throw new Error(`GLB 裡找不到螺旋槳節點 ${p.node}`)
   })
+
+  if (def.spinner !== undefined && spinnerGeos.length === 0) throw new Error(`GLB 裡找不到整流罩節點 ${def.spinner.node}`)
 
   // ── 按材質合併靜態零件 ──────────────────────────────────────
   //
@@ -358,6 +368,8 @@ export async function parseGlbTemplate(
     m.geometry = smooth
   }
 
+  let spinnerPaints: MeshStandardMaterial[] = []
+
   // ── 螺旋槳：每一具搬到一個以自己轉軸為原點的 Group 底下 ─────────────
   def.props.forEach((p, i) => {
     const hx = p.hubX ?? 0
@@ -384,6 +396,25 @@ export async function parseGlbTemplate(
     disc.userData['spinning'] = true
     owned.push(disc.geometry)
     hub.add(disc)
+    // 整流罩排在數槳葉之後加進轉軸：它的頂點不能算進去，片數會數錯
+    if (i === 0 && def.spinner !== undefined) {
+      spinnerPaints = createSpinnerMaterials(def.spinner)
+      const paints = spinnerPaints
+      for (const m of paints) registerReflective(m, 'paint')
+      owned.push(...paints)
+      for (const geo of spinnerGeos) {
+        geo.translate(-hx, -p.hubY, -p.hubZ)
+        applySpinnerUv(geo, def.spinner, p.hubZ)
+        const smooth = smoothNormals(geo, CREASE_DEG, def.creaseFade)
+        geo.dispose()
+        owned.push(smooth)
+        const cone = new Mesh(smooth, paints[0])
+        cone.userData['spinning'] = true
+        cone.userData['spinner'] = true
+        cone.userData['plainColor'] = def.spinner.base
+        hub.add(cone)
+      }
+    }
     hull.add(hub)
   })
 
@@ -398,6 +429,7 @@ export async function parseGlbTemplate(
     // `group` 帶著重心位移。抄 `def.hubZ` 會少掉那一段，火點就偏了。
     // 【在樣板上量一次】每一架複本的槳轂位置都相同，逐架重算是白費
     enginePoints: hubPoints(group),
+    spinnerPaints,
     dispose() { for (const d of owned) d.dispose() },
   }
 }

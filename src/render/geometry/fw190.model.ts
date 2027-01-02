@@ -20,7 +20,7 @@ import { FLUSH_RIVETS } from './skinDetail'
  * 【增壓器進氣口只在右側】`FW190_Intake` 在 +X（x 0.47…0.87），左側沒有對應的
  * 零件，是機體本身的不對稱。
  *
- * 【整流罩不轉】`FW190_Spinner` 是靜態零件，轉的只有 `FW190_Prop` 的三片槳葉。
+ * 【整流罩跟著轉】`FW190_Spinner` 與 `FW190_Prop` 同一個轉軸，白色螺旋見 `spinner.ts`。
  *
  * 座標是機體座標：X 翼展（+X 右翼）、Y 上、Z 機尾，原點在主翼四分之一弦線。
  */
@@ -96,4 +96,9 @@ export const FW190_MODEL: GlbAircraft = {
 
   /** 螺旋槳：VS 111 三葉、直徑 3.50 m，槳盤 z −2.47 */
   props: [{ node: 'FW190_Prop', hubY: 0, hubZ: -2.47, radius: 1.75 }],
+  /** 黑綠色，白色螺旋只在前半 */
+  spinner: {
+    node: 'FW190_Spinner', tip: -2.88, back: -2.33, base: 0x282e26, stripe: 0xdcdcd4,
+    cap: 0.02, pitch: 0.2, width: 0.06, end: 0.24,
+  },
 }

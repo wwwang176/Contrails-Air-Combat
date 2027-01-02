@@ -63,9 +63,12 @@ function bakePart(mesh: Mesh, matrix: Matrix4): BufferGeometry {
     if (attr !== 'position' && attr !== 'uv') g.deleteAttribute(attr)
   }
   const mat = mesh.material as MeshStandardMaterial
-  C.copy(mat.color)
+  // 會轉的整流罩有自己的貼圖，而停放的整架只能用一張：改畫它的底色
+  const plain = mesh.userData['plainColor'] as number | undefined
+  if (plain !== undefined) C.setHex(plain)
+  else C.copy(mat.color)
   const n = g.getAttribute('position').count
-  if (mat.map !== null) {
+  if (mat.map !== null && plain === undefined) {
     if (!g.hasAttribute('uv')) throw new Error('停放飛機的塗裝面缺少 UV')
     g.userData[PARKED_LIVERY_KEY] = mat.map
   }
