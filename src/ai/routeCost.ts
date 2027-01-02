@@ -1,3 +1,4 @@
+import { hypot2 } from '../core/math'
 import type { Vector3 } from 'three'
 import type { Aircraft } from '../aircraft/Aircraft'
 import { bestSustainedTurnRateCached, bestSustainedTurnSpeedCached } from '../analysis/envelope'
@@ -38,9 +39,9 @@ export class RouteCost {
   /** 打 `target` 的代價；一超過 `limit` 就不再往下算 */
   seconds(target: Vector3, limit = Infinity): number {
     const C = ROUTE_COST, self = this.self!, p = self.state.position, v = self.state.velocity
-    const dx = target.x - p.x, dz = target.z - p.z, range = Math.max(1, Math.hypot(dx, dz))
+    const dx = target.x - p.x, dz = target.z - p.z, range = Math.max(1, Math.sqrt(dx * dx + dz * dz))
     const speed = Math.max(v.length(), bestSustainedTurnSpeedCached(self.spec, p.y))
-    const off = Math.acos(Math.max(-1, Math.min(1, (v.x * dx + v.z * dz) / (range * Math.max(1, Math.hypot(v.x, v.z))))))
+    const off = Math.acos(Math.max(-1, Math.min(1, (v.x * dx + v.z * dz) / (range * Math.max(1, hypot2(v.x, v.z))))))
     const there = range / speed, dt = (there + C.after) / C.samples, low = target.y + C.pass
     let cost = off / bestSustainedTurnRateCached(self.spec, p.y) + there
     // 【膽量】大膽的人把危險看得比較輕，肯為了近的目標冒險

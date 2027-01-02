@@ -62,7 +62,9 @@ export function stepBeats(b: Battle): void {
   aliveCounts.redBomber = 0
   // 【六個分支寫死，不組字串當鍵】`${team}Bomber` 每一架都配置一個新字串 ——
   // 20v20、240 Hz 是每秒 9,600 次，而這裡是熱路徑
-  for (const c of b.world.combatants) {
+  const combatants = b.world.combatants, targets = b.world.groundTargets
+  for (let i = 0; i < combatants.length; i++) {
+    const c = combatants[i]!
     if (!c.alive) continue
     const bomber = c.aircraft.spec.role === 'bomber'
     if (c.team === 'blue') {
@@ -78,8 +80,9 @@ export function stepBeats(b: Battle): void {
   // 【與 `stepMission` 同一個池】不能借 `MISSION_INPUTS` —— 那一份在這一步
   // 之後才填，讀到的是上一步、甚至上一場的殘留
   let destroyed = 0
-  for (const t of b.world.groundTargets) {
-    if (inDestroyPool(t, b.rules) && destroyedInPool(t, b.world.combatants)) destroyed++
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i]!
+    if (inDestroyPool(t, b.rules) && destroyedInPool(t, combatants)) destroyed++
   }
 
   for (let i = 0; i < beats.length; i++) {

@@ -190,7 +190,6 @@ const BLOCK = 64
 /** 模組私有的暫存。熱路徑：不配置。 */
 const M = new Matrix4()
 const POS = new Vector3()
-const SCALE = new Vector3()
 const ROT = new Quaternion()
 const TINT = new Color()
 const ZERO = new Vector3(0, 0, 0)
@@ -420,6 +419,7 @@ export function createParticles(cfg: ParticleConfig): Particles {
     step(dt: number, anchors?: Anchors): void {
       const damp = Math.exp(-cfg.drag * dt)
       const a = alphas.array as Float32Array
+      const mat = object.instanceMatrix.array as Float32Array, tint = object.instanceColor!.array as Float32Array
       live = 0
       if (cameraSource) cameraSource.count = 0
       runFirst = -1
@@ -494,9 +494,10 @@ export function createParticles(cfg: ParticleConfig): Particles {
         if (held) POS.applyQuaternion(ANCHOR_QUAT).add(ANCHOR_POS)
         // 【不寫旋轉】朝向由著色器在視圖空間決定；寫進矩陣會讓著色器取到的
         // length(instanceMatrix[0].xyz) 不再是直徑。
-        SCALE.set(s, s, s)
-        M.compose(POS, ROT.identity(), SCALE)
-        object.setMatrixAt(i, M)
+        // 建構時已經寫成「縮放 0、最後一格 1」，所以只有這六格會變
+        const o = i * 16
+        mat[o] = s; mat[o + 5] = s; mat[o + 10] = s
+        mat[o + 12] = POS.x; mat[o + 13] = POS.y; mat[o + 14] = POS.z
 
         // 【顏色與 alpha 走各自的壽命比例】長命的那幾團淡得慢，那才是
         // 「壽命不同」在畫面上的意思
@@ -505,7 +506,7 @@ export function createParticles(cfg: ParticleConfig): Particles {
         let shade = shadeJitter > 0 ? particleShade(i, shadeJitter) : 1
         if (riseSpan > 0) shade *= particleRiseShade(ny - birthY[i]!, riseSpan, riseRange)
         if (shade !== 1) TINT.multiplyScalar(shade)
-        object.setColorAt(i, TINT)
+        tint[i * 3] = TINT.r; tint[i * 3 + 1] = TINT.g; tint[i * 3 + 2] = TINT.b
         a[i] = particleAlpha(na, lf, cfg.alphaFrom, cfg.fadeIn)
       }
       // 【沒有任何格子被動到就不必上傳】整池全死時省下一次完整的

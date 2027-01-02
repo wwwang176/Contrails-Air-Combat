@@ -1,3 +1,4 @@
+import { hypot3 } from '../core/math'
 import { BackSide, BoxGeometry, BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, MeshBasicMaterial, type Color, type Data3DTexture, Vector3 } from 'three'
 import { hash01 } from '../core/hash'
 import { CLOUD_VEIL_GLSL, cloudVeil } from './cloudVeil'
@@ -111,6 +112,20 @@ export function createLongTrail(noise: Data3DTexture) {
   const T = [new Vector3(), new Vector3()] as const
   /** 第 j 個節點（0 最舊）放在環狀緩衝的哪一格 */
   const cellOf = (t: number, j: number): number => t * NODES + (head[t]! - count[t]! + j + NODES) % NODES
+  /** 第 j 個節點那裡煙的走向，長度是這一條的壽命 */
+  const way = (t: number, n: number, j: number, out: Vector3): void => {
+    const a = cellOf(t, Math.max(0, j - 1)), b = cellOf(t, Math.min(n - 1, j + 1))
+    out.set(p[b * 3]! - p[a * 3]!, p[b * 3 + 1]! - p[a * 3 + 1]!, p[b * 3 + 2]! - p[a * 3 + 2]!).setLength(life[t]!)
+  }
+  /** 第 `i` 格活了壽命的幾成 */
+  const old = (t: number, i: number): number => Math.min(0.999, age[i]! / life[t]!)
+  const wide = (t: number, i: number): number => {
+    // 一陣一陣地冒：粗細沿路有起伏
+    const s = along[i]! * 0.06 + seed[t]!, puff = 1 + 0.28 * Math.sin(s) * Math.sin(s * 0.37 + 1) + 0.16 * Math.sin(s * 2.3)
+    return (FROM + (TO - FROM) * Math.sqrt(old(t, i))) * puff * girth[t]! * (1 + (slim[t]! - 1) * Math.min(1, Math.max(0, (age[i]! - FLAME) / (SLIM - FLAME))))
+  }
+  /** 遠的排前面。回整數：直接相減的話每比一次就配置一個小數物件 */
+  const farFirst = (a: number, b: number): number => away[a]! > away[b]! ? -1 : away[a]! < away[b]! ? 1 : 0
   let next = 0, born = 0
   return {
     object,
@@ -144,7 +159,7 @@ export function createLongTrail(noise: Data3DTexture) {
       const m = count[t]!, i = cellOf(t, m - 1)
       p.set([x, y, z], i * 3); age[i] = 0; strong[i] = burning ? strength : strength + 10
       const b = m > 1 ? cellOf(t, m - 2) : i
-      along[i] = m > 1 ? along[b]! + Math.hypot(x - p[b * 3]!, y - p[b * 3 + 1]!, z - p[b * 3 + 2]!) : 0
+      along[i] = m > 1 ? along[b]! + hypot3(x - p[b * 3]!, y - p[b * 3 + 1]!, z - p[b * 3 + 2]!) : 0
     },
     step(dt: number): void {
       uniforms.uDrift.value.x += SMOKE_WIND.x * dt; uniforms.uDrift.value.y += RISE * dt; uniforms.uDrift.value.z += SMOKE_WIND.z * dt
@@ -160,24 +175,15 @@ export function createLongTrail(noise: Data3DTexture) {
         }
         while (count[t]! > 0 && age[cellOf(t, 0)]! >= life[t]!) count[t]!--
         const n = count[t]!
-        const way = (j: number, out: Vector3): void => {
-          const a = cellOf(t, Math.max(0, j - 1)), b = cellOf(t, Math.min(n - 1, j + 1))
-          out.set(p[b * 3]! - p[a * 3]!, p[b * 3 + 1]! - p[a * 3 + 1]!, p[b * 3 + 2]! - p[a * 3 + 2]!).setLength(life[t]!)
-        }
         for (let j = 0; j + 1 < n && k < SEGMENTS; j++) {
           const a = cellOf(t, j), b = cellOf(t, j + 1)
-          if (Math.hypot(p[b * 3]! - p[a * 3]!, p[b * 3 + 1]! - p[a * 3 + 1]!, p[b * 3 + 2]! - p[a * 3 + 2]!) < 0.05) continue
-          way(j, T[0]); way(j + 1, T[1])
-          const old = (i: number): number => Math.min(0.999, age[i]! / life[t]!), wide = (i: number): number => {
-            // 一陣一陣地冒：粗細沿路有起伏
-            const s = along[i]! * 0.06 + seed[t]!, puff = 1 + 0.28 * Math.sin(s) * Math.sin(s * 0.37 + 1) + 0.16 * Math.sin(s * 2.3)
-            return (FROM + (TO - FROM) * Math.sqrt(old(i))) * puff * girth[t]! * (1 + (slim[t]! - 1) * Math.min(1, Math.max(0, (age[i]! - FLAME) / (SLIM - FLAME))))
-          }
+          if (hypot3(p[b * 3]! - p[a * 3]!, p[b * 3 + 1]! - p[a * 3 + 1]!, p[b * 3 + 2]! - p[a * 3 + 2]!) < 0.05) continue
+          way(t, n, j, T[0]); way(t, n, j + 1, T[1])
           const o = k++ * 16
-          made[o] = p[a * 3]!; made[o + 1] = p[a * 3 + 1]!; made[o + 2] = p[a * 3 + 2]!; made[o + 3] = wide(a)
-          made[o + 4] = p[b * 3]!; made[o + 5] = p[b * 3 + 1]!; made[o + 6] = p[b * 3 + 2]!; made[o + 7] = wide(b)
-          made[o + 8] = T[0].x; made[o + 9] = T[0].y; made[o + 10] = T[0].z; made[o + 11] = Math.round(strong[a]! * 100) + old(a)
-          made[o + 12] = T[1].x; made[o + 13] = T[1].y; made[o + 14] = T[1].z; made[o + 15] = Math.round(strong[b]! * 100) + old(b)
+          made[o] = p[a * 3]!; made[o + 1] = p[a * 3 + 1]!; made[o + 2] = p[a * 3 + 2]!; made[o + 3] = wide(t, a)
+          made[o + 4] = p[b * 3]!; made[o + 5] = p[b * 3 + 1]!; made[o + 6] = p[b * 3 + 2]!; made[o + 7] = wide(t, b)
+          made[o + 8] = T[0].x; made[o + 9] = T[0].y; made[o + 10] = T[0].z; made[o + 11] = Math.round(strong[a]! * 100) + old(t, a)
+          made[o + 12] = T[1].x; made[o + 13] = T[1].y; made[o + 14] = T[1].z; made[o + 15] = Math.round(strong[b]! * 100) + old(t, b)
         }
       }
       segments = k
@@ -188,9 +194,9 @@ export function createLongTrail(noise: Data3DTexture) {
       for (let i = 0; i < segments; i++) {
         const o = i * 16
         order[i] = i
-        away[i] = Math.hypot(made[o]! - eye.x, made[o + 1]! - eye.y, made[o + 2]! - eye.z) + Math.hypot(made[o + 4]! - eye.x, made[o + 5]! - eye.y, made[o + 6]! - eye.z)
+        away[i] = hypot3(made[o]! - eye.x, made[o + 1]! - eye.y, made[o + 2]! - eye.z) + hypot3(made[o + 4]! - eye.x, made[o + 5]! - eye.y, made[o + 6]! - eye.z)
       }
-      order.subarray(0, segments).sort((a, b) => away[b]! - away[a]!)
+      order.subarray(0, segments).sort(farFirst)
       for (let m = 0; m < 4; m++) {
         const a = parts[m]!, list = a.array
         for (let i = 0; i < segments; i++) for (let e = 0, o = order[i]! * 16 + m * 4; e < 4; e++) list[i * 4 + e] = made[o + e]!

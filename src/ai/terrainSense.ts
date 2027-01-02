@@ -1,6 +1,6 @@
 import { DEFAULT_SAFETY, recoveryClearance, type SafetyConfig } from './safety'
 import { maxLoadFactorAero } from '../analysis/envelope'
-import { G0 } from '../core/math'
+import { G0, hypot2 } from '../core/math'
 import type { Aircraft } from '../aircraft/Aircraft'
 import { WOBBLE_MAX, type IslandDesc } from '../world/archipelago'
 import type { LandField } from '../world/occlusion'
@@ -187,7 +187,7 @@ export function terrainCeiling(isl: IslandDesc, x: number, z: number): number {
   const lobes = isl.lobes
   for (let i = 0; i < lobes.length; i++) {
     const lo = lobes[i]!
-    const t = Math.hypot(x - lo.cx, z - lo.cz) / (lo.radius * WOBBLE_MAX)
+    const t = hypot2(x - lo.cx, z - lo.cz) / (lo.radius * WOBBLE_MAX)
     if (t >= 1) continue
     const h = lo.peak * smoothstep(1, 0, t)
     if (h > best) best = h
@@ -224,7 +224,7 @@ function arcMinDistance(
   if (radius >= STRAIGHT_R) {
     // 退化成線段-點：夾住投影再量
     const t = Math.max(0, Math.min(range, (tx - px) * dx + (tz - pz) * dz))
-    return Math.hypot(tx - (px + dx * t), tz - (pz + dz * t))
+    return hypot2(tx - (px + dx * t), tz - (pz + dz * t))
   }
   // 轉彎圓心在飛機的側方 radius 處
   const sx = -dz * sign
@@ -232,7 +232,7 @@ function arcMinDistance(
   const cx = px + sx * radius
   const cz = pz + sz * radius
 
-  const d = Math.hypot(tx - cx, tz - cz)
+  const d = hypot2(tx - cx, tz - cz)
   const a0 = Math.atan2(pz - cz, px - cx)
   const ai = Math.atan2(tz - cz, tx - cx)
   const thetaMax = range / radius
@@ -243,11 +243,11 @@ function arcMinDistance(
   dtheta = ((dtheta % TAU) + TAU) % TAU
   if (dtheta <= thetaMax) return Math.abs(radius - d)
 
-  const dStart = Math.hypot(tx - px, tz - pz)
+  const dStart = hypot2(tx - px, tz - pz)
   const te = a0 + (sign > 0 ? thetaMax : -thetaMax)
   const ex = cx + radius * Math.cos(te)
   const ez = cz + radius * Math.sin(te)
-  const dEnd = Math.hypot(tx - ex, tz - ez)
+  const dEnd = hypot2(tx - ex, tz - ez)
   return dStart < dEnd ? dStart : dEnd
 }
 
@@ -290,7 +290,7 @@ function findThreat(
       hit.index = i
       hit.along = along
       hit.perp = perp
-      hit.centre = Math.hypot(ox, oz)
+      hit.centre = Math.sqrt(ox * ox + oz * oz)
       hit.enter = enter
     }
   }
@@ -320,12 +320,6 @@ function checkClimb(
   const tanP = Math.tan(cfg.recoveryPitch)
   climb.ok = true
   climb.floor = 0
-  const test = (s: number): void => {
-    if (s < 0 || s > SENSE_RANGE) return
-    const h = terrainCeiling(isl, px + dx * s, pz + dz * s)
-    if (h > climb.floor) climb.floor = h
-    if (y0 + s * tanP < h + clearance) climb.ok = false
-  }
   /**
    * 【腳下那一點只進地板，不進「爬不爬得過」】等距取樣由 s = 150 起，所以
    * **飛機正下方的地形從來沒有被看過** —— 而 `floor` 正是拉起判斷的輸入。
@@ -336,12 +330,18 @@ function checkClimb(
    * 而且甲板高度掠過小島時會一直觸發橫向規避。
    */
   climb.floor = terrainCeiling(isl, px, pz)
-  for (let i = 1; i <= PROFILE_STEPS; i++) test((SENSE_RANGE * i) / PROFILE_STEPS)
-  // 每一瓣自己的最近點：那一瓣沿航跡最高的地方
+  // 先是等距的幾點，接著是每一瓣自己的最近點：那一瓣沿航跡最高的地方
   const lobes = isl.lobes
-  for (let i = 0; i < lobes.length; i++) {
-    const lo = lobes[i]!
-    test((lo.cx - px) * dx + (lo.cz - pz) * dz)
+  for (let i = 1; i <= PROFILE_STEPS + lobes.length; i++) {
+    let s = (SENSE_RANGE * i) / PROFILE_STEPS
+    if (i > PROFILE_STEPS) {
+      const lo = lobes[i - PROFILE_STEPS - 1]!
+      s = (lo.cx - px) * dx + (lo.cz - pz) * dz
+      if (s < 0 || s > SENSE_RANGE) continue
+    }
+    const h = terrainCeiling(isl, px + dx * s, pz + dz * s)
+    if (h > climb.floor) climb.floor = h
+    if (y0 + s * tanP < h + clearance) climb.ok = false
   }
 }
 
@@ -375,7 +375,7 @@ function pathBlocked(
     // 【已經在這座島的圓裡就跳過】「會不會進入圓」對它沒有意義 —— 飛機
     // 已經在裡面了，轉向的目的正是出去。不跳過的話每一個候選角度都會被
     // 判成 blocked，於是 pickTurn 回 0，而那是「最該全力轉開的時候不轉」。
-    if (Math.hypot(isl.cx - px, isl.cz - pz) < r) continue
+    if (hypot2(isl.cx - px, isl.cz - pz) < r) continue
     if (arcMinDistance(px, pz, dx, dz, radius, sign, isl.cx, isl.cz, arcLen) < r) {
       if (reach < isl.peak + clearance) return true
     }
@@ -400,7 +400,7 @@ function pathBlocked(
   for (let i = 0; i < islands.length; i++) {
     const isl = islands[i]!
     const r = isl.outerRadius + margin
-    if (Math.hypot(isl.cx - px, isl.cz - pz) < r) continue
+    if (hypot2(isl.cx - px, isl.cz - pz) < r) continue
     if (arcMinDistance(ex, ez, nx, nz, STRAIGHT_R, 1, isl.cx, isl.cz, rest) < r) {
       if (reach < isl.peak + clearance) return true
     }
@@ -449,7 +449,7 @@ export function senseTerrain(
   const vel = self.state.velocity
   let dx = vel.x
   let dz = vel.z
-  const speed = Math.hypot(dx, dz)
+  const speed = Math.sqrt(dx * dx + dz * dz)
   if (!(speed > 1e-3)) {
     // 水平速度為零時「前方」沒有定義。回「不介入」而不是回 NaN
     resetSense(out)
@@ -469,7 +469,7 @@ export function senseTerrain(
     const ox = isl.cx - pos.x
     const oz = isl.cz - pos.z
     const perp = dx * oz - dz * ox
-    const centre = Math.hypot(ox, oz)
+    const centre = Math.sqrt(ox * ox + oz * oz)
 
     checkClimb(pos.y, isl, pos.x, pos.z, dx, dz, cfg, clearance)
     out.floor = climb.floor

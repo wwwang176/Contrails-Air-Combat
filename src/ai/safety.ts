@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { G0 } from '../core/math'
+import { G0, hypot2 } from '../core/math'
 import { makeScratch } from '../core/pool'
 import { cornerSpeed, maxLoadFactorAero, stallSpeed } from '../analysis/envelope'
 import { RHO0 } from '../physics/atmosphere'
@@ -457,7 +457,7 @@ export function applySafety(
     // 【跟瞄清掉】守線可能改掉瞄準的俯仰，那已經不是原本要跟住的轉彎
     out.trackTurn = false
     if (ratio > cfg.overspeedRatio && out.aimWorld.y < 0) {
-      const h = Math.hypot(out.aimWorld.x, out.aimWorld.z)
+      const h = hypot2(out.aimWorld.x, out.aimWorld.z)
       if (h > 1e-6) {
         out.aimWorld.set(out.aimWorld.x / h, 0, out.aimWorld.z / h)
       } else {

@@ -104,3 +104,8 @@ export function tubeIndices(trails: number, nodes: number, sides: number): Uint3
   }
   return idx
 }
+
+/** 第 `p` 到第 `q` 個節點那一段的環基底。大迴圈裡用它：只傳編號，差值就不必各包成一個數字物件 */
+export function ringBasisAt(x: Float32Array | Float64Array, y: Float32Array | Float64Array, z: Float32Array | Float64Array, p: number, q: number, out: RingBasis): void {
+  ringBasis(x[q]! - x[p]!, y[q]! - y[p]!, z[q]! - z[p]!, out)
+}

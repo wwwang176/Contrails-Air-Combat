@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import { makeScratch } from '../core/pool'
-import { smoothstep } from '../core/math'
+import { smoothstep, hypot2 } from '../core/math'
 import { NO_INTERCEPT, solveLead } from '../world/lead'
 import { WEP_THROTTLE } from '../physics/propulsion'
 import { rallyAim } from './rally'
@@ -203,12 +203,12 @@ export function holdTurnLevel(
   if (!(aim.y < 0)) return
   if (!(aspect > cfg.turnFrontCone)) return
   if (altitudeAdvantage > cfg.turnDiveRadii * turnRadius) return
-  const h = Math.hypot(aim.x, aim.z)
+  const h = hypot2(aim.x, aim.z)
   if (h > 1e-6) {
     aim.set(aim.x / h, 0, aim.z / h)
     return
   }
-  const hh = Math.hypot(heading.x, heading.z)
+  const hh = hypot2(heading.x, heading.z)
   if (hh > 1e-6) aim.set(heading.x / hh, 0, heading.z / hh)
   else aim.set(0, 0, -1)
 }
@@ -489,7 +489,7 @@ const PITCH_BIAS_LIMIT = 80 * (Math.PI / 180)
  */
 export function applyPitchBias(deltaPitch: number, aim: Vector3): void {
   if (deltaPitch === 0) return
-  const horiz = Math.hypot(aim.x, aim.z)
+  const horiz = hypot2(aim.x, aim.z)
   // 已經鉛直時方位沒有定義；這一層只是偏好，放棄是安全的。
   if (horiz < 1e-9) return
   const pitch = Math.atan2(aim.y, horiz)
@@ -515,7 +515,7 @@ export function applyPitchBias(deltaPitch: number, aim: Vector3): void {
  */
 export function applyPitchToward(pitch: number, weight: number, aim: Vector3): void {
   if (!(weight > 0)) return
-  const horiz = Math.hypot(aim.x, aim.z)
+  const horiz = hypot2(aim.x, aim.z)
   // 【已經鉛直：方位沒有定義】與 `applyPitchBias` 走同一條退化路徑
   if (horiz < 1e-9) return
   const w = weight > 1 ? 1 : weight
@@ -875,12 +875,12 @@ function unloadAim(self: Aircraft, pitch: number, out: Vector3): void {
   // 改用機首的水平投影；兩者都退化就直接沿用速度向量。
   let hx = v.x
   let hz = v.z
-  let h = Math.hypot(hx, hz)
+  let h = Math.sqrt(hx * hx + hz * hz)
   if (h < 1e-6) {
     const nose = C.v[1]!.copy(FWD).applyQuaternion(self.state.orientation)
     hx = nose.x
     hz = nose.z
-    h = Math.hypot(hx, hz)
+    h = Math.sqrt(hx * hx + hz * hz)
     if (h < 1e-6) {
       out.copy(v)
       return

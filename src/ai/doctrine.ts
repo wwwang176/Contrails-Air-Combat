@@ -11,9 +11,11 @@
  * 測試裡直接算。
  */
 import {
-  instantaneousTurnRate, specificExcessPower, stallSpeed, sustainedTurnRate,
+  excessPowerIn, instantaneousTurnRateIn, stallSpeed, stallSpeedIn, sustainedTurnRate,
 } from '../analysis/envelope'
 import { G0 } from '../core/math'
+import { atmosphere } from '../physics/atmosphere'
+import type { AirData } from '../physics/types'
 import type { AircraftSpec } from '../specs/types'
 
 export interface DoctrineConfig {
@@ -462,6 +464,13 @@ export function sweetSpotPitch(
 const PLAN_DT = 0.1
 const PLAN_MAX = 20
 
+/** 推算這一步的空氣。熱路徑：不配置 */
+const AIR: AirData = { density: 0, pressure: 0, temperature: 0, soundSpeed: 0, sigma: 0 }
+
+function blankCost(): TurnPlaneCost {
+  return { seconds: Infinity, endEnergyAlt: -Infinity, remaining: Infinity, stalled: true }
+}
+
 /**
  * 一個迴轉候選的結果。`seconds` 非有限 = 這個走法做不到。
  */
@@ -517,9 +526,11 @@ export function turnPlaneCost(
   losRate: number,
   gamma: number,
   stallMargin: number = DEFAULT_DOCTRINE.turnPlaneStallMargin,
+  out: TurnPlaneCost = blankCost(),
 ): TurnPlaneCost {
   if (!(altitude > 0) || !(tas > 1) || !Number.isFinite(swing) || !Number.isFinite(losRate)) {
-    return { seconds: Infinity, endEnergyAlt: -Infinity, remaining: Infinity, stalled: true }
+    out.seconds = Infinity; out.endEnergyAlt = -Infinity; out.remaining = Infinity; out.stalled = true
+    return out
   }
   let h = altitude
   let v = tas
@@ -532,15 +543,15 @@ export function turnPlaneCost(
     // 不能用「v ≤ 這個過載下的失速速度」：角落速度以下瞬時轉彎率就是拉到
     // CLmax，那一格恆成立，任何掉到角落速度以下的迴旋都會被判成飛不出來 ——
     // 水平與拉高迴旋於是幾乎永遠被排除，只剩一路保持高速的俯衝迴旋
-    const vs1 = stallSpeed(spec, h, 1)
+    atmosphere(h, AIR)
+    const vs1 = stallSpeedIn(spec, AIR, 1)
     if (v <= vs1 || !(h > 0)) {
-      return {
-        seconds: Infinity, endEnergyAlt: h + (v * v) / (2 * G0), remaining, stalled: true,
-      }
+      out.seconds = Infinity; out.endEnergyAlt = h + (v * v) / (2 * G0); out.remaining = remaining; out.stalled = true
+      return out
     }
     // 【拉到失速餘裕 `turnPlaneStallMargin` 就收手】AI 實際就是這樣飛的（卸載），
     // 照瞬時轉彎率硬拉的積分會高估速度的流失
-    let omega = instantaneousTurnRate(spec, h, v)
+    let omega = instantaneousTurnRateIn(spec, AIR, v)
     let n = Math.sqrt(1 + (omega * v / G0) ** 2)
     const marginV = vs1 * stallMargin
     const nMax = (v / marginV) * (v / marginV)
@@ -549,7 +560,7 @@ export function turnPlaneCost(
       omega = n > 1 ? (G0 * Math.sqrt(n * n - 1)) / v : 0
     }
 
-    const es = h + (v * v) / (2 * G0) + specificExcessPower(spec, h, v, n, 1) * PLAN_DT
+    const es = h + (v * v) / (2 * G0) + excessPowerIn(spec, AIR, v, n, 1) * PLAN_DT
     h += v * sinG * PLAN_DT
     const vv = 2 * G0 * (es - h)
     v = vv > 1 ? Math.sqrt(vv) : 1
@@ -559,12 +570,17 @@ export function turnPlaneCost(
     remaining -= (omega - losRate) * PLAN_DT
     t += PLAN_DT
     if (remaining <= 0) {
-      return { seconds: t, endEnergyAlt: h + (v * v) / (2 * G0), remaining: 0, stalled: false }
+      out.seconds = t; out.endEnergyAlt = h + (v * v) / (2 * G0); out.remaining = 0; out.stalled = false
+      return out
     }
   }
   // 上限內沒轉完 —— 仍然是一個可以比較的結果
-  return { seconds: Infinity, endEnergyAlt: h + (v * v) / (2 * G0), remaining, stalled: false }
+  out.seconds = Infinity; out.endEnergyAlt = h + (v * v) / (2 * G0); out.remaining = remaining; out.stalled = false
+  return out
 }
+
+/** `turnPlanePitch` 的三個候選：俯衝、水平、拉高。重用，不配置 */
+const CANDIDATES = [blankCost(), blankCost(), blankCost()] as const
 
 /**
  * 三個迴轉候選挑一個，回傳瞄準點的俯仰偏置，rad。正 = 抬頭。
@@ -608,13 +624,15 @@ export function turnPlanePitch(
   if (!Number.isFinite(wanted)) return 0
 
   const g = cfg.turnPlaneGamma
-  const flyable: { gamma: number, cost: TurnPlaneCost }[] = []
-  for (const gamma of [-g, 0, g]) {
-    const cost = turnPlaneCost(spec, altitude, tas, swing, losRate, gamma, cfg.turnPlaneStallMargin)
+  let flyable = 0, done = 0
+  for (let i = 0; i < 3; i++) {
+    const cost = turnPlaneCost(spec, altitude, tas, swing, losRate, (i - 1) * g, cfg.turnPlaneStallMargin, CANDIDATES[i])
     // 失速的排除 —— 那條路飛不出來
-    if (!cost.stalled) flyable.push({ gamma, cost })
+    if (cost.stalled) continue
+    flyable++
+    if (Number.isFinite(cost.seconds)) done++
   }
-  if (flyable.length === 0) return 0
+  if (flyable === 0) return 0
 
   /**
    * 【就算轉不完也要挑一個】就算做不完也要做，而不是進入能量重整 ——
@@ -628,22 +646,18 @@ export function turnPlanePitch(
    * 而那個係數沒有依據 —— 這個專案已經栽在「隨手訂的常數」上三次了。
    * 兩段比較不需要任何係數。
    */
-  const done = flyable.filter((x) => Number.isFinite(x.cost.seconds))
-  const pool = done.length > 0 ? done : flyable
-  const score = done.length > 0
-    // 【離想要的位置多遠，不是越高越好】見 `turnPlaneMargin`
-    ? (x: { cost: TurnPlaneCost }) => -Math.abs(x.cost.endEnergyAlt - wanted)
-    : (x: { cost: TurnPlaneCost }) => -x.cost.remaining
-
   let bestScore = -Infinity
   let secondScore = -Infinity
   let bestGamma = 0
-  for (const x of pool) {
-    const sc = score(x)
+  for (let i = 0; i < 3; i++) {
+    const cost = CANDIDATES[i]!
+    if (cost.stalled || (done > 0 && !Number.isFinite(cost.seconds))) continue
+    // 【離想要的位置多遠，不是越高越好】見 `turnPlaneMargin`
+    const sc = done > 0 ? -Math.abs(cost.endEnergyAlt - wanted) : -cost.remaining
     if (sc > bestScore) {
       secondScore = bestScore
       bestScore = sc
-      bestGamma = x.gamma
+      bestGamma = (i - 1) * g
     } else if (sc > secondScore) {
       secondScore = sc
     }
@@ -661,7 +675,7 @@ export function turnPlanePitch(
    * **「沒得選就不出手」是反的。** 那種寫法在只有水平轉可行時看不出問題
    * （水平轉的偏置本來就是 0），但只有拉高可行的那一格會直接回 0。
    */
-  const strength = (done.length > 0 && Number.isFinite(secondScore))
+  const strength = (done > 0 && Number.isFinite(secondScore))
     ? Math.min((bestScore - secondScore) / cfg.turnPlaneFullAt, 1)
     : 1
   return Math.sign(bestGamma) * strength * cfg.turnPlaneMaxPitch

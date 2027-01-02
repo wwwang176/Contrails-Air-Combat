@@ -383,7 +383,8 @@ export function createRain(): Rain {
     uniforms,
     transparent: true,
     depthWrite: false,
-    side: DoubleSide,
+    // 【forceSinglePass】預設分兩趟畫、每趟都重查著色器程式；雨絲是平的，只看得到一面
+    side: DoubleSide, forceSinglePass: true,
   })
   const lines = new Mesh(geometry, material)
   const size = new Vector2()

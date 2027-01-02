@@ -243,7 +243,7 @@ export function strafeGround(
   // 轉彎中（目標還在側後方）不管：那時要的是坡度
   const p = self.state.position, dx = t.position.x - p.x, dy = t.position.y - p.y, dz = t.position.z - p.z
   if (s.groundStrafe.phase === 'approach' && -dy < GROUND_UPRIGHT_HEIGHT
-    && noseToward(self, dx, dy, dz, Math.hypot(dx, dy, dz))) out.upright = true
+    && noseToward(self, dx, dy, dz, Math.sqrt(dx * dx + dy * dy + dz * dz))) out.upright = true
   s.groundAttackActive = true
   s.groundStrafeActive = true
   return true

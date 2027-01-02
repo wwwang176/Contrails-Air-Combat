@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from 'three'
-import { DEG, clamp, smoothstep } from '../core/math'
+import { DEG, clamp, smoothstep, hypot2 } from '../core/math'
 import { holdInReach, seatDirection } from '../input/aim'
 
 /** 頭轉的最快速度，rad/s */
@@ -140,7 +140,7 @@ export class PilotHead {
     }
     // 「一半」的畫面相對地平線是歪的，拖曳方向先轉回去
     const rightY = U.set(1, 0, 0).applyQuaternion(this.lastOut).y, upY = U.set(0, 1, 0).applyQuaternion(this.lastOut).y
-    const size = Math.max(Math.hypot(rightY, upY), 1e-6), c = upY / size, s = rightY / size
+    const size = Math.max(Math.sqrt(rightY * rightY + upY * upY), 1e-6), c = upY / size, s = rightY / size
     const pitch = Math.asin(clamp(gaze.y, -1, 1)), most = Math.max(FREE_PITCH, Math.abs(pitch))
     const yaw = Math.atan2(-gaze.x, -gaze.z) - (look.right * c - look.up * s)
     seatDirection(yaw, clamp(pitch + look.right * s + look.up * c, -most, most), Q.identity(), gaze)
@@ -194,7 +194,7 @@ function face(
   body: Quaternion, dir: Vector3, pose: Pose, tilt: number, reach: number, dt: number, level: boolean, out: Quaternion,
 ): void {
   const a = V.copy(dir).applyQuaternion(Q.copy(body).invert())
-  const across = Math.hypot(a.x, a.z)
+  const across = hypot2(a.x, a.z)
   // 正上方與正下方的左右角沒有意義，維持原本的
   const wantYaw = across > 1e-3 ? Math.atan2(-a.x, -a.z) : pose.yaw
   const yawStep = reach / Math.max(Math.cos(pose.pitch), 1 / YAW_RATE_GAIN)

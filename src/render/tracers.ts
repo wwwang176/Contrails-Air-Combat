@@ -229,7 +229,7 @@ export function createTracers(capacity: number = PROJECTILE_CAPACITY, widthScale
         const vx = p.vx[i]!
         const vy = p.vy[i]!
         const vz = p.vz[i]!
-        const speed = p.owner[i] === -1 ? 0 : Math.hypot(vx, vy, vz)
+        const speed = p.owner[i] === -1 ? 0 : Math.sqrt(vx * vx + vy * vy + vz * vz)
         // 【尾巴不可以長過它實際飛過的距離】固定 14 m 的話，剛出膛的第一發
         // 就是一整條 14 m——尾端會落在槍口後方，也就是穿進自己的機身、一路
         // 拖到機尾外面去。實測看起來像機尾在噴火。

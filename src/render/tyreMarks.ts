@@ -312,7 +312,9 @@ export function buildTyreMarks(traffic: Traffic, frame: Frame, scenery: BufferGe
   /** 離鏡頭 1 m 的地方一個像素多寬，m */
   const uPixel = { value: 0 }
   const material = new ShaderMaterial({
-    vertexShader: VERT, fragmentShader: FRAG, uniforms: { uPixel }, transparent: true, depthWrite: false, side: DoubleSide,
+    vertexShader: VERT, fragmentShader: FRAG, uniforms: { uPixel }, transparent: true, depthWrite: false,
+    // 【forceSinglePass】預設分兩趟畫、每趟都重查著色器程式；貼在地上的一層，只看得到一面
+    side: DoubleSide, forceSinglePass: true,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     blending: CustomBlending, blendEquation: AddEquation, blendSrc: ZeroFactor, blendDst: OneMinusSrcColorFactor,
     blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,

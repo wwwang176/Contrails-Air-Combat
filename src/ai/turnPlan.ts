@@ -4,7 +4,7 @@ import {
   bestSustainedTurnRateCached, bestSustainedTurnSpeedCached, dragAt, maxLoadFactorAero, maxRollRate,
   specificExcessPower, thrustAt,
 } from '../analysis/envelope'
-import { G0 } from '../core/math'
+import { G0, hypot3 } from '../core/math'
 import { CONES, type DangerField } from './dangerField'
 import { pullOut } from './diveLimit'
 import type { Pilot } from './pilot'
@@ -67,7 +67,7 @@ const W = { x: 0, y: 0, z: 0 }
  * 正式飛行與推算用同一個，推算才算數。
  */
 function waypoint(dx: number, dz: number, lx: number, lz: number, o: Option): void {
-  const h = Math.hypot(dx, dz), a = Math.hypot(lx, lz)
+  const h = Math.sqrt(dx * dx + dz * dz), a = Math.sqrt(lx * lx + lz * lz)
   const hx = h > 1e-3 ? dx / h : lx / Math.max(a, 1e-3), hz = h > 1e-3 ? dz / h : lz / Math.max(a, 1e-3)
   const p = Math.cos(o.pitch)
   W.y = Math.sin(o.pitch)
@@ -116,10 +116,10 @@ function forecast(o: Option, out: TurnForecast, self: Aircraft, zones: DangerFie
   const p = self.state.position
   let flak = 0, look = CONES.step
   const cone = Math.cos(TURN_PLAN.lead), turnC = Math.cos(K.turn * dt), turnS = Math.sin(K.turn * dt)
-  const him = Math.hypot(K.ex, K.ey, K.ez) || 1
+  const him = hypot3(K.ex, K.ey, K.ez) || 1
   while (time < TURN_PLAN.horizon) {
     let lx = tx - x, ly = ty - y, lz = tz - z
-    const range = Math.hypot(lx, ly, lz) || 1
+    const range = Math.sqrt(lx * lx + ly * ly + lz * lz) || 1
     lx /= range; ly /= range; lz /= range
     const ahead = dx * lx + dy * ly + dz * lz
     off = Math.acos(Math.max(-1, Math.min(1, ahead)))
@@ -132,12 +132,12 @@ function forecast(o: Option, out: TurnForecast, self: Aircraft, zones: DangerFie
     // 升力轉向瞄準點那一側：滾多快由滾轉率決定，沒滾到位之前只拉得到一部分
     const along = W.x * dx + W.y * dy + W.z * dz
     let wx = W.x - along * dx, wy = W.y - along * dy, wz = W.z - along * dz
-    const side = Math.hypot(wx, wy, wz)
+    const side = Math.sqrt(wx * wx + wy * wy + wz * wz)
     const err = Math.atan2(side, along)
     if (side > 1e-6) { wx /= side; wy /= side; wz /= side }
     const lift = ux * dx + uy * dy + uz * dz
     ux -= lift * dx; uy -= lift * dy; uz -= lift * dz
-    const un = Math.hypot(ux, uy, uz) || 1
+    const un = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1
     ux /= un; uy /= un; uz /= un
     const px = dy * uz - dz * uy, py = dz * ux - dx * uz, pz = dx * uy - dy * ux
     const roll = Math.atan2(wx * px + wy * py + wz * pz, wx * ux + wy * uy + wz * uz)
@@ -150,7 +150,7 @@ function forecast(o: Option, out: TurnForecast, self: Aircraft, zones: DangerFie
     const pull = n * G0 / v * dt, sink = G0 / v * dt
     dx += ux * pull + dx * dy * sink; dz += uz * pull + dz * dy * sink
     dy += uy * pull - (1 - dy * dy) * sink
-    const dn = Math.hypot(dx, dy, dz) || 1
+    const dn = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1
     dx /= dn; dy /= dn; dz /= dn
     v = Math.max(40, v + a * dt)
     x += dx * v * dt; y += dy * v * dt; z += dz * v * dt

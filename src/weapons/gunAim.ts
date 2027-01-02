@@ -32,8 +32,8 @@ export function aimAngles(
   x: number, y: number, z: number, prevYaw: number, prevPitch: number,
   pitchMin: number, pitchMax: number, out: { yaw: number; pitch: number },
 ): void {
-  const flat = Math.hypot(x, z)
-  const len = Math.hypot(flat, y)
+  const flat = Math.sqrt(x * x + z * z)
+  const len = Math.sqrt(flat * flat + y * y)
   if (!(len > 0)) {
     out.yaw = prevYaw
     out.pitch = prevPitch

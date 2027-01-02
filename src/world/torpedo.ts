@@ -100,7 +100,7 @@ export function torpedoEntersWater(groundY: number, waterY: number): boolean {
 export function torpedoHeading(
   vx: number, vz: number, noseX: number, noseZ: number, out: Float64Array,
 ): void {
-  const hl = Math.hypot(vx, vz)
+  const hl = Math.sqrt(vx * vx + vz * vz)
   if (hl > 1e-9) {
     out[0] = vx / hl
     out[1] = vz / hl

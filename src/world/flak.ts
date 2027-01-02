@@ -1,3 +1,4 @@
+import { hypot3 } from '../core/math'
 /**
  * # 高砲彈 —— 近炸引信與黑雲
  *
@@ -278,6 +279,6 @@ export function burstDamageTo(
   e: BurstEvents, k: number, team: number, x: number, y: number, z: number,
 ): number {
   if (e.team[k] === team) return 0
-  const d = Math.hypot(x - e.x[k]!, y - e.y[k]!, z - e.z[k]!)
+  const d = hypot3(x - e.x[k]!, y - e.y[k]!, z - e.z[k]!)
   return flakDamage(d, e.radius[k]!, e.damage[k]!)
 }

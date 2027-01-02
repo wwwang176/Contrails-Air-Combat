@@ -29,17 +29,17 @@ export const GROUND_RELEASE_SAFE_SECONDS = 0.5
 export function captureLevel(self: CaptureAircraft, out: CaptureCommand): void {
   let x = out.aimWorld.x
   let z = out.aimWorld.z
-  let h = Math.hypot(x, z)
+  let h = Math.sqrt(x * x + z * z)
   if (h <= 1e-6) {
     x = self.state.velocity.x
     z = self.state.velocity.z
-    h = Math.hypot(x, z)
+    h = Math.sqrt(x * x + z * z)
   }
   if (h <= 1e-6) {
     out.aimWorld.copy(FWD).applyQuaternion(self.state.orientation)
     x = out.aimWorld.x
     z = out.aimWorld.z
-    h = Math.hypot(x, z)
+    h = Math.sqrt(x * x + z * z)
   }
   if (h > 1e-6) out.aimWorld.set(x / h, 0, z / h)
   else out.aimWorld.set(0, 0, -1)

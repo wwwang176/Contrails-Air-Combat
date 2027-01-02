@@ -191,7 +191,7 @@ export function aimAngles(
   const dy = ty - by
   const dz = tz - bz
   out.yaw = Math.atan2(-dx, -dz)
-  out.pitch = Math.atan2(dy, Math.hypot(dx, dz))
+  out.pitch = Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))
 }
 
 /** 光柱在離燈座 `axial` 公尺處的半徑：底 `BEAM_BOTTOM`、頂 `BEAM_TOP` 之間線性 */

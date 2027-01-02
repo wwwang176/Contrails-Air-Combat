@@ -1,3 +1,4 @@
+import { hypot3 } from '../core/math'
 import {
   BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Mesh, MeshBasicMaterial, Vector3,
 } from 'three'
@@ -94,7 +95,8 @@ export function createSmokeTrails(
     uTrailSky: { value: new Color(0.3, 0.35, 0.4) },
     ...blast,
   }
-  const material = new MeshBasicMaterial({ transparent: true, depthWrite: false, side: DoubleSide })
+  // 【forceSinglePass】預設分兩趟畫、每趟都重查著色器程式；帶子永遠正對鏡頭，只看得到一面
+  const material = new MeshBasicMaterial({ transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true })
   material.onBeforeCompile = (s): void => {
     Object.assign(s.uniforms, uniforms)
     s.vertexShader = s.vertexShader
@@ -220,7 +222,7 @@ export function createSmokeTrails(
       px[i] = x; py[i] = y; pz[i] = z
       nodeAge[i] = 0
       nodeStrength[i] = strength
-      along[i] = n < 2 ? 0 : along[i - 1]! + Math.hypot(x - px[i - 1]!, y - py[i - 1]!, z - pz[i - 1]!)
+      along[i] = n < 2 ? 0 : along[i - 1]! + hypot3(x - px[i - 1]!, y - py[i - 1]!, z - pz[i - 1]!)
     },
 
     step(dt) {
@@ -245,7 +247,7 @@ export function createSmokeTrails(
         for (let j = 0; j < n; j++) {
           const i = base + j, a = j > 0 ? i - 1 : i, b = j < n - 1 ? i + 1 : i
           let tx = px[b]! - px[a]!, ty = py[b]! - py[a]!, tz = pz[b]! - pz[a]!
-          const length = Math.hypot(tx, ty, tz)
+          const length = Math.sqrt(tx * tx + ty * ty + tz * tz)
           if (length > 1e-6) { tx /= length; ty /= length; tz /= length } else { tx = 0; ty = 0; tz = 1 }
           const old = Math.min(1, nodeAge[i]! / span), strong = nodeStrength[i]!
           const radius = (RADIUS_FROM + (RADIUS_TO - RADIUS_FROM) * Math.sqrt(old)) * (0.55 + 0.45 * strong)

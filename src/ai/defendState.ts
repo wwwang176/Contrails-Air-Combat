@@ -1,3 +1,4 @@
+import { hypot2 } from '../core/math'
 import { Vector3 } from 'three'
 import { makeScratch } from '../core/pool'
 import type { Aircraft } from '../aircraft/Aircraft'
@@ -155,7 +156,7 @@ export function stepDefend(
         // 省下一個大提前角。幾乎正後方時沒有哪一側比較對，留著轉場最小的那一側
         if (towardAttacker) {
           const v = self.state.velocity
-          const side = (v.x * dir.z - v.z * dir.x) / Math.max(1, Math.hypot(v.x, v.z))
+          const side = (v.x * dir.z - v.z * dir.x) / Math.max(1, hypot2(v.x, v.z))
           const along = v.x * dir.x + v.y * dir.y + v.z * dir.z
           if (along < 0 && Math.abs(side) > ASTERN) state.axisSign = side > 0 ? 1 : -1
         }

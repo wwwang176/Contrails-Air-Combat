@@ -1,7 +1,7 @@
 import type { Vector3 } from 'three'
 import type { Aircraft } from '../aircraft/Aircraft'
 import { maxLoadFactorAero } from '../analysis/envelope'
-import { G0 } from '../core/math'
+import { G0, hypot2 } from '../core/math'
 import { DEFAULT_SAFETY, recoveryClearance } from './safety'
 
 /** 俯角上限的旋鈕 */
@@ -42,7 +42,7 @@ export function steepest(v: number, n: number, height: number): number {
   if (!(height > 0)) return 0
   const A = arc(v, n), B = v * DIVE_LIMIT.lead
   if (height >= A + B) return 1
-  return Math.max(0, Math.sin(Math.acos((A - height) / Math.hypot(A, B)) - Math.atan2(B, A)))
+  return Math.max(0, Math.sin(Math.acos((A - height) / Math.sqrt(A * A + B * B)) - Math.atan2(B, A)))
 }
 
 /**
@@ -58,13 +58,13 @@ export function limitAim(
   if (!(out.y < 0)) return
   const s = steepest(v, n, height)
   if (-out.y <= s) return
-  const level = Math.hypot(dx, dz), side = Math.hypot(out.x, out.z)
+  const level = Math.sqrt(dx * dx + dz * dz), side = hypot2(out.x, out.z)
   let x = side > 1e-3 ? out.x / side : 0, z = side > 1e-3 ? out.z / side : 0
   if (level > 1e-3) {
     const w = side > 1e-3 ? Math.max(0, Math.min(1, (-dy - s) / DIVE_LIMIT.over)) : 1
     x += (dx / level - x) * w; z += (dz / level - z) * w
   }
-  const h = Math.hypot(x, z)
+  const h = Math.sqrt(x * x + z * z)
   if (h < 1e-3) return
   const c = Math.sqrt(1 - s * s) / h
   out.x = x * c; out.y = -s; out.z = z * c

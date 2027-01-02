@@ -42,7 +42,8 @@ export function reticleParts(r: Reticle): string[] {
  */
 export function createSightMaterial(r: Reticle): ShaderMaterial {
   return new ShaderMaterial({
-    transparent: true, depthWrite: false, side: DoubleSide, toneMapped: false,
+    // 【forceSinglePass】預設分兩趟畫、每趟都重查著色器程式；玻璃是平的，只看得到一面
+    transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, toneMapped: false,
     blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
     vertexShader: VERTEX,
     fragmentShader: /* glsl */ `

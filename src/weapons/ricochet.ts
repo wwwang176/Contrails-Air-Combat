@@ -82,7 +82,7 @@ function basis(x: number, y: number, z: number): void {
   let ax = y * rz - z * ry
   let ay = z * rx - x * rz
   let az = x * ry - y * rx
-  const al = Math.hypot(ax, ay, az)
+  const al = Math.sqrt(ax * ax + ay * ay + az * az)
   ax /= al; ay /= al; az /= al
   B1.x = ax; B1.y = ay; B1.z = az
   B2.x = y * az - z * ay
@@ -103,7 +103,7 @@ export function ricochet(
   surface: RicochetSurface, seed: number,
   out: { x: number; y: number; z: number },
 ): boolean {
-  const speed = Math.hypot(vx, vy, vz)
+  const speed = Math.sqrt(vx * vx + vy * vy + vz * vz)
   if (speed < 1e-6) return false
   // 往表面裡打的分量；≤ 0 = 平行或正在離開，沒有撞擊可言
   const into = -(vx * nx + vy * ny + vz * nz) / speed
@@ -140,7 +140,7 @@ export function ricochet(
   let ox = (vx - vn * px) * keep - vn * px * bounce
   let oy = (vy - vn * py) * keep - vn * py * bounce
   let oz = (vz - vn * pz) * keep - vn * pz * bounce
-  const outSpeed = Math.hypot(ox, oy, oz)
+  const outSpeed = Math.sqrt(ox * ox + oy * oy + oz * oz)
   D.x = ox / outSpeed; D.y = oy / outSpeed; D.z = oz / outSpeed
 
   // ── 出射方向再散一點 ──
@@ -160,13 +160,13 @@ export function ricochet(
   const up = dx * nx + dy * ny + dz * nz
   if (up < minUp) {
     let tx = dx - up * nx, ty = dy - up * ny, tz = dz - up * nz
-    let tl = Math.hypot(tx, ty, tz)
+    let tl = Math.sqrt(tx * tx + ty * ty + tz * tz)
     if (tl < 1e-6) {
       // 正好垂直往下：沿入射的切向出去
       tx = vx - (vx * nx + vy * ny + vz * nz) * nx
       ty = vy - (vx * nx + vy * ny + vz * nz) * ny
       tz = vz - (vx * nx + vy * ny + vz * nz) * nz
-      tl = Math.hypot(tx, ty, tz)
+      tl = Math.sqrt(tx * tx + ty * ty + tz * tz)
     }
     const c = Math.cos(RICOCHET_MIN_EXIT) / tl
     dx = tx * c + nx * minUp

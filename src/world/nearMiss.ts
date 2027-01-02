@@ -36,7 +36,7 @@ export function eachNearMiss(
     if (before >= 0 || bx * dx + by * dy + bz * dz < 0) continue
     if (ax * ax + ay * ay + az * az - before * before / (dx * dx + dy * dy + dz * dz) > radius * radius) continue
     const vx = p.vx[i]!, vy = p.vy[i]!, vz = p.vz[i]!
-    const speed = Math.hypot(vx, vy, vz)
+    const speed = Math.sqrt(vx * vx + vy * vy + vz * vz)
     if (speed > 0) pass(-vx / speed, -vy / speed, -vz / speed)
   }
 }

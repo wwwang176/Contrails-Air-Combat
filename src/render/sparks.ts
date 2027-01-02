@@ -235,7 +235,7 @@ export function createSparks(capacity: number = SPARK_CAPACITY): Sparks {
         py[i] = ny
         pz[i] = nz
 
-        const speed = Math.hypot(nvx, nvy, nvz)
+        const speed = Math.sqrt(nvx * nvx + nvy * nvy + nvz * nvz)
         if (speed > 1e-6) {
           DIR.set(nvx / speed, nvy / speed, nvz / speed)
           ROT.setFromUnitVectors(UNIT_Z, DIR)

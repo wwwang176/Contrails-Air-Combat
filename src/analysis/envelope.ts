@@ -21,6 +21,14 @@ function weight(spec: FlightSpec): number {
 /** 當前速度與高度下，氣動能提供的最大過載。 */
 export function maxLoadFactorAero(spec: FlightSpec, altitude: number, tas: number): number {
   atmosphere(altitude, air)
+  return maxLoadFactorIn(spec, air, tas)
+}
+
+/**
+ * 以下名字結尾是 `In` 的，空氣由呼叫端先算好（`atmosphere`）。**同一個高度要問好幾項時用它們** ——
+ * 每一項各算一次大氣的話，一步推算就是四次指數，而且函式大到瀏覽器不肯就地展開，每個數字都要包成物件
+ */
+export function maxLoadFactorIn(spec: FlightSpec, air: AirData, tas: number): number {
   const qbar = 0.5 * air.density * tas * tas
   return (qbar * spec.wing.area * clMaxFor(spec)) / weight(spec)
 }
@@ -28,6 +36,10 @@ export function maxLoadFactorAero(spec: FlightSpec, altitude: number, tas: numbe
 /** 指定過載下的失速速度，m/s TAS。 */
 export function stallSpeed(spec: FlightSpec, altitude: number, loadFactor: number): number {
   atmosphere(altitude, air)
+  return stallSpeedIn(spec, air, loadFactor)
+}
+
+export function stallSpeedIn(spec: FlightSpec, air: AirData, loadFactor: number): number {
   return Math.sqrt(
     (2 * loadFactor * weight(spec)) / (air.density * spec.wing.area * clMaxFor(spec)),
   )
@@ -41,6 +53,10 @@ export function dragAt(
   loadFactor: number,
 ): number {
   atmosphere(altitude, air)
+  return dragIn(spec, air, tas, loadFactor)
+}
+
+function dragIn(spec: FlightSpec, air: AirData, tas: number, loadFactor: number): number {
   const qbar = 0.5 * air.density * tas * tas
   if (qbar <= 0) return 0
   const qS = qbar * spec.wing.area
@@ -58,6 +74,10 @@ export function thrustAt(
   throttle = WEP_THROTTLE,
 ): number {
   atmosphere(altitude, air)
+  return thrustIn(spec, air, tas, throttle)
+}
+
+function thrustIn(spec: FlightSpec, air: AirData, tas: number, throttle: number): number {
   const mach = tas / air.soundSpeed
   const power = enginePower(spec, air, mach, throttle)
   return propThrust(spec, power, tas, air)
@@ -71,9 +91,14 @@ export function specificExcessPower(
   loadFactor: number,
   throttle = WEP_THROTTLE,
 ): number {
-  const d = dragAt(spec, altitude, tas, loadFactor)
+  atmosphere(altitude, air)
+  return excessPowerIn(spec, air, tas, loadFactor, throttle)
+}
+
+export function excessPowerIn(spec: FlightSpec, air: AirData, tas: number, loadFactor: number, throttle: number): number {
+  const d = dragIn(spec, air, tas, loadFactor)
   if (!Number.isFinite(d)) return -Infinity
-  return (tas * (thrustAt(spec, altitude, tas, throttle) - d)) / weight(spec)
+  return (tas * (thrustIn(spec, air, tas, throttle) - d)) / weight(spec)
 }
 
 const V_SEARCH_MAX = 400
@@ -207,7 +232,12 @@ export function instantaneousTurnRate(
   altitude: number,
   tas: number,
 ): number {
-  const n = Math.min(maxLoadFactorAero(spec, altitude, tas), spec.limits.gPositive)
+  atmosphere(altitude, air)
+  return instantaneousTurnRateIn(spec, air, tas)
+}
+
+export function instantaneousTurnRateIn(spec: FlightSpec, air: AirData, tas: number): number {
+  const n = Math.min(maxLoadFactorIn(spec, air, tas), spec.limits.gPositive)
   if (n <= 1 || tas <= 0) return 0
   return (G0 * Math.sqrt(n * n - 1)) / tas
 }
@@ -219,24 +249,22 @@ export function sustainedTurnRate(
   tas: number,
   throttle = WEP_THROTTLE,
 ): number {
-  const nMax = Math.min(maxLoadFactorAero(spec, altitude, tas), spec.limits.gPositive)
+  atmosphere(altitude, air)
+  const nMax = Math.min(maxLoadFactorIn(spec, air, tas), spec.limits.gPositive)
   if (nMax <= 1) return 0
-  if (specificExcessPower(spec, altitude, tas, nMax, throttle) >= 0) {
+  // 高度與速度全程不變，推力因此只算一次；Ps ≥ 0 就是推力 ≥ 阻力
+  const thrust = thrustIn(spec, air, tas, throttle)
+  if (thrust >= dragIn(spec, air, tas, nMax)) {
     return (G0 * Math.sqrt(nMax * nMax - 1)) / tas
   }
-  if (specificExcessPower(spec, altitude, tas, 1, throttle) < 0) return 0
+  if (thrust < dragIn(spec, air, tas, 1)) return 0
 
   let lo = 1
   let hi = nMax
   for (let i = 0; i < 50; i++) {
     const mid = (lo + hi) / 2
-    // 【修正】原始寫法把 mid（正在二分的過載）誤代入 specificExcessPower 的
-    // tas 參數槽位，導致 loadFactor 恆為 1、tas 被夾在 [1, nMax]（僅 1~數 m/s）。
-    // 在此極低速下 qbar≈0 使 cl 遠超 CL_max，dragAt 恆回傳 Infinity，
-    // Ps 恆為 −Infinity，於是 hi=mid 永遠成立、lo 永遠停在 1，
-    // sustainedTurnRate 因此恆回傳 0（已於 BF109K4 300 km/h 實測到）。
-    // 正確作法：tas 固定為外層傳入值，二分的是 loadFactor（第四參數）。
-    if (specificExcessPower(spec, altitude, tas, mid, throttle) >= 0) lo = mid
+    // 二分的是過載，速度固定
+    if (thrust >= dragIn(spec, air, tas, mid)) lo = mid
     else hi = mid
   }
   const n = lo

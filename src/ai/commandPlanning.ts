@@ -1,3 +1,4 @@
+import { hypot3 } from '../core/math'
 import { Vector3 } from 'three'
 import { makeScratch } from '../core/pool'
 import { DEFAULT_STEER } from './steerConfig'
@@ -228,11 +229,11 @@ export function flankPoint(
   // ── 航向 u，退化階梯 ─────────────────────────────────
   let ux = vel.x
   let uz = vel.z
-  let len = Math.hypot(ux, uz)
+  let len = Math.sqrt(ux * ux + uz * uz)
   if (len < MIN_HORIZONTAL) {
     ux = foe.x - us.x
     uz = foe.z - us.z
-    len = Math.hypot(ux, uz)
+    len = Math.sqrt(ux * ux + uz * uz)
     if (len < MIN_HORIZONTAL) {
       ux = 0
       uz = -1
@@ -401,7 +402,7 @@ export function planFocusTarget(
   // 都擋掉會讓集火在重生瞬間靜靜地失效 —— 而那不是一個看得出來的失效
   let hx = vel.x
   let hz = vel.z
-  const hlen = Math.hypot(hx, hz)
+  const hlen = Math.sqrt(hx * hx + hz * hz)
   const hasHeading = hlen >= MIN_HORIZONTAL
   if (hasHeading) { hx /= hlen; hz /= hlen }
 
@@ -419,7 +420,7 @@ export function planFocusTarget(
     if (hasHeading) {
       const dx = c.position.x - us.x
       const dz = c.position.z - us.z
-      const dlen = Math.hypot(dx, dz)
+      const dlen = Math.sqrt(dx * dx + dz * dz)
       // 【水平重合時放行】方位沒有定義，而「就在我們頭上」不該被當成
       // 「偏離航向」擋掉
       if (dlen >= MIN_HORIZONTAL && (dx * hx + dz * hz) / dlen < cosCone) continue
@@ -557,7 +558,7 @@ export function flankArrived(
 
   let ux = vx
   let uz = vz
-  const ulen = Math.hypot(ux, uz)
+  const ulen = Math.sqrt(ux * ux + uz * uz)
   // 【速度退化時不算到位】方向沒有定義就沒有「後側方」可言。回 false 讓
   // 命令繼續 —— 比誤判到位安全，下一步速度多半就回來了
   if (ulen < MIN_HORIZONTAL) return false
@@ -571,11 +572,11 @@ export function flankArrived(
   if (n === 0) return false
   cx /= n; cy /= n; cz /= n
 
-  if (Math.hypot(cx - fx, cy - fy, cz - fz) >= FLANK_RANGE) return false
+  if (hypot3(cx - fx, cy - fy, cz - fz) >= FLANK_RANGE) return false
 
   let dx = cx - fx
   let dz = cz - fz
-  const dlen = Math.hypot(dx, dz)
+  const dlen = Math.sqrt(dx * dx + dz * dz)
   // 【水平重合】方位沒有定義。當成到位 —— 已經貼在他們身上了
   if (dlen < MIN_HORIZONTAL) return true
   dx /= dlen; dz /= dlen

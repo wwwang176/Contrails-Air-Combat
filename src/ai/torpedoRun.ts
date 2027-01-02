@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import { makeScratch } from '../core/pool'
-import { DEG } from '../core/math'
+import { DEG, hypot2 } from '../core/math'
 import { solveImpact, type BombState, type Impact } from '../world/bomb'
 import { TORPEDO_RANGE, TORPEDO_SPEED } from '../world/torpedo'
 import { HULL_AIM_SPACING } from '../world/ships'
@@ -201,7 +201,7 @@ function solve(self: Aircraft, ship: StrikeTarget): boolean {
   const v = self.state.velocity
   START.x = p.x; START.y = p.y; START.z = p.z
   START.vx = v.x; START.vy = v.y; START.vz = v.z
-  if (drag <= 0 || !solveImpact(START, drag, SEA, solveDt, HIT)) return false
+  if (drag <= 0 || !solveImpact(START, drag, SEA, solveDt, HIT, 0)) return false
   SOL.ex = HIT.x
   SOL.ez = HIT.z
   SOL.air = HIT.seconds
@@ -226,7 +226,7 @@ function solve(self: Aircraft, ship: StrikeTarget): boolean {
  */
 function waterHeading(self: Aircraft, out: Vector3): boolean {
   const v = self.state.velocity
-  const l = Math.hypot(v.x, v.z)
+  const l = hypot2(v.x, v.z)
   if (l < MIN_ERROR) return false
   out.set(v.x / l, 0, v.z / l)
   return true
@@ -416,15 +416,15 @@ export function makeTorpedoProfile(
         // 於是 `lockRange` 跟著 `range` 一起縮、永遠差一點點 —— 實測
         // 1086/884、1044/853、1001/821…**鎖定條件永遠不成立**。鎖定距離要
         // 是一個固定的接戰距離：飛到這裡就開始直飛，不管這一拍算出什麼。
-        const reach = Math.hypot(SOL.ex - p.x, SOL.ez - p.z) + RELEASE_RUN
+        const reach = hypot2(SOL.ex - p.x, SOL.ez - p.z) + RELEASE_RUN
         out.lockRange = ready ? reach : 0
         // 【脫離距離照算】它管的是「飛多遠才准回頭」，與這一拍鎖不鎖無關
         out.egressRange = reach + EGRESS_TURNS * 2 * bestTurnRadius(self)
         return
       }
       const v = self.state.velocity
-      const speed = Math.hypot(v.x, v.z)
-      const range = Math.hypot(ship.position.x - p.x, ship.position.z - p.z)
+      const speed = hypot2(v.x, v.z)
+      const range = hypot2(ship.position.x - p.x, ship.position.z - p.z)
       shipAt(ship, speed > MIN_ERROR ? range / speed : 0, out.aim)
       shiftAlong(ship, out.along ?? 0, out.aim)
       out.lockRange = 0

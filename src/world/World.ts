@@ -473,6 +473,7 @@ export class World {
    * 迎頭接近時兩機的相對位移是它的兩倍，那是看得出來的。
    */
   step(dt: number): void {
+    // 【這一支的走訪一律用索引】每個物理步十幾圈，`for…of` 每一格都要多配置一個結果物件
     // 【時鐘先走】這一步之內記下的命中時刻屬於這一步的結束時間，
     // 而同一步之內發生的擊墜用同一個 `time` 判窗口 —— 兩者一致。
     this.time += dt
@@ -482,7 +483,8 @@ export class World {
     //
     // 【hitsDealt 對退場的也歸零】HUD 那一層不必分辨死活，少一個「讀到上
     // 一條命的命中數」的機會。
-    for (const c of this.combatants) {
+    for (let ci = 0; ci < this.combatants.length; ci++) {
+      const c = this.combatants[ci]!
       c.hitsDealt = 0
       // 【槍焰的遞減要在 alive 檢查之前】被打爆那一瞬間亮著的槍焰，
       // 若遞減寫在 continue 之後就會永遠停在那裡。
@@ -511,7 +513,8 @@ export class World {
     }
 
     // 2. 全部 Aircraft 推進，接著開火（槍口用推進後的姿態）
-    for (const c of this.combatants) {
+    for (let ci = 0; ci < this.combatants.length; ci++) {
+      const c = this.combatants[ci]!
       if (!c.alive) continue
       if (c.takeoff !== null) {
         const a = c.aircraft
@@ -526,7 +529,8 @@ export class World {
       )
     }
     // 【撞地要在開火之前判】撞地的那一步不該還打得出子彈。
-    for (const c of this.combatants) {
+    for (let ci = 0; ci < this.combatants.length; ci++) {
+      const c = this.combatants[ci]!
       if (!c.alive) continue
       // 【滾行中不判撞地】機體原點在跑道面上方 1.5 m，低於撞地的離地餘裕
       if (c.takeoff !== null) continue
@@ -535,7 +539,8 @@ export class World {
     // 【撞船與撞地同一個位置、同一個理由】不擋的話飛機會直接穿過巡洋艦。
     // 零長度的 `ships` 讓沒有船的場景完全不付這個成本。
     if (this.ships.length > 0) {
-      for (const c of this.combatants) {
+      for (let ci = 0; ci < this.combatants.length; ci++) {
+        const c = this.combatants[ci]!
         if (!c.alive) continue
         if (this.hitsShip(c)) this.destroy(c)
       }
@@ -544,10 +549,12 @@ export class World {
     // 先把氣球擺到這一刻的飄晃位置 —— 碰撞與彈丸讀的都是它
     if (this.balloons.length > 0) {
       stepBalloons(this.balloons, this.time)
-      for (const c of this.combatants) {
+      for (let ci = 0; ci < this.combatants.length; ci++) {
+        const c = this.combatants[ci]!
         if (!c.alive) continue
         const a = c.aircraft
-        for (const b of this.balloons) {
+        for (let bi = 0; bi < this.balloons.length; bi++) {
+          const b = this.balloons[bi]!
           const hit = balloonCollision(
             b, a.spec.hitBoxes, a.state.position, a.state.orientation, c.hitRadius, this.hit,
           )
@@ -561,7 +568,8 @@ export class World {
         }
       }
     }
-    for (const c of this.combatants) {
+    for (let ci = 0; ci < this.combatants.length; ci++) {
+      const c = this.combatants[ci]!
       if (!c.alive) continue
       stepFixedGuns(c, this.projectiles, dt)
       this.releaseBombs(c, dt)
@@ -569,7 +577,8 @@ export class World {
     // 【砲塔在 fire 之後、彈丸推進之前】兩者都往同一個池子寫，順序固定
     // 才可重現。跳過死掉的 —— 槍焰的遞減已經在上面那個全 combatant 的
     // 迴圈裡做過了。
-    for (const c of this.combatants) {
+    for (let ci = 0; ci < this.combatants.length; ci++) {
+      const c = this.combatants[ci]!
       if (!c.alive) continue
       stepTurrets(
         c, this.combatants, this.projectiles, this.time, dt, this.land, this.ships,
@@ -581,11 +590,13 @@ export class World {
     stepShips(this.ships, dt)
     // 【數整個艦隊】目標分攤看的是全艦隊的鎖定，不是一艘的
     countGunLocks(this.ships, this.combatants)
-    for (const s of this.ships) {
+    for (let si = 0; si < this.ships.length; si++) {
+      const s = this.ships[si]!
       // 砲位槍焰的遞減放在這裡而不是 stepShipGuns 裡面 —— 與飛機砲塔同一個
       // 理由：寫在「死掉就 continue」之後的話，被打掉那一瞬間亮著的槍焰會
       // 永遠停在那裡。
-      for (const g of s.guns) {
+      for (let gi = 0; gi < s.guns.length; gi++) {
+        const g = s.guns[gi]!
         const v = g.flash - dt
         g.flash = v > 0 ? v : 0
       }
@@ -596,7 +607,8 @@ export class World {
     }
     // 【車先動、砲後打】防空車的槍口由這一步的位置算。`this.time` 在 `step`
     // 開頭已經加上 dt，所以這裡是這一步結束時的時間
-    for (const t of this.groundTargets) {
+    for (let ti = 0; ti < this.groundTargets.length; ti++) {
+      const t = this.groundTargets[ti]!
       stepGroundMotion(t, this.time, this.groundAt)
       if (t.taxi !== null) stepGroundTaxi(t, dt, this.combatants, this.liftoffs)
       stepScriptedKill(t, this.time, this.groundKillEvents)
@@ -605,9 +617,11 @@ export class World {
     // **整組地面目標當一支「艦隊」數** —— 目標分攤要跨全部砲位，各自只數自己
     // 的話八門砲會一起咬同一架
     countGunLocks(this.groundTargets, this.combatants)
-    for (const t of this.groundTargets) {
+    for (let ti = 0; ti < this.groundTargets.length; ti++) {
+      const t = this.groundTargets[ti]!
       if (t.guns.length === 0) continue
-      for (const g of t.guns) {
+      for (let gi = 0; gi < t.guns.length; gi++) {
+        const g = t.guns[gi]!
         const v = g.flash - dt
         g.flash = v > 0 ? v : 0
       }

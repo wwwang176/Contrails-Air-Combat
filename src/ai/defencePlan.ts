@@ -1,6 +1,6 @@
 import type { Aircraft } from '../aircraft/Aircraft'
 import type { Command } from '../control/Controller'
-import { G0 } from '../core/math'
+import { G0, hypot2 } from '../core/math'
 import { WEP_THROTTLE } from '../physics/propulsion'
 import { CONES, type DangerField } from './dangerField'
 import { advance, AIM, body, LEAD, measure, rollTime, underFire } from './flightForecast'
@@ -119,7 +119,7 @@ export class DefencePlan {
     let exposed = 0, tailed = 0, others = 0, low = y0, range = 0
     for (let t = 0; t < w.horizon; t += dt) {
       const dx = x - mx, dy = HIM.y - ME.y, dz = z - mz
-      range = Math.max(1, Math.hypot(dx, dy, dz))
+      range = Math.max(1, Math.sqrt(dx * dx + dy * dy + dz * dz))
       exposed += dt * underFire(ME, HIM, dx, dy, dz, range, bullet, dt, t === 0)
       // 【越正後方越糟】朝他轉會很快把角度拉開，背對他轉則一直留在正後方
       if (range < 1200) tailed += dt * Math.max(0, LEAD.facing) * Math.max(0, -(ME.dx * dx + ME.dy * dy + ME.dz * dz) / range)
@@ -127,14 +127,14 @@ export class DefencePlan {
       aim(o, ME.dx, ME.dy, ME.dz, ME.v, ME.most)
       advance(ME, t < roll ? 1 : ME.gMax, dt)
       AIM.x = LEAD.x; AIM.y = LEAD.y; AIM.z = LEAD.z
-      if (AIM.y > 0.05 && HIM.v < HIM.best * 0.8) { const f = Math.max(1e-3, Math.hypot(AIM.x, AIM.z)); AIM.x /= f; AIM.z /= f; AIM.y = 0 }
+      if (AIM.y > 0.05 && HIM.v < HIM.best * 0.8) { const f = Math.max(1e-3, hypot2(AIM.x, AIM.z)); AIM.x /= f; AIM.z /= f; AIM.y = 0 }
       advance(HIM, chase, dt)
       mx += ME.dx * ME.v * dt; mz += ME.dz * ME.v * dt; ME.y += ME.dy * ME.v * dt
       x += HIM.dx * HIM.v * dt; z += HIM.dz * HIM.v * dt; HIM.y += HIM.dy * HIM.v * dt
       if (ME.y < low) low = ME.y
     }
     const dx = x - mx, dy = HIM.y - ME.y, dz = z - mz
-    range = Math.max(1, Math.hypot(dx, dy, dz))
+    range = Math.max(1, Math.sqrt(dx * dx + dy * dy + dz * dz))
     // 收場：他指著我扣分，我指著他加分；離得越遠越不重要
     const his2me = -(HIM.dx * dx + HIM.dy * dy + HIM.dz * dz) / range, me2him = (ME.dx * dx + ME.dy * dy + ME.dz * dz) / range
     const lost = (mine - ME.y - ME.v * ME.v / (2 * G0)) - (his - HIM.y - HIM.v * HIM.v / (2 * G0))
@@ -151,7 +151,7 @@ export class DefencePlan {
 
 /** 這一招此刻的瞄準方向，寫進 `AIM`。航跡往下掉時多抬一點，坡度大的時候才守得住高度 */
 function aim(o: Option, dx: number, dy: number, dz: number, v: number, most: number): void {
-  const h = Math.max(1e-3, Math.hypot(dx, dz)), turn = o.side * DEFENCE_PLAN.turn * RAD
+  const h = Math.max(1e-3, Math.sqrt(dx * dx + dz * dz)), turn = o.side * DEFENCE_PLAN.turn * RAD
   let pitch = o.pitch
   if (pitch < -30 * RAD && v > most * 0.97) pitch = 0
   if (pitch >= 0 && dy < 0) pitch += Math.min(12 * RAD, -dy * 1.5)

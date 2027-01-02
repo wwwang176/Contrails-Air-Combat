@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import type { Aircraft } from '../aircraft/Aircraft'
 import { bestSustainedTurnSpeedCached, specificExcessPower } from '../analysis/envelope'
-import { G0 } from '../core/math'
+import { G0, hypot2 } from '../core/math'
 import { SHIP_AA_ARC_DEFAULTS } from '../world/shipAA'
 import { FLAK_WOBBLE_AMPLITUDE, SHIP_WOBBLE_AMPLITUDE, type GunPlatform, type ShipGunSpec } from '../world/shipGuns'
 
@@ -39,7 +39,7 @@ export function gunPower(s: ShipGunSpec): number {
   const burst = s.maxFuse > 0, middle = s.muzzleVelocity * (burst ? s.maxFuse : s.life) / 2
   const wide = burst ? s.burstRadius : FLAK_ZONES.body
   // 引信的前後誤差與瞄準搖晃的平均值，合起來是平均偏多遠
-  const miss = Math.hypot(middle * s.fuseError / 2, middle * (burst ? FLAK_WOBBLE_AMPLITUDE : SHIP_WOBBLE_AMPLITUDE) * 0.6)
+  const miss = hypot2(middle * s.fuseError / 2, middle * (burst ? FLAK_WOBBLE_AMPLITUDE : SHIP_WOBBLE_AMPLITUDE) * 0.6)
   return (burst ? s.burstDamage : s.damage) * s.roundsPerMinute / 60 * wide * wide / (wide * wide + miss * miss)
 }
 
@@ -105,7 +105,7 @@ export class DangerField {
     const g = this.guns
     let sum = 0
     for (let o = 0; o < this.gunCount * GUN_SIZE; o += GUN_SIZE) {
-      const dx = x - g[o]!, dy = y - g[o + 1]!, dz = z - g[o + 2]!, range = Math.hypot(dx, dy, dz), share = range / g[o + 3]!
+      const dx = x - g[o]!, dy = y - g[o + 1]!, dz = z - g[o + 2]!, range = Math.sqrt(dx * dx + dy * dy + dz * dz), share = range / g[o + 3]!
       if (share < 1 && dx * g[o + 5]! + dy * g[o + 6]! + dz * g[o + 7]! >= range * g[o + 8]!) sum += (1 - share) * g[o + 4]!
     }
     return sum
@@ -165,7 +165,7 @@ export class DangerField {
     for (let i = 0; i < this.size; i++) {
       if (this.planes[i] === skip) continue
       const o = i * SIZE + when * 6
-      const dx = x - a[o]!, dy = y - a[o + 1]!, dz = z - a[o + 2]!, range = Math.hypot(dx, dy, dz)
+      const dx = x - a[o]!, dy = y - a[o + 1]!, dz = z - a[o + 2]!, range = Math.sqrt(dx * dx + dy * dy + dz * dz)
       if (range > CONES.range || range < 1) continue
       const facing = (dx * a[o + 3]! + dy * a[o + 4]! + dz * a[o + 5]!) / range
       if (facing <= 0) continue
@@ -192,7 +192,7 @@ export const PICK = {
  */
 export function pickSeconds(self: Aircraft, enemy: Aircraft, cones: DangerField): number {
   const p = self.state.position, q = enemy.state.position, v = self.state.velocity, e = enemy.state.velocity
-  const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, range = Math.max(1, Math.hypot(dx, dy, dz))
+  const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, range = Math.max(1, Math.sqrt(dx * dx + dy * dy + dz * dz))
   const best = bestSustainedTurnSpeedCached(self.spec, p.y), mine = Math.max(v.length(), best)
   let seconds = 0
   // 比最佳轉彎速度多出來的速度可以直接換高度，剩下的才要爬

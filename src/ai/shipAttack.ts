@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import { makeScratch } from '../core/pool'
 import { WEP_THROTTLE } from '../physics/propulsion'
-import { DEG } from '../core/math'
+import { DEG, hypot2 } from '../core/math'
 import { NO_INTERCEPT, solveLead } from '../world/lead'
 import { PROJECTILE_LIFETIME } from '../world/Projectiles'
 import { sustainedTurnRate } from '../analysis/envelope'
@@ -469,7 +469,7 @@ export function chooseEgress(state: GroundStrafeState, self: Aircraft, dx: numbe
   const danger = state.danger
   if (danger === null || (danger.size === 0 && danger.gunCount === 0)) return
   const h = state.egressHeading, p = self.state.position, v = Math.max(1, self.state.velocity.length())
-  const away = Math.max(1, Math.hypot(dx, dz)), climb = Math.sin(GROUND_STRAFE_EGRESS_CLIMB) * v
+  const away = Math.max(1, Math.sqrt(dx * dx + dz * dz)), climb = Math.sin(GROUND_STRAFE_EGRESS_CLIMB) * v
   let best = Infinity, bx = h.x, bz = h.z
   for (let k = -2; k <= 2; k++) {
     const a = k * EGRESS_PLAN.step * DEG, c = Math.cos(a), s = Math.sin(a)
@@ -524,7 +524,7 @@ function groundStrafeCommand(
   // 離場中每次決策都重算回頭距離，所以倍率在最前面套一次
   const reattackScale = plan === null ? baseScale : baseScale * GROUND_RUN.egressScale
   const los = S.v[1]!.copy(aim).sub(self.state.position)
-  const horizontalRange = Math.hypot(los.x, los.z)
+  const horizontalRange = hypot2(los.x, los.z)
   const nose = S.v[2]!.copy(FWD).applyQuaternion(self.state.orientation)
 
   if (state.target !== target) {

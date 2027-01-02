@@ -60,7 +60,7 @@ function buildSegments(path: readonly RoutePoint[], radius: number): number {
     const az = path[i - 1]!.z
     const dx = path[i]!.x - ax
     const dz = path[i]!.z - az
-    const len = Math.hypot(dx, dz)
+    const len = Math.sqrt(dx * dx + dz * dz)
     if (len === 0) continue
     SEG_AX[n] = ax
     SEG_AZ[n] = az
@@ -79,36 +79,34 @@ function buildSegments(path: readonly RoutePoint[], radius: number): number {
 /**
  * `walkRoute` 走訪中的狀態。**模組層的暫存，每次呼叫開頭重設** —— 原地轉與
  * 弧段寫成模組層函式而不是閉包，熱路徑因此不配置（車隊每一步每一輛都呼叫）。
+ *
+ * 【放在陣列裡】模組層的小數變數每寫一次就配置一個新的數字物件；陣列的格子就地改。
  */
-let wT = 0
-let wH = 0
-let wX = 0
-let wZ = 0
-let wSpeed = 0
-let wLeft = 0
+const WT = 0, WH = 1, WX = 2, WZ = 3, WSPEED = 4, WLEFT = 5
+const W = /* @__PURE__ */ new Float64Array(6)
 
 /** 原地轉到 `to`。回傳 true = 預算在轉的途中用完 */
 function pivotTo(to: number, rate: number, hasState: boolean): boolean {
-  const turn = wrapAngle(to - wH)
+  const turn = wrapAngle(to - W[WH]!)
   const secs = Math.abs(turn) / rate
-  wT += secs
-  if (!hasState || wLeft > secs) {
-    wLeft -= secs
-    wH = to
+  W[WT]! += secs
+  if (!hasState || W[WLEFT]! > secs) {
+    W[WLEFT]! -= secs
+    W[WH] = to
     return false
   }
-  wH += Math.sign(turn) * rate * wLeft
-  wSpeed = 0
+  W[WH]! += Math.sign(turn) * rate * W[WLEFT]!
+  W[WSPEED] = 0
   return true
 }
 
 /** 沿以 `r` 為半徑、起始航向 `hi` 的圓弧走 `tau` 秒 */
 function arcAt(hi: number, k: number, s: number, r: number, tau: number, speed: number): void {
   const nh = hi + k * tau
-  wX += s * r * (Math.cos(nh) - Math.cos(hi))
-  wZ -= s * r * (Math.sin(nh) - Math.sin(hi))
-  wH = nh
-  wSpeed = speed
+  W[WX]! += s * r * (Math.cos(nh) - Math.cos(hi))
+  W[WZ]! -= s * r * (Math.sin(nh) - Math.sin(hi))
+  W[WH] = nh
+  W[WSPEED] = speed
 }
 
 /**
@@ -131,12 +129,12 @@ export function walkRoute(
   const hasState = state !== null
   const speed = motion.speed
   segCount = buildSegments(path, motion.turnRadius)
-  wT = 0
-  wH = startHeading
-  wX = path[0]!.x
-  wZ = path[0]!.z
-  wSpeed = 0
-  wLeft = budget
+  W[WT] = 0
+  W[WH] = startHeading
+  W[WX] = path[0]!.x
+  W[WZ] = path[0]!.z
+  W[WSPEED] = 0
+  W[WLEFT] = budget
 
   let stop = segCount > 0 && pivotTo(SEG_H[0]!, motion.turnRate, hasState)
   for (let i = 0; i < segCount && !stop; i++) {
@@ -146,20 +144,20 @@ export function walkRoute(
     const sx = SEG_AX[i]! - Math.sin(hi) * trimIn
     const sz = SEG_AZ[i]! - Math.cos(hi) * trimIn
     const secs = straight / speed
-    wT += secs
-    if (hasState && wLeft <= secs) {
-      const d = wLeft * speed
-      wX = sx - Math.sin(hi) * d
-      wZ = sz - Math.cos(hi) * d
-      wSpeed = speed
-      wH = hi
+    W[WT]! += secs
+    if (hasState && W[WLEFT]! <= secs) {
+      const d = W[WLEFT]! * speed
+      W[WX] = sx - Math.sin(hi) * d
+      W[WZ] = sz - Math.cos(hi) * d
+      W[WSPEED] = speed
+      W[WH] = hi
       stop = true
       break
     }
-    wLeft -= secs
-    wX = sx - Math.sin(hi) * straight
-    wZ = sz - Math.cos(hi) * straight
-    wH = hi
+    W[WLEFT]! -= secs
+    W[WX] = sx - Math.sin(hi) * straight
+    W[WZ] = sz - Math.cos(hi) * straight
+    W[WH] = hi
 
     // 轉角：以 r 為半徑邊走邊轉。`SEG_TRIM` 為 0（末段或兩段共線）時不進來
     const trim = SEG_TRIM[i]!
@@ -167,24 +165,24 @@ export function walkRoute(
     const turn = wrapAngle(SEG_H[i + 1]! - hi)
     const r = trim / Math.tan(Math.min(Math.abs(turn) / 2, 1.4))
     const arc = (Math.abs(turn) * r) / speed
-    wT += arc
+    W[WT]! += arc
     const s = Math.sign(turn)
     const k = (s * speed) / r
-    if (hasState && wLeft <= arc) {
-      arcAt(hi, k, s, r, wLeft, speed)
+    if (hasState && W[WLEFT]! <= arc) {
+      arcAt(hi, k, s, r, W[WLEFT]!, speed)
       stop = true
       break
     }
-    wLeft -= arc
+    W[WLEFT]! -= arc
     arcAt(hi, k, s, r, arc, speed)
   }
   if (!stop) stop = pivotTo(endHeading, motion.turnRate, hasState)
 
   if (state !== null) {
-    state.orientation.setFromAxisAngle(UP, wH)
-    state.velocity.set(-Math.sin(wH) * wSpeed, 0, -Math.cos(wH) * wSpeed)
+    state.orientation.setFromAxisAngle(UP, W[WH]!)
+    state.velocity.set(-Math.sin(W[WH]!) * W[WSPEED]!, 0, -Math.cos(W[WH]!) * W[WSPEED]!)
     state.angularVelocity.set(0, 0, 0)
-    state.position.set(wX, y, wZ)
+    state.position.set(W[WX]!, y, W[WZ]!)
   }
-  return wT
+  return W[WT]!
 }

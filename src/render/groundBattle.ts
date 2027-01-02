@@ -1,3 +1,4 @@
+import { hypot2 } from '../core/math'
 import { AdditiveBlending, NormalBlending, Vector3, type Color, type Object3D, type Texture } from 'three'
 import type { GroundUnitId } from '../specs/ground'
 import type { GroundTarget } from '../world/groundTargets'
@@ -420,7 +421,7 @@ export function createGroundBattle(
     const them = targets[j]!
     const dx = them.position.x - me.position.x
     const dz = them.position.z - me.position.z
-    const d = Math.hypot(dx, dz)
+    const d = Math.sqrt(dx * dx + dz * dz)
     if (d < 1) return
     const ux = dx / d
     const uz = dz / d
@@ -540,7 +541,7 @@ export function createGroundBattle(
         if (killShot[s] === 0 && me.killAt > time && me.killAt - time < KILL_SHOT_LEAD) {
           const j = nearestEnemy(targets, s, theater.range, isTank)
           if (j >= 0) {
-            const d = Math.hypot(targets[j]!.position.x - me.position.x, targets[j]!.position.z - me.position.z)
+            const d = hypot2(targets[j]!.position.x - me.position.x, targets[j]!.position.z - me.position.z)
             if (time >= me.killAt - d / SHELL_SPEED) {
               killShot[s] = 1
               shoot(targets, j, Math.round(time * 10), groundAt, s)

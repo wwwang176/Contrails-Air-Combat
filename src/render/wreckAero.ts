@@ -121,7 +121,7 @@ export function stepWreckSpin(
   altitude: number,
   q: Quaternion, w: Vector3, dt: number,
 ): void {
-  const speed = Math.hypot(vx, vy, vz)
+  const speed = Math.sqrt(vx * vx + vy * vy + vz * vz)
   const v = speed > WRECK_MIN_SPEED ? speed : WRECK_MIN_SPEED
   atmosphere(altitude, AIR)
   const qbar = 0.5 * AIR.density * v * v

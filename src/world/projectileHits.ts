@@ -125,6 +125,16 @@ export const SEA_SURFACE_Y = 0
  */
 export const SEA_KILL_Y = -20
 
+/**
+ * 第 `i` 發這一步在哪裡進地（`landHitT`）。
+ *
+ * 【只傳編號】`resolve` 太大，瀏覽器不會把 `landHitT` 展開進去，那裡直接叫的話每一發
+ * 每一步都要把六個座標各包成一個物件；從這支小函式叫就會展開
+ */
+function shotLandT(p: Projectiles, i: number, land: LandField): number {
+  return landHitT(p.sx[i]!, p.sy[i]!, p.sz[i]!, p.x[i]!, p.y[i]!, p.z[i]!, land)
+}
+
 /** 彈丸的粗篩、精確命中與傷害結算；容量在場景組裝時預留。 */
 export class ProjectileHits {
   private readonly hit = createHitResult()
@@ -208,6 +218,8 @@ export class ProjectileHits {
 
       const lo = (ax < bx ? ax : bx) - rMax
       const hi = (ax > bx ? ax : bx) + rMax
+      const loY = (ay < by ? ay : by) - rMax, hiY = (ay > by ? ay : by) + rMax
+      const loZ = (az < bz ? az : bz) - rMax, hiZ = (az > bz ? az : bz) + rMax
 
       let bestT = Infinity
       let victim: Combatant | null = null
@@ -225,10 +237,13 @@ export class ProjectileHits {
         // 【同隊過濾已經涵蓋自傷，但這一條要留】spec §5.4：「同隊零傷害」
         // 必須是一條自己成立的規則，而不是碰巧被另一條擋掉。
         if (cull.index[j]! === owner) continue
+        // 高度與前後也照 x 那樣先夾一次：下面那支每叫一次就要包十個數字，九成以上在這裡就擋掉
+        const cy = cull.y[j]!, cz = cull.z[j]!
+        if (cy < loY || cy > hiY || cz < loZ || cz > hiZ) continue
         // 【粗篩】線段離機體重心比包圍球還遠就一定碰不到，跳過六次 slab
         // 測試與兩次四元數旋轉。
         if (segmentPointDistanceSq(
-          ax, ay, az, bx, by, bz, cx, cull.y[j]!, cull.z[j]!,
+          ax, ay, az, bx, by, bz, cx, cy, cz,
         ) > cull.r2[j]!) continue
 
         const c = combatants[cull.index[j]!]!
@@ -268,6 +283,9 @@ export class ProjectileHits {
           if (!sh.alive) continue
           if (k === fromShip) continue
           if ((sh.team === 'blue' ? 0 : 1) === ownerTeam) continue
+          const reach = sh.cls.radius, sx = sh.position.x, sz = sh.position.z
+          if ((ax < bx ? ax : bx) > sx + reach || (ax > bx ? ax : bx) < sx - reach
+            || (az < bz ? az : bz) > sz + reach || (az > bz ? az : bz) < sz - reach) continue
           if (segmentPointDistanceSq(
             ax, ay, az, bx, by, bz, sh.position.x, sh.position.y, sh.position.z,
           ) > sh.cls.radius * sh.cls.radius) continue
@@ -294,7 +312,9 @@ export class ProjectileHits {
           }
           if (shipGun >= 0) continue
 
-          for (const box of sh.cls.solids) {
+          const solids = sh.cls.solids
+          for (let bi = 0; bi < solids.length; bi++) {
+            const box = solids[bi]!
             const t = segmentBox(a.x, a.y, a.z, b.x, b.y, b.z, box, FACE)
             if (t === NO_HIT || t >= bestT) continue
             bestT = t
@@ -364,6 +384,9 @@ export class ProjectileHits {
           const t = targets[k]!
           if (!t.alive) continue
           if ((t.team === 'blue' ? 0 : 1) === ownerTeam) continue
+          const ty = t.position.y, tz = t.position.z
+          if ((ay < by ? ay : by) > ty + t.radius || (ay > by ? ay : by) < ty - t.radius
+            || (az < bz ? az : bz) > tz + t.radius || (az > bz ? az : bz) < tz - t.radius) continue
           if (segmentPointDistanceSq(
             ax, ay, az, bx, by, bz, t.position.x, t.position.y, t.position.z,
           ) > t.radius * t.radius) continue
@@ -383,7 +406,9 @@ export class ProjectileHits {
           SHIP_INV.copy(t.orientation).conjugate()
           const a = S.v[0]!.set(ax, ay, az).sub(t.position).applyQuaternion(SHIP_INV)
           const b = S.v[1]!.set(bx, by, bz).sub(t.position).applyQuaternion(SHIP_INV)
-          for (const box of t.unit.hull) {
+          const hull = t.unit.hull
+          for (let bi = 0; bi < hull.length; bi++) {
+            const box = hull[bi]!
             const tt = segmentBox(a.x, a.y, a.z, b.x, b.y, b.z, box, FACE)
             // 【同時碰到兩台取編號小的】走訪照 x 排序，不補這一條的話，車挪一下位置就換一台中彈。
             // 還沒打中地面目標時 `hitIndex` 是 −1：與飛機、船同時碰到的讓給它們
@@ -468,7 +493,7 @@ export class ProjectileHits {
       // 火花。**不推 `damageEvents`**：那一條要一個 `victim.index`，山不是
       // 一架飛機。
       if (land !== null) {
-        const landT = landHitT(ax, ay, az, bx, by, bz, land)
+        const landT = shotLandT(p, i, land)
         if (landT < bestT) {
           const hx = ax + (bx - ax) * landT
           const hz = az + (bz - az) * landT
@@ -524,7 +549,7 @@ export class ProjectileHits {
       // 已經死了。「子彈從那裡來」正是玩家在畫面上看到的曳光彈方向
       // （受擊方向指示器 spec §3.2）。
       const vx = p.vx[i]!, vy = p.vy[i]!, vz = p.vz[i]!
-      const vs = Math.hypot(vx, vy, vz)
+      const vs = Math.sqrt(vx * vx + vy * vy + vz * vz)
       // 靜止的彈丸不存在，但除以 0 會把 NaN 一路餵進 HUD —— 擋在源頭
       if (vs > 1e-6) {
         pushDamage(

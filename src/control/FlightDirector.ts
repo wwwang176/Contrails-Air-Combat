@@ -1,6 +1,6 @@
 import { bankAttitude, bankToward, createBankAttitude, type BankAttitude } from './bankAttitude'
 import { Quaternion, Vector3 } from 'three'
-import { G0, clamp, lerp, smoothstep } from '../core/math'
+import { G0, clamp, lerp, smoothstep, hypot2 } from '../core/math'
 import { makeScratch } from '../core/pool'
 import { Pid, type PidGains } from './pid'
 import {
@@ -673,7 +673,7 @@ export class FlightDirector {
     // 機首方向在機體座標恆為 (0, 0, −1)，所以 −aimBody.z 就是「目標與機首
     // 夾角」的餘弦分量。
     const forward = -aimBody.z
-    const lateralMag = Math.hypot(aimBody.x, aimBody.y)
+    const lateralMag = hypot2(aimBody.x, aimBody.y)
 
     dbg.errorAngle = Math.atan2(lateralMag, forward)
     dbg.verticalError = Math.atan2(aimBody.y, forward)

@@ -1,3 +1,4 @@
+import { hypot2 } from '../core/math'
 import type { Vector3 } from 'three'
 import type { Aircraft } from '../aircraft/Aircraft'
 import { bestSustainedTurnRateCached } from '../analysis/envelope'
@@ -70,7 +71,7 @@ export class LeadTurn {
         || remaining(v.x, v.z, u.x, u.z, this.side) < LEAD_TURN.lead) this.side = 0
     }
     if (this.side === 0) return false
-    const h = Math.hypot(v.x, v.z) || 1, c = Math.cos(LEAD_TURN.lead), s = this.side * Math.sin(LEAD_TURN.lead)
+    const h = hypot2(v.x, v.z) || 1, c = Math.cos(LEAD_TURN.lead), s = this.side * Math.sin(LEAD_TURN.lead)
     const most = Math.sin(LEAD_TURN.pitch), y = Math.max(-most, Math.min(most, (q.y - p.y) / Math.max(1, p.distanceTo(q))))
     const flat = Math.sqrt(1 - y * y) / h
     aim.set((v.x * c - v.z * s) * flat, y, (v.x * s + v.z * c) * flat)
@@ -86,7 +87,7 @@ export class LeadTurn {
     // 【兩架真的迎面才算】航跡的立體夾角也要夠大：自己幾乎垂直往下時，水平航向相反只是交叉，
     // 照追就跟得上，提前轉反而把機頭帶開
     if (v.angleTo(u) < LEAD_TURN.from) return
-    const mine = Math.hypot(v.x, v.z), his = Math.max(1, Math.hypot(u.x, u.z)), ux = u.x / his, uz = u.z / his
+    const mine = hypot2(v.x, v.z), his = Math.max(1, hypot2(u.x, u.z)), ux = u.x / his, uz = u.z / his
     const rate = Math.max(0.05, bestSustainedTurnRateCached(self.spec, p.y)) * LEAD_TURN.rate, radius = mine / rate
     let least = Infinity
     for (let side = -1; side <= 1; side += 2) {

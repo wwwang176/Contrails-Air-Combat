@@ -131,7 +131,7 @@ export function paintHoles(): { color: DataTexture; height: DataTexture } {
       const lean = 6.28 * r(470)
       for (let y = 0; y < CELL; y++) for (let x = 0; x < CELL; x++) {
         const px = (x + 0.5) / CELL * 2 - 1, py = (y + 0.5) / CELL * 2 - 1
-        const d = Math.hypot(px, py), a = Math.atan2(py, px)
+        const d = Math.sqrt(px * px + py * py), a = Math.atan2(py, px)
         const o = ((kind * CELL + y) * w + look * CELL + x) * 4
         if (d > (k.bits > 0 ? 0.95 : 0.66)) {
           // 沒畫到的地方也填鋁灰：縮小時會混進邊緣
@@ -144,7 +144,7 @@ export function paintHoles(): { color: DataTexture; height: DataTexture } {
         // 大致是直邊，再加撕開的細齒
         let past = d - k.hole * main[turn(px, py)]! * (1 + 0.2 * (around(a, 37, 600) - 0.5) + 0.14 * (fine - 0.5))
         for (const b of bits) {
-          const bx = px - b.x, by = py - b.y, e = Math.hypot(bx, by) - b.size * b.shape[turn(bx, by)]!
+          const bx = px - b.x, by = py - b.y, e = Math.sqrt(bx * bx + by * by) - b.size * b.shape[turn(bx, by)]!
           past = Math.min(past, e)
         }
         const inside = 1 - ramp(-0.012, 0.012, past)
@@ -481,7 +481,7 @@ export function createBulletHoles(modelOf: (c: Combatant) => Object3D | null): B
         const nx = M[m]! * a + M[m + 3]! * HIT.u + M[m + 6]! * HIT.v
         const ny = M[m + 1]! * a + M[m + 4]! * HIT.u + M[m + 7]! * HIT.v
         const nz = M[m + 2]! * a + M[m + 5]! * HIT.u + M[m + 8]! * HIT.v
-        const len = Math.hypot(nx, ny, nz) || 1
+        const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1
         nor.setXYZ(k, nx / len, ny / len, nz / len)
       } else nor.setXYZ(k, N.x, N.y, N.z)
       W.addScaledVector(N, LIFT)

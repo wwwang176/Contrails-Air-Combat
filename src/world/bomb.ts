@@ -171,11 +171,8 @@ export function dropDrift(n: number, out: { x: number; z: number }): void {
   out.z = Math.sin(a) * DROP_DRIFT_ACCEL
 }
 
-/** `solveImpact` 內部重用的狀態 —— 模組層級的單例，避免每幀配置 */
-const SIM: BombState = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }
-
 /**
- * 「現在投會落在哪」。**跑的是與空中的炸彈完全相同的 `stepBomb` 與 `dt`。**
+ * 「現在投會落在哪」。**算式與 `dt` 都與空中的炸彈（`stepBomb`）完全相同。**
  *
  * 【為什麼不省步數】最壞情況（8,000 m）是 11,498 步，60 fps 下約 69 萬步/秒，
  * 相對於 40 架 × 240 Hz 的飛行物理可以忽略。放寬步長的話準星與水柱會分家，而且
@@ -198,30 +195,34 @@ export function solveImpact(
   out: Impact,
   ceiling = Infinity,
 ): boolean {
-  SIM.x = s.x; SIM.y = s.y; SIM.z = s.z
-  SIM.vx = s.vx; SIM.vy = s.vy; SIM.vz = s.vz
-
+  // 【這一段與 `stepBomb` 逐式相同】最多一萬多步，叫函式的話每一步都要配置數字物件。
+  // 差一個運算順序，準星與水柱就分家
+  let x = s.x, y = s.y, z = s.z, vx = s.vx, vy = s.vy, vz = s.vz
   const steps = Math.ceil(BOMB_MAX_SECONDS / dt)
   for (let i = 0; i < steps; i++) {
-    const px = SIM.x
-    const py = SIM.y
-    const pz = SIM.z
-    stepBomb(SIM, k, dt)
-    if (SIM.y > ceiling) continue
-    const g = groundAt(SIM.x, SIM.z)
+    const px = x, py = y, pz = z
+    const sp = Math.sqrt(vx * vx + vy * vy + vz * vz)
+    vx += -k * sp * vx * dt
+    vy += (-G0 - k * sp * vy) * dt
+    vz += -k * sp * vz * dt
+    x += vx * dt
+    y += vy * dt
+    z += vz * dt
+    if (y > ceiling) continue
+    const g = groundAt(x, z)
     // 【寫成否定式】`groundAt` 出界回 −Infinity，兩者在那裡等價；但這樣寫
     // 時 NaN 也會走 continue 而不是被誤判成落地
-    if (!(SIM.y <= g)) continue
+    if (!(y <= g)) continue
 
     // 【落地那一步要內插】一步走 1 m 以上，不內插的話落點系統性偏過頭。
     // **這一段與 `Bombs.step` 逐字相同** —— 差一個字就是準星與水柱分家
-    const drop = py - SIM.y
+    const drop = py - y
     const t = drop > 1e-9 ? (py - g) / drop : 0
-    out.x = px + (SIM.x - px) * t
+    out.x = px + (x - px) * t
     out.y = g
-    out.z = pz + (SIM.z - pz) * t
+    out.z = pz + (z - pz) * t
     out.seconds = (i + t) * dt
-    out.speed = Math.sqrt(SIM.vx * SIM.vx + SIM.vy * SIM.vy + SIM.vz * SIM.vz)
+    out.speed = Math.sqrt(vx * vx + vy * vy + vz * vz)
     return true
   }
   return false

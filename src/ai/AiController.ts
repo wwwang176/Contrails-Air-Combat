@@ -1,3 +1,4 @@
+import { hypot2 } from '../core/math'
 import { AttackManeuvers } from './attackManeuvers'
 import { AWARENESS, Awareness } from './awareness'
 import { LastSeen } from './lastSeen'
@@ -143,7 +144,7 @@ function headAway(self: Aircraft, target: Aircraft, aim: Vector3): void {
   AWAY.copy(self.state.position).sub(target.state.position)
   const turn = Math.atan2(v.x * AWAY.z - v.z * AWAY.x, v.x * AWAY.x + v.z * AWAY.z)
   const a = Math.max(-0.7, Math.min(0.7, turn)), c = Math.cos(a), s = Math.sin(a)
-  const h = Math.max(1, Math.hypot(v.x, v.z)), flat = Math.sqrt(Math.max(0, 1 - y * y))
+  const h = Math.max(1, hypot2(v.x, v.z)), flat = Math.sqrt(Math.max(0, 1 - y * y))
   aim.set((v.x * c - v.z * s) / h * flat, y, (v.x * s + v.z * c) / h * flat)
 }
 
@@ -1184,7 +1185,9 @@ export class AiController implements Controller, ThreatNotice {
       if (this.board !== null && this.selfIndex >= 0) {
         const myTeam = this.board.candidates[this.selfIndex]?.team
         let low = Infinity
-        for (const c of this.board.candidates) {
+        const all = this.board.candidates
+        for (let i = 0; i < all.length; i++) {
+          const c = all[i]!
           if (!c.alive || c.team !== myTeam) continue
           if (this.board.protectedMask[c.index] === 0) continue
           const y = c.aircraft.state.position.y
@@ -1563,7 +1566,7 @@ export class AiController implements Controller, ThreatNotice {
     const g = this.defenceThreats, r = g.reference, p = self.state.position, v = self.state.velocity
     const alarm = Math.max(g.alarm, this.threatSource !== null ? alarmFactor(this.threatSource, self) : 0)
     const loaded = this.bombBay!.load > 0
-    const away = b.phase === 'level' ? Math.hypot(b.aim.x - p.x, b.aim.z - p.z) / Math.max(1, v.length()) : 1e6
+    const away = b.phase === 'level' ? hypot2(b.aim.x - p.x, b.aim.z - p.z) / Math.max(1, v.length()) : 1e6
     this.dodge.update(alarm, g.tail && r !== null ? r.state.position.distanceTo(p) : Infinity, hit, loaded ? away : Infinity, dt, this.pilot)
     // 【閃完從脫離段接回去】高度與方向都變了，由它判斷要先爬回去還是直接進場
     if (was && !this.dodge.active) { b.phase = 'egress'; b.holdAlt = 0; this.resetAirTactics(); this.intent = 'approach' }
@@ -1790,7 +1793,8 @@ export class AiController implements Controller, ThreatNotice {
     const me = board.candidates[this.selfIndex]
     if (me === undefined) return
     let odds = 0, chased = false
-    for (const c of board.candidates) {
+    for (let i = 0; i < board.candidates.length; i++) {
+      const c = board.candidates[i]!
       if (!c.alive || c === me || c.aircraft.spec.role !== 'fighter') continue
       if (c.aircraft.state.position.distanceTo(self.state.position) >= ODDS_RANGE) continue
       if (c.team === me.team) odds--

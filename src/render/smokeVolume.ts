@@ -1,3 +1,4 @@
+import { hypot2, hypot3 } from '../core/math'
 import {
   type FogExp2,
   GLSL3, Matrix3, Matrix4, Color, Data3DTexture, DataTexture, FloatType, LinearFilter, LinearMipmapLinearFilter, NearestFilter,
@@ -603,7 +604,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   let flares = 0, flakAlive = 0
   const WIDE = 2 * wideTop, /** 沿著柱子的軸，柱子有幾個資料那麼長 */
     /** 斜著走的路是直著走的幾倍 */
-    slope = (c: { leanX: number, leanZ: number }): number => Math.hypot(1, c.leanX, c.leanZ),
+    slope = (c: { leanX: number, leanZ: number }): number => hypot3(1, c.leanX, c.leanZ),
     /** 黑煙柱斜了就用更多團煙補滿變長的路，一團還是一樣大 */
     longer = (c: Standing): number => c.kind === COLUMN ? slope(c) : 1,
     spans = (c: Standing): number => c.kind === COLUMN ? Math.max(1, TALLER * c.size ** (TALL_POWER - 1)) * longer(c) : 1,
@@ -621,7 +622,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   let drawing = 0
   /** 剛才 `cover` 算的那一團在畫面上的範圍 */
   const shown4 = new Float32Array(4)
-  const rect = uniforms.uRect.value, nearest = (a: { far: number }, b: { far: number }): number => a.far - b.far || 0
+  const rect = uniforms.uRect.value, nearest = (a: { far: number }, b: { far: number }): number => a.far < b.far ? -1 : a.far > b.far ? 1 : 0
 
   /** 盒子的八個角收進畫面範圍。整個在畫面外就回 false，那一團不必算 */
   function cover(camera: Camera, x: number, y: number, z: number, d: number, h: number, dx = 0, dz = 0, lip = 0): boolean {
@@ -671,7 +672,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     // 只框住現在有煙的那一截：剛起火的煙只有幾公尺高，照長滿的盒子算會佔滿畫面、白走一大段空的地方
     const top = Math.min(1, c.flow * climb + 0.05 / tall + 0.08), foot = Math.max(0, Math.max(0, c.age - c.burn) * fast * climb * 1.4 - 0.13 / tall - 0.08)
     if (foot >= top) return false
-    const wide = Math.min(1, broadAt(c.kind, top, tall) + (c.kind === COLUMN ? 0 : 0.1) + Math.hypot(c.leanX, c.leanZ) * h / d * BOW / slant ** 2 * 0.5 * Math.min(1, 4 * top * (1 - Math.min(top, 0.5))))
+    const wide = Math.min(1, broadAt(c.kind, top, tall) + (c.kind === COLUMN ? 0 : 0.1) + hypot2(c.leanX, c.leanZ) * h / d * BOW / slant ** 2 * 0.5 * Math.min(1, 4 * top * (1 - Math.min(top, 0.5))))
     if (!cover(camera, c.at.x + c.leanX * foot * up, c.at.y + foot * up, c.at.z + c.leanZ * foot * up, d * wide, up * (top - foot), c.leanX, c.leanZ, d * wide * 0.5 * Math.sqrt(1 - 1 / slant ** 2))) return false
     const o = n * TEXELS * 4
     data[o] = c.at.x; data[o + 1] = c.at.y; data[o + 2] = c.at.z; data[o + 3] = d
@@ -714,7 +715,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
 
   function writeSlot(camera: Camera, s: typeof slots[number], n: number): boolean {
     const look = kinds[s.kind]!, wide = metas[s.kind]!.radius, high = metas[s.kind]!.centre
-    const puff = PUFFS[s.puff], fade = s.flame ? FLAME : s.cloud > 0 ? { thin: s.cloud * CLOUD.thin, life: s.cloud } : puff, begin = fade?.thin ?? THIN_FROM[s.kind]!, late = Math.max(s.crowded / CROWD.fade, (s.age - begin) / ((fade?.life ?? LIFE[s.kind]!) - begin))
+    const puff = PUFFS[s.puff], fade = s.flame ? FLAME : puff, begin = s.cloud > 0 ? s.cloud * CLOUD.thin : fade?.thin ?? THIN_FROM[s.kind]!, end = s.cloud > 0 ? s.cloud : fade?.life ?? LIFE[s.kind]!, late = Math.max(s.crowded / CROWD.fade, (s.age - begin) / (end - begin))
     const frame = s.cloud > 0 ? (F - 1) * (CLOUD.from + (CLOUD.to - CLOUD.from) * (s.age / s.cloud) ** 0.7) : puff ? puff.from + (PUFF_FRAMES - 1.01) * Math.min(1, s.age / puff.play) ** (1 / puff.curve) : (F - 1) * Math.min(1, s.age * s.pace / PLAY) ** (1 / CURVE)
     const i = Math.floor(frame), j = Math.min(F - 1, i + 1), reach = wide[i]! + (wide[j]! - wide[i]!) * (frame - i)
     // 火源的火球從頭到尾照一條曲線邊升邊脹；照資料的大小走會先停一下、再脹第二次
@@ -727,7 +728,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     const y = high === undefined ? s.at.y : s.at.y + (puff ? Math.cos(s.dive) : 1) * off - d * 0.5
     tighten(n, s.kind, i, j, reach, high === undefined ? 0 : high[i]! + (high[j]! - high[i]!) * (frame - i))
     // 盒子會轉，水平方向取離軸最遠的角
-    const t = n * TEXELS * 4 + 20, round = Math.hypot(Math.max(-data[t]!, data[t + 3]!), Math.max(-data[t + 2]!, data[t + 5]!)) / 0.71
+    const t = n * TEXELS * 4 + 20, round = hypot2(Math.max(-data[t]!, data[t + 3]!), Math.max(-data[t + 2]!, data[t + 5]!)) / 0.71
     // 翻滾的煙：真正有煙的那顆球，球心跟著翻
     const cx = (data[t]! + data[t + 3]!) / 2, cy = (data[t + 1]! + data[t + 4]!) / 2, cz = (data[t + 2]! + data[t + 5]!) / 2
     const tilt = Math.cos(s.dive), lean = Math.sin(s.dive), up = tilt * (cy - 0.5) - lean * cz, fore = lean * (cy - 0.5) + tilt * cz, ball = data[t + 6]! * d
@@ -746,7 +747,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     data[o + 28] = puff ? x : bx
     data[o + 29] = y + (puff ? 0.5 : 0.5 + up) * d * s.tall
     data[o + 30] = puff ? z : bz
-    data[o + 31] = (data[t + 6]! + (puff ? Math.hypot(cx, cy - 0.5, cz) : 0)) * d * Math.max(1, s.tall)
+    data[o + 31] = (data[t + 6]! + (puff ? hypot3(cx, cy - 0.5, cz) : 0)) * d * Math.max(1, s.tall)
     // 上一幀的盒子在哪、多大：著色器靠它找到上一幀的同一處煙。上一幀沒畫的當成沒動
     const w = s.was
     if (s.drawn !== drawing - 1) { w[0] = x; w[1] = y; w[2] = z; w[3] = d; w[4] = s.dive }
@@ -784,7 +785,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   function write(camera: Camera): void {
     piled = 0; drawing++
     for (const s of slots) s.far = s.age === Infinity || s.age < 0 ? Infinity : s.at.distanceTo(eye) - s.size * 0.5
-    for (const c of columns) c.far = c.age === Infinity ? Infinity : Math.hypot(c.at.x - eye.x, c.at.z - eye.z) - broadOf(c) * 0.5
+    for (const c of columns) c.far = c.age === Infinity ? Infinity : hypot2(c.at.x - eye.x, c.at.z - eye.z) - broadOf(c) * 0.5
     // 照視線最早可能碰到的距離排，遞補時才不會補得太晚
     order.sort(nearest)
     standing.sort(nearest)
@@ -1071,7 +1072,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     const i = columns.findIndex((c) => c.age === Infinity), c = columns[i]
     if (c === undefined) return -1
     c.kind = kind; c.at.set(x, y, z); c.size = size; c.burn = age + burn; c.age = age; c.wait = 0
-    c.leanX = SMOKE_WIND.x / COLUMN_RISE; c.leanZ = SMOKE_WIND.z / COLUMN_RISE; c.hurry = Math.hypot(1, c.leanX, c.leanZ)
+    c.leanX = SMOKE_WIND.x / COLUMN_RISE; c.leanZ = SMOKE_WIND.z / COLUMN_RISE; c.hurry = hypot3(1, c.leanX, c.leanZ)
     c.yaw = hash01(seed * 5 + 1) * Math.PI * 2; c.seed = hash01(seed * 5 + 2); c.pace = 1 + UNEVEN * (2 * hash01(seed * 5 + 3) - 1)
     c.flow = age * longer(c); c.puffs = 0; c.due = 0
     if (kind === COLUMN && clouds.value) for (let t = Math.min(age, tallOf(c) / COLUMN_RISE); t > 0; t -= CLOUD.every / c.hurry) puffUp(c, t)
@@ -1128,10 +1129,10 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     carry(i: number, x: number, y: number, z: number, vx: number, vz: number): void {
       const c = columns[i]!
       c.at.set(x, y, z)
-      const lx = (SMOKE_WIND.x - vx) / COLUMN_RISE, lz = (SMOKE_WIND.z - vz) / COLUMN_RISE, k = Math.min(1, MOST_LEAN / Math.max(Math.hypot(lx, lz), 1e-6))
+      const lx = (SMOKE_WIND.x - vx) / COLUMN_RISE, lz = (SMOKE_WIND.z - vz) / COLUMN_RISE, k = Math.min(1, MOST_LEAN / Math.max(Math.sqrt(lx * lx + lz * lz), 1e-6))
       c.leanX = lx * k; c.leanZ = lz * k
       // 煙離開火源比直直往上快幾倍。每一朵的間隔照它縮短，煙才不會斷成一顆一顆
-      c.hurry = Math.hypot(1, lx, lz)
+      c.hurry = hypot3(1, lx, lz)
     },
     /** 從現在起再燒 `seconds` 秒。0 = 熄火，煙從底部往上收 */
     feed(i: number, seconds: number): void { const c = columns[i]!; c.burn = c.age + seconds },

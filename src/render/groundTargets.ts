@@ -1,3 +1,4 @@
+import { hypot2 } from '../core/math'
 import { BufferGeometry, Group, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Texture } from 'three'
 import type { GroundTarget } from '../world/groundTargets'
 import { GEAR_CLEARANCE, takeoffOriginBlend } from '../control/takeoffRoll'
@@ -326,7 +327,7 @@ export function createGroundModels(
     const beam = beams === null ? null : beams.beamDir(k)
     if (beam !== null) {
       TO.copy(beam).applyQuaternion(INV.copy(t.orientation).invert())
-      const flat = Math.hypot(TO.x, TO.z)
+      const flat = hypot2(TO.x, TO.z)
       // 幾乎朝天時方位沒有意義，留著原來的
       if (flat > 0.02) yaws[k] = slewYaw(yaws[k]!, Math.atan2(-TO.x, -TO.z), LAMP_YAW_RATE, seconds)
       pitches[k] = Math.min(Math.PI / 2, Math.max(0, Math.atan2(TO.y, flat)))
@@ -361,7 +362,7 @@ export function createGroundModels(
       const dz = TO.z - tp.z
       // 耳軸跟著砲塔轉到目標方向上，所以它到目標的水平距離是「旋轉軸到目標」減掉它往前伸的那一段。
       // 目標在耳軸裡面（距離 ≤ 0）時夾一個下限，免得仰角翻到背後
-      const flat = Math.max(TRUNNION_MIN_REACH, Math.hypot(dx, dz) + ep.z)
+      const flat = Math.max(TRUNNION_MIN_REACH, Math.sqrt(dx * dx + dz * dz) + ep.z)
       aimAngles(dx, 0, dz, yaws[k]!, pitches[k]!, 0, 0, ANGLES)
       // 【射界】開腳式砲架只能在架腳之間轉；射界外的目標停在邊上
       const lim = yawLimits[k]!

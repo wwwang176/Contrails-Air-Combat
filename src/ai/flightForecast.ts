@@ -3,7 +3,7 @@ import type { Aircraft } from '../aircraft/Aircraft'
 import {
   bestSustainedTurnRateCached, bestSustainedTurnSpeedCached, dragAt, maxLoadFactorAero, maxRollRate, specificExcessPower, thrustAt,
 } from '../analysis/envelope'
-import { G0 } from '../core/math'
+import { G0, hypot3 } from '../core/math'
 import type { FlightSpec } from '../specs/types'
 
 /**
@@ -24,6 +24,12 @@ export interface Body {
 export const body = (): Body => ({
   y: 0, v: 0, dx: 0, dy: 0, dz: 0, power: 0, parasite: 0, induced: 0, load: 0, gMax: 0, best: 0, most: 0, rate: 0, climb: 0,
 })
+/** 抄一份。逐欄寫：`Object.assign` 走不到快路徑，每抄一次就把十幾個小數各包成一個物件 */
+export function copyBody(from: Body, to: Body): void {
+  to.y = from.y; to.v = from.v; to.dx = from.dx; to.dy = from.dy; to.dz = from.dz
+  to.power = from.power; to.parasite = from.parasite; to.induced = from.induced; to.load = from.load; to.gMax = from.gMax
+  to.best = from.best; to.most = from.most; to.rate = from.rate; to.climb = from.climb
+}
 /** 推算時的瞄準方向，單位向量；呼叫 `advance` 之前先寫好 */
 export const AIM = { x: 0, y: 0, z: 0 }
 
@@ -89,13 +95,13 @@ export function underFire(me: Body, him: Body, dx: number, dy: number, dz: numbe
   const x = -dx + (me.dx * me.v - him.dx * him.v) * flight
   const y = -dy + (me.dy * me.v - him.dy * him.v) * flight
   const z = -dz + (me.dz * me.v - him.dz * him.v) * flight
-  const a = Math.max(1, Math.hypot(x, y, z))
+  const a = Math.max(1, Math.sqrt(x * x + y * y + z * z))
   LEAD.x = x / a; LEAD.y = y / a; LEAD.z = z / a
   LEAD.facing = him.dx * LEAD.x + him.dy * LEAD.y + him.dz * LEAD.z
   let hit = 0
   if (range < 900 && !first) {
-    const swing = Math.hypot(LEAD.x - px, LEAD.y - py, LEAD.z - pz) / dt * GUNLINE.lag
-    const curve = Math.hypot(me.dx - LAST.x, me.dy - LAST.y, me.dz - LAST.z) / dt * me.v
+    const swing = hypot3(LEAD.x - px, LEAD.y - py, LEAD.z - pz) / dt * GUNLINE.lag
+    const curve = hypot3(me.dx - LAST.x, me.dy - LAST.y, me.dz - LAST.z) / dt * me.v
     const miss = range * (Math.acos(Math.min(1, Math.max(0, LEAD.facing))) + swing) + 0.5 * curve * flight * flight
     hit = Math.max(0, Math.min(1, 1 - (miss - GUNLINE.body) / GUNLINE.spread)) * (1 - range / 1100)
   }

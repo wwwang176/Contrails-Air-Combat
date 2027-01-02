@@ -1,3 +1,4 @@
+import { hypot3 } from '../core/math'
 /**
  * # 定位：方位角、equal-power 左右矩陣、反比距離衰減
  *
@@ -24,15 +25,15 @@ export function azimuthDeg(sx: number, sy: number, sz: number, l: ListenerPose):
   let dx = sx - l.px
   let dy = sy - l.py
   let dz = sz - l.pz
-  const len = Math.hypot(dx, dy, dz)
+  const len = Math.sqrt(dx * dx + dy * dy + dz * dz)
   if (!(len > 0)) return 0
   dx /= len; dy /= len; dz /= len
   // 右 = 前 × 上
   let rx = l.fy * l.uz - l.fz * l.uy
   let ry = l.fz * l.ux - l.fx * l.uz
   let rz = l.fx * l.uy - l.fy * l.ux
-  const rl = Math.hypot(rx, ry, rz)
-  const fl = Math.hypot(l.fx, l.fy, l.fz)
+  const rl = Math.sqrt(rx * rx + ry * ry + rz * rz)
+  const fl = hypot3(l.fx, l.fy, l.fz)
   if (!(rl > 0) || !(fl > 0)) return 0
   rx /= rl; ry /= rl; rz /= rl
   const fx = l.fx / fl, fy = l.fy / fl, fz = l.fz / fl
@@ -44,7 +45,7 @@ export function azimuthDeg(sx: number, sy: number, sz: number, l: ListenerPose):
   let px = dx - up * ux
   let py = dy - up * uy
   let pz = dz - up * uz
-  const pl = Math.hypot(px, py, pz)
+  const pl = Math.sqrt(px * px + py * py + pz * pz)
   if (!(pl > 1e-9)) return 0
   px /= pl; py /= pl; pz /= pl
   const cos = px * rx + py * ry + pz * rz

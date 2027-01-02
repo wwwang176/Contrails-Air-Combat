@@ -1,7 +1,7 @@
 import {
   BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, MeshBasicMaterial,
 } from 'three'
-import { ringBasis, tubeIndices, tubeVertexCount, type RingBasis } from './tube'
+import { ringBasis, ringBasisAt, tubeIndices, tubeVertexCount, type RingBasis } from './tube'
 import { injectVertexAlpha, TRAIL_COLOR } from './trailMaterial'
 export { injectVertexAlpha, TRAIL_COLOR } from './trailMaterial'
 
@@ -251,7 +251,8 @@ export function createVortex(seats: number = VORTEX_SEATS): Vortex {
     color: TRAIL_COLOR,
     transparent: true,
     depthWrite: false,
-    side: DoubleSide,
+    // 【forceSinglePass】預設分兩趟畫、每趟都重查著色器程式；整條同色，一趟畫的像素與兩趟相同
+    side: DoubleSide, forceSinglePass: true,
   })
   material.onBeforeCompile = injectVertexAlpha
 
@@ -369,13 +370,10 @@ export function createVortex(seats: number = VORTEX_SEATS): Vortex {
     attachHead(trail, x, y, z, a0)
   }
 
-  /** 有效環的 X 座標。`j < count` 是正式節點，`j === count` 是活動頭端。 */
-  const ringX = (trail: number, j: number): number =>
-    j < count[trail]! ? nx[slotOf(trail, j)]! : hx[trail]!
-  const ringY = (trail: number, j: number): number =>
-    j < count[trail]! ? ny[slotOf(trail, j)]! : hy[trail]!
-  const ringZ = (trail: number, j: number): number =>
-    j < count[trail]! ? nz[slotOf(trail, j)]! : hz[trail]!
+  /** `writeTrail` 這一條的有效環：正式節點由舊到新，最後是活動頭端 */
+  const rx = new Float32Array(TRAIL_NODES + 1)
+  const ry = new Float32Array(TRAIL_NODES + 1)
+  const rz = new Float32Array(TRAIL_NODES + 1)
 
   /**
    * 把一條尾跡寫成頂點。
@@ -404,9 +402,14 @@ export function createVortex(seats: number = VORTEX_SEATS): Vortex {
     const used = c + (hasHead[trail] === 1 ? 1 : 0)
     const base = trail * TRAIL_NODES * TRAIL_SIDES * 3
     const abase = trail * TRAIL_NODES * TRAIL_SIDES
-    const ex = used > 0 ? ringX(trail, used - 1) : 0
-    const ey = used > 0 ? ringY(trail, used - 1) : 0
-    const ez = used > 0 ? ringZ(trail, used - 1) : 0
+    for (let j = 0; j < c; j++) {
+      const s = slotOf(trail, j)
+      rx[j] = nx[s]!; ry[j] = ny[s]!; rz[j] = nz[s]!
+    }
+    if (used > c) { rx[c] = hx[trail]!; ry[c] = hy[trail]!; rz[c] = hz[trail]! }
+    const ex = used > 0 ? rx[used - 1]! : 0
+    const ey = used > 0 ? ry[used - 1]! : 0
+    const ez = used > 0 ? rz[used - 1]! : 0
 
     for (let j = 0; j < TRAIL_NODES; j++) {
       let cx = ex
@@ -415,9 +418,9 @@ export function createVortex(seats: number = VORTEX_SEATS): Vortex {
       let radius = 0
       let a = 0
       if (j < used) {
-        cx = ringX(trail, j)
-        cy = ringY(trail, j)
-        cz = ringZ(trail, j)
+        cx = rx[j]!
+        cy = ry[j]!
+        cz = rz[j]!
         if (j < c) {
           const s = slotOf(trail, j)
           const u = nAge[s]! / TRAIL_LIFE
@@ -435,12 +438,7 @@ export function createVortex(seats: number = VORTEX_SEATS): Vortex {
         // 管軸：前後兩個有效環的差；端點用單側差分
         const p = j > 0 ? j - 1 : j
         const q = j < used - 1 ? j + 1 : j
-        ringBasis(
-          ringX(trail, q) - ringX(trail, p),
-          ringY(trail, q) - ringY(trail, p),
-          ringZ(trail, q) - ringZ(trail, p),
-          BASIS,
-        )
+        ringBasisAt(rx, ry, rz, p, q, BASIS)
       } else {
         ringBasis(0, 0, 0, BASIS)
       }

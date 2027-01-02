@@ -1,3 +1,4 @@
+import { hypot3 } from '../core/math'
 import type { Vector3 } from 'three'
 import type { World } from '../world/World'
 import type { Combatant } from '../world/combatant'
@@ -431,7 +432,7 @@ export function createBattleAudioCues(
           // 【同一個庫、不同的類別】差別只在傳多遠，見 `CATEGORY.blast`
           audio.playPool('explosion', cues.data[o]! === CUE.Blast ? 'blast' : 'explosion',
             x, y, z, true, db, true, rate)
-          if (flying && Math.hypot(x - cam.x, y - cam.y, z - cam.z) < NEAR_BLAST) {
+          if (flying && hypot3(x - cam.x, y - cam.y, z - cam.z) < NEAR_BLAST) {
             audio.playPool('rattle', 'rattle', 0, 0, 0, false, -6)
           }
           break

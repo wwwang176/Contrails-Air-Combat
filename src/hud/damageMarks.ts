@@ -1,4 +1,4 @@
-import { DEG } from '../core/math'
+import { DEG, hypot2 } from '../core/math'
 
 /**
  * 受擊方向痕跡 —— **純邏輯，不碰 Canvas**。繪製在 `widgets/damageEdge.ts`。
@@ -45,7 +45,7 @@ export function markAngle(m: DamageMark): number {
  * 方向是單位向量，所以這就是它與視線夾角的正弦。
  */
 export function markOffAxis(m: DamageMark): number {
-  return Math.hypot(m.x, m.y)
+  return hypot2(m.x, m.y)
 }
 
 /** 兩個角度的最短夾角，−π..π */

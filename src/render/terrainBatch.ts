@@ -32,6 +32,14 @@ export function terrainLevel(levels: readonly TerrainLevel[], distance: number, 
   return k
 }
 
+/**
+ * three 每次畫都比對 `colorTexture` 有沒有變，可是 `BatchedMesh` 上的欄位叫 `_colorsTexture`。
+ * 少了這個別名，沒有逐件上色的批次永遠被當成「有變」，每一幀每一批都重算一次著色器的鍵
+ */
+Object.defineProperty(BatchedMesh.prototype, 'colorTexture', {
+  configurable: true, get(this: { _colorsTexture: unknown }) { return this._colorsTexture },
+})
+
 const prepared = new WeakSet<MeshStandardMaterial>()
 
 /** 固定地形的頂點已在共同座標中；保留原著色器，只略過恆為單位矩陣的批次變換。 */

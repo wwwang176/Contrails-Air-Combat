@@ -107,7 +107,7 @@ export function drawTorpedoLine(
     // 【方向取自前一段】刻度要垂直於線在**那一點**的走向
     const dx = PX[k]! - PX[k - 1]!
     const dy = PY[k]! - PY[k - 1]!
-    const len = Math.hypot(dx, dy)
+    const len = Math.sqrt(dx * dx + dy * dy)
     if (len < 1e-9) continue
     const last = k === TORPEDO_RUN_SAMPLES - 1
     const half = (last ? END_TICK : TICK) * L.scale
@@ -125,7 +125,7 @@ export function drawTorpedoLine(
   const end = TORPEDO_RUN_SAMPLES - 1
   const dx = PX[end]! - PX[end - 1]!
   const dy = PY[end]! - PY[end - 1]!
-  const len = Math.hypot(dx, dy)
+  const len = Math.sqrt(dx * dx + dy * dy)
   if (len < 1e-9) return
   ctx.font = hudFont(Math.round(9 * L.scale))
   ctx.fillStyle = color

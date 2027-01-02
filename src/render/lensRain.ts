@@ -1,3 +1,4 @@
+import { hypot3 } from '../core/math'
 import {
   CustomBlending, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, OneFactor,
   OneMinusSrcAlphaFactor, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderTarget, Vector3,
@@ -55,7 +56,7 @@ interface Wind { readonly x: number; readonly y: number; readonly z: number }
  */
 export function lensFlow(wind: Wind, tanHalf: number, x: number, y: number, out: { x: number; y: number }): void {
   const head = Math.max(0, wind.z) / 100
-  const side = (wind.z >= 0 ? 1 : Math.max(0, 1 + wind.z / Math.hypot(wind.x, wind.y, wind.z))) / (100 * tanHalf)
+  const side = (wind.z >= 0 ? 1 : Math.max(0, 1 + wind.z / hypot3(wind.x, wind.y, wind.z))) / (100 * tanHalf)
   out.x = DRAG * (head * x + side * wind.x)
   // 【迎風時不往下滑】往下的那一點會把不動的那一點推離風的來向
   out.y = DRAG * (head * y + side * wind.y) - SAG * Math.max(0, 1 - Math.max(0, wind.z) / 40)
@@ -66,10 +67,10 @@ export function lensFlow(wind: Wind, tanHalf: number, x: number, y: number, out:
  * 那裡有水的話看得出它們憑空冒出來。
  */
 export function lensWetness(wind: Wind, tanHalf: number, x: number, y: number): number {
-  const speed = Math.hypot(wind.x, wind.y, wind.z)
+  const speed = hypot3(wind.x, wind.y, wind.z)
   if (speed < 1) return 1
   const rx = x * tanHalf, ry = y * tanHalf
-  const cos = (wind.z - rx * wind.x - ry * wind.y) / (speed * Math.hypot(rx, ry, 1))
+  const cos = (wind.z - rx * wind.x - ry * wind.y) / (speed * hypot3(rx, ry, 1))
   const deg = Math.acos(Math.min(1, Math.max(-1, cos))) * 180 / Math.PI
   const t = Math.min(1, Math.max(0, (deg - CLEAR_DEG) / (FULL_DEG - CLEAR_DEG)))
   // 風小的時候水不會被刷開，整片一樣多
@@ -242,7 +243,7 @@ export function createLensRain(rand: () => number = Math.random): LensRain {
       const vx = flow.x * v, vy = flow.y * v
       place[k] = x + vx * seconds
       place[k + 1] = y + vy * seconds
-      const speed = Math.hypot(vx, vy)
+      const speed = Math.sqrt(vx * vx + vy * vy)
       // 【越靠近風的來向走得越慢】照現在的速度往回推，尾巴會穿過那一點、跟對面的交叉
       const g = spread * v
       const back = g > 1e-3 ? (1 - Math.exp(-g * TRAIL_SECONDS)) / g : TRAIL_SECONDS

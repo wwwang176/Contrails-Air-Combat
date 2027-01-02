@@ -299,11 +299,12 @@ export function createCloudSky(renderer: WebGLRenderer, atlas: Texture, sun: Clo
   /** 視野內的雲由遠到近寫進去，回傳幾朵 */
   function arrange(p: Parts, camera: PerspectiveCamera): number {
     const eye = camera.position, m = camera.matrixWorldInverse.elements
+    const spots = p.clouds.spots.array, kinds = p.clouds.kinds.array
     let n = 0
     for (let i = 0; i < list.length; i++) {
       const c = list[i]!, y = c.y + MIDDLE * c.radius, ahead = -(m[2]! * c.x + m[6]! * y + m[10]! * c.z + m[14]!), room = c.radius * 1.6
       if (ahead < -room) continue
-      const d = Math.hypot(c.x - eye.x, y - eye.y, c.z - eye.z)
+      const dx = c.x - eye.x, dy = y - eye.y, dz = c.z - eye.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz)
       if (d > CLOUD_DRAW_FAR || (n === CAP && d >= reach[0]!)) continue
       // 滿了就丟最遠的（第 0 朵）
       if (n === CAP) { near.copyWithin(0, 1); reach.copyWithin(0, 1); n-- }
@@ -313,8 +314,8 @@ export function createCloudSky(renderer: WebGLRenderer, atlas: Texture, sun: Clo
     }
     for (let k = 0; k < n; k++) {
       const c = list[near[k]!]!, fade = Math.min(1, Math.max(0, (CLOUD_DRAW_FAR - reach[k]!) / (CLOUD_DRAW_FAR - CLOUD_DRAW_FADE)))
-      p.clouds.spots.setXYZW(k, c.x, c.y, c.z, c.radius)
-      p.clouds.kinds.setXY(k, near[k]! % FLAT_SHAPES + (c.lifted === true ? FLAT_SHAPES : 0), fade * fade * (3 - 2 * fade))
+      spots[k * 4] = c.x; spots[k * 4 + 1] = c.y; spots[k * 4 + 2] = c.z; spots[k * 4 + 3] = c.radius
+      kinds[k * 2] = near[k]! % FLAT_SHAPES + (c.lifted === true ? FLAT_SHAPES : 0); kinds[k * 2 + 1] = fade * fade * (3 - 2 * fade)
     }
     p.clouds.spots.needsUpdate = p.clouds.kinds.needsUpdate = true
     p.clouds.geometry.instanceCount = n

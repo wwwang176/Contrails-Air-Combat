@@ -78,7 +78,7 @@ export function stationPoint(
   const v = reference.state.velocity
   let fx = v.x
   let fz = v.z
-  let len = Math.hypot(fx, fz)
+  let len = Math.sqrt(fx * fx + fz * fz)
 
   if (len < MIN_GROUND_SPEED) {
     // 垂直俯衝／爬升：水平航跡沒有定義，改用機首的水平投影。
@@ -86,7 +86,7 @@ export function stationPoint(
     const nose = S.v[0]!.copy(FWD).applyQuaternion(reference.state.orientation)
     fx = nose.x
     fz = nose.z
-    len = Math.hypot(fx, fz)
+    len = Math.sqrt(fx * fx + fz * fz)
     if (len < MIN_GROUND_SPEED) {
       // 機首也垂直：任何固定方向都可以，重點是不要產生 NaN —— NaN 一旦
       // 進入站位誤差，所有比較都變成 false，僚機會靜靜地永遠不歸隊而且

@@ -1,5 +1,5 @@
 import { Euler, Quaternion, Vector3, type Camera } from 'three'
-import { DEG } from '../core/math'
+import { DEG, hypot3 } from '../core/math'
 import { hash01 } from '../core/hash'
 
 /**
@@ -214,7 +214,7 @@ export function addShake(
   const range = SHAKE_RANGE * scale
   if (range <= 0) return
   // 【三個維度都算】只算水平距離的話，正下方的爆炸會震得像貼在臉上
-  const d = Math.hypot(cam.x - x, cam.y - y, cam.z - z)
+  const d = hypot3(cam.x - x, cam.y - y, cam.z - z)
   if (d >= range) return
   // 【峰值也跟著當量走，不是一律給滿】只用尺度縮短範圍的話，一發 3 kg 裝藥
   // 的高砲彈在爆心與一顆 227 kg 的炸彈搖得一樣重
@@ -230,7 +230,7 @@ export function addCannonShake(
   x: number, y: number, z: number, cam: Vector3,
 ): void {
   const profile = CANNON_SHAKE[kind]
-  const d = Math.hypot(cam.x - x, cam.y - y, cam.z - z)
+  const d = hypot3(cam.x - x, cam.y - y, cam.z - z)
   if (!(d < profile.range)) return
   const amplitude = Math.min(1, profile.angleDeg * DEG / SHAKE_MAX_ANGLE) * (1 - d / profile.range)
   const pulse = shake.cannon[kind]

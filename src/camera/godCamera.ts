@@ -187,7 +187,7 @@ export function stepGodCamera(
   if (input.left) { fx -= cy; fz -= sy }
 
   // 【對角線正規化】不正規化的話斜著走比直著走快 41%
-  const len = Math.hypot(fx, fz)
+  const len = Math.sqrt(fx * fx + fz * fz)
   if (len > 0) { fx /= len; fz /= len }
 
   const vy = (input.up ? 1 : 0) - (input.down ? 1 : 0)

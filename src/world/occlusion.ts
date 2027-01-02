@@ -90,7 +90,7 @@ export function losBlocked(
   const f = land.field
   const dx = bx - ax
   const dz = bz - az
-  const len = Math.hypot(dx, dz)
+  const len = Math.sqrt(dx * dx + dz * dz)
   const step = f.cell / LOS_DIVISOR
   const n = len > step ? Math.ceil(len / step) : 1
   for (let i = 0; i <= n; i++) {
@@ -123,7 +123,7 @@ export function landHitT(
   const dx = bx - ax
   const dy = by - ay
   const dz = bz - az
-  const len = Math.hypot(dx, dz)
+  const len = Math.sqrt(dx * dx + dz * dz)
   const step = f.cell / HIT_DIVISOR
   const n = len > step ? Math.ceil(len / step) : 1
   for (let i = 0; i <= n; i++) {

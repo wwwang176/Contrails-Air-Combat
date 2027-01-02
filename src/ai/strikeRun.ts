@@ -286,7 +286,7 @@ export function stepStrike(
   const p = self.state.position
   const dx = ship.position.x - p.x
   const dz = ship.position.z - p.z
-  const range = Math.hypot(dx, dz)
+  const range = Math.sqrt(dx * dx + dz * dz)
 
   out.throttle = WEP_THROTTLE
   out.brake = 0

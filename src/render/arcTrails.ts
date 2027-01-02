@@ -2,7 +2,7 @@ import {
   BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, MeshBasicMaterial,
 } from 'three'
 import { arcAt, type ArcPoint, type ArcShot } from './arc'
-import { ringBasis, tubeIndices, tubeVertexCount, type RingBasis } from './tube'
+import { ringBasisAt, tubeIndices, tubeVertexCount, type RingBasis } from './tube'
 import { injectVertexAlpha, TRAIL_COLOR } from './trailMaterial'
 
 /**
@@ -115,7 +115,8 @@ export function createArcTrails(capacity: number = ARC_TRAIL_CAPACITY): ArcTrail
   geometry.setIndex(new BufferAttribute(tubeIndices(capacity, ARC_TRAIL_RINGS, ARC_TRAIL_SIDES), 1))
 
   const material = new MeshBasicMaterial({
-    color: TRAIL_COLOR, transparent: true, depthWrite: false, side: DoubleSide,
+    // 【forceSinglePass】預設分兩趟畫、每趟都重查著色器程式；整條同色，一趟畫的像素與兩趟相同
+    color: TRAIL_COLOR, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true,
   })
   material.onBeforeCompile = injectVertexAlpha
 
@@ -157,7 +158,7 @@ export function createArcTrails(capacity: number = ARC_TRAIL_CAPACITY): ArcTrail
       const radius = (ARC_TRAIL_RADIUS_HEAD + (ARC_TRAIL_RADIUS_TAIL - ARC_TRAIL_RADIUS_HEAD) * (1 - u)) * grow
       const p = j > 0 ? j - 1 : j
       const q = j < last ? j + 1 : j
-      ringBasis(RX[q]! - RX[p]!, RY[q]! - RY[p]!, RZ[q]! - RZ[p]!, BASIS)
+      ringBasisAt(RX, RY, RZ, p, q, BASIS)
       for (let k = 0; k < ARC_TRAIL_SIDES; k++) {
         const co = COS[k]! * radius
         const si = SIN[k]! * radius

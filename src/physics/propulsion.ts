@@ -21,6 +21,17 @@ export function ramFactor(mach: number, efficiency: number): number {
   return 1 + efficiency * (totalRatio - 1)
 }
 
+const crits = new WeakMap<object, Float64Array>()
+/** 各檔臨界高度的密度比。每台引擎只算一次：這一支每架每步、AI 推算時每步都要用，而大氣要算次方 */
+function critOf(gears: FlightSpec['engine']['gears']): Float64Array {
+  let out = crits.get(gears)
+  if (out === undefined) {
+    out = Float64Array.from(gears, (g) => atmosphere(g.altCritical, scratchAir).sigma)
+    crits.set(gears, out)
+  }
+  return out
+}
+
 /**
  * 引擎軸功率，W。
  *
@@ -48,8 +59,9 @@ export function enginePower(
   /** 最高那一檔臨界高度的密度比 */
   let sigmaTop = 1
   let best = 0
-  for (const gear of spec.engine.gears) {
-    const sigmaCrit = atmosphere(gear.altCritical, scratchAir).sigma
+  const gears = spec.engine.gears, crit = critOf(gears)
+  for (let i = 0; i < gears.length; i++) {
+    const gear = gears[i]!, sigmaCrit = crit[i]!
     let p: number
     if (sigmaCrit >= 1) {
       // altCritical ≤ 0（臨界高度落在海平面或以下）：物理上不會發生於現有機種，

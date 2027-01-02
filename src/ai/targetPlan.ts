@@ -4,7 +4,7 @@ import { G0, smoothstep } from '../core/math'
 import { threatFactor } from './assess'
 import { CONES, type DangerField } from './dangerField'
 import { limitAim } from './diveLimit'
-import { advance, AIM, body, measure, PULL, rollTime } from './flightForecast'
+import { advance, AIM, body, copyBody, measure, PULL, rollTime } from './flightForecast'
 import { recoveryClearance } from './safety'
 import { countLocks, type TargetBoard, type TargetCandidate } from './target'
 
@@ -64,7 +64,7 @@ export function inFront(self: Aircraft, enemy: Aircraft): number {
   for (let i = 0; i < 2; i++) {
     const t = i * T.stay
     const x = q.x - p.x + (e.x - u.x) * t, y = q.y - p.y + (e.y - u.y) * t, z = q.z - p.z + (e.z - u.z) * t
-    const d = Math.max(1, Math.hypot(x, y, z))
+    const d = Math.max(1, Math.sqrt(x * x + y * y + z * z))
     const off = Math.acos(Math.max(-1, Math.min(1, (u.x * x + u.y * y + u.z * z) / (v * d))))
     least = Math.min(least, (1 - smoothstep(T.front, T.side, off - turn * i)) * (1 - smoothstep(T.close, T.gone, d)))
   }
@@ -85,11 +85,11 @@ const ME = body(), RUN = body()
  */
 function forecast(self: Aircraft, enemy: Aircraft, floor: number, zones: DangerField | null): number {
   const p = self.state.position, q = enemy.state.position, e = enemy.state.velocity, T = TARGET_PLAN
-  let dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, range = Math.max(1, Math.hypot(dx, dy, dz))
+  let dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, range = Math.max(1, Math.sqrt(dx * dx + dy * dy + dz * dz))
   const facing = (ME.dx * dx + ME.dy * dy + ME.dz * dz) / range
   let off = Math.acos(Math.max(-1, Math.min(1, facing)))
   if (range > T.far) return off / ME.rate + (range + (e.x * dx + e.y * dy + e.z * dz) / range * T.sure) / ME.v
-  Object.assign(RUN, ME)
+  copyBody(ME, RUN)
   // 滾到位之前轉不動：正前方的不用滾
   const side = ME.dx * dz - ME.dz * dx > 0 ? 1 : -1, roll = off < T.cone ? 0 : Math.min(2, rollTime(self, ME, side))
   let x = 0, y = 0, z = 0, time = 0, danger = 0, look: number = CONES.step
@@ -97,7 +97,7 @@ function forecast(self: Aircraft, enemy: Aircraft, floor: number, zones: DangerF
   while (time < T.horizon && !(range < T.reach && off < T.cone)) {
     const lead = Math.min(2, range / 900) * Math.exp(-time / T.sure)
     const ax = dx + e.x * lead, ay = dy + e.y * lead, az = dz + e.z * lead
-    const a = Math.max(1, Math.hypot(ax, ay, az))
+    const a = Math.max(1, Math.sqrt(ax * ax + ay * ay + az * az))
     const cross = RUN.dx * az - RUN.dz * ax, along = RUN.dx * ax + RUN.dz * az, yaw = Math.atan2(cross, along)
     if (time < roll) { AIM.x = RUN.dx; AIM.y = RUN.dy; AIM.z = RUN.dz } else if (Math.abs(yaw) > T.turn) {
       const h = Math.atan2(RUN.dz, RUN.dx) + (Math.abs(yaw) > Math.PI / 2 ? side : Math.sign(yaw)) * T.turn
@@ -111,7 +111,7 @@ function forecast(self: Aircraft, enemy: Aircraft, floor: number, zones: DangerF
     time += T.step
     const gone = T.sure * (1 - Math.exp(-time / T.sure))
     dx = q.x + e.x * gone - p.x - x; dy = q.y + e.y * gone - p.y - y; dz = q.z + e.z * gone - p.z - z
-    range = Math.max(1, Math.hypot(dx, dy, dz))
+    range = Math.max(1, Math.sqrt(dx * dx + dy * dy + dz * dz))
     off = Math.acos(Math.max(-1, Math.min(1, (RUN.dx * dx + RUN.dy * dy + RUN.dz * dz) / range)))
     if (zones !== null && time >= look && look <= CONES.until) {
       danger += zones.at(p.x + x, p.y + y, p.z + z, look, enemy) * CONES.step

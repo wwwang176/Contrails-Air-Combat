@@ -1,3 +1,4 @@
+import { hypot2 } from '../core/math'
 import { Vector3 } from 'three'
 import type { Aircraft } from '../aircraft/Aircraft'
 import type { TargetBoard, TargetCandidate } from './target'
@@ -57,7 +58,7 @@ export class HotEdge {
     if (t === 0) return
     const heading = Math.atan2(v.z, v.x), yaw = Math.atan2(aim.z, aim.x)
     const side = Math.max(-H.turn, Math.min(H.turn, wrap(Math.atan2(this.point.z - p.z, this.point.x - p.x) - heading)))
-    const next = yaw + wrap(heading + side - yaw) * t * t * (3 - 2 * t), flat = Math.hypot(aim.x, aim.z)
+    const next = yaw + wrap(heading + side - yaw) * t * t * (3 - 2 * t), flat = hypot2(aim.x, aim.z)
     aim.x = Math.cos(next) * flat; aim.z = Math.sin(next) * flat
   }
 }

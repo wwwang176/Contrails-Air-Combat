@@ -1,3 +1,4 @@
+import { hypot2 } from '../core/math'
 import { Vector3, type Camera } from 'three'
 
 /** 測距只讀高度與可選的分層說明，不依賴地形的模型、材質或生命週期。 */
@@ -90,7 +91,7 @@ export function createRangeProbe(): RangeProbe {
       const x = origin.x + dir.x * hi
       const z = origin.z + dir.z * hi
       const y = origin.y + dir.y * hi
-      const flat = Math.hypot(x - origin.x, z - origin.z)
+      const flat = hypot2(x - origin.x, z - origin.z)
       const m = (v: number): string => `${Math.round(v).toLocaleString()} m`
       text.textContent = [
         `斜距 ${m(hi)}   水平 ${m(flat)}   高度差 ${m(origin.y - y)}`,

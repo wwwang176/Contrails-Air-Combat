@@ -1,3 +1,4 @@
+import { hypot3 } from '../core/math'
 import type { Vector3 } from 'three'
 import { DEFAULT_COMMAND, FLANK_RANGE, type CommandConfig } from './commandConfig'
 import type { CommandFlight, CommandState, CommandUnit, FlightOrder } from './commandTypes'
@@ -339,7 +340,7 @@ function centroidDistance(
     cx += u.position.x; cy += u.position.y; cz += u.position.z; n++
   }
   if (n === 0) return Infinity
-  return Math.hypot(cx / n - p.x, cy / n - p.y, cz / n - p.z)
+  return hypot3(cx / n - p.x, cy / n - p.y, cz / n - p.z)
 }
 
 /**
@@ -357,7 +358,7 @@ function leaderDistance(
   for (let i = 0; i < flight.count; i++) {
     const u = units[flight.members[i]!]
     if (u === undefined || !u.alive) continue
-    return Math.hypot(u.position.x - p.x, u.position.y - p.y, u.position.z - p.z)
+    return hypot3(u.position.x - p.x, u.position.y - p.y, u.position.z - p.z)
   }
   return Infinity
 }
@@ -372,5 +373,5 @@ function centroidDistanceTo(
     cx += u.position.x; cy += u.position.y; cz += u.position.z; n++
   }
   if (n === 0) return Infinity
-  return Math.hypot(cx / n - x, cy / n - y, cz / n - z)
+  return hypot3(cx / n - x, cy / n - y, cz / n - z)
 }

@@ -1,3 +1,4 @@
+import { hypot2, hypot3 } from '../core/math'
 import {
   ClampToEdgeWrapping, Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, RGBAFormat,
   Vector2, Vector3, type BufferGeometry,
@@ -121,7 +122,7 @@ export function sunSpecular(nx: number, ny: number, nz: number, V: Vector3, L: V
   let hx = L.x + V.x
   let hy = L.y + V.y
   let hz = L.z + V.z
-  const hl = Math.hypot(hx, hy, hz) || 1
+  const hl = Math.sqrt(hx * hx + hy * hy + hz * hz) || 1
   hx /= hl
   hy /= hl
   hz /= hl
@@ -148,7 +149,7 @@ export function sunSpecular(nx: number, ny: number, nz: number, V: Vector3, L: V
 export function radianceOf(
   faces: readonly ShadeFace[], V: Vector3, L: ShadeLights, blocking: number, out: number[], crownH = 0,
 ): void {
-  const tanE = Math.max(MIN_TAN_ELEVATION, V.y / Math.max(1e-9, Math.hypot(V.x, V.z)))
+  const tanE = Math.max(MIN_TAN_ELEVATION, V.y / Math.max(1e-9, hypot2(V.x, V.z)))
   let r = 0
   let g = 0
   let b = 0
@@ -225,7 +226,7 @@ export function crownFaces(geo: BufferGeometry, top: number): ShadeFace[] {
       const u = new Vector3().fromBufferAttribute(p, i + 1).sub(a), v = new Vector3().fromBufferAttribute(p, i + 3).sub(a)
       const area = u.cross(v).length()
       if (area > 1e-6) {
-        const nl = Math.hypot(n.getX(i), n.getY(i), n.getZ(i)), ny = n.getY(i) / nl
+        const nl = hypot3(n.getX(i), n.getY(i), n.getZ(i)), ny = n.getY(i) / nl
         const q = bins[Math.min(CROWN_BINS - 1, Math.floor((ny * 0.5 + 0.5) * CROWN_BINS))]!
         q.area += area; q.ny += ny * area
         q.r = col.getX(i); q.g = col.getY(i); q.b = col.getZ(i)
@@ -297,7 +298,7 @@ export function buildViewShadeTable(p: DayPalette, season: Season, blocking = ST
   const tone = CROWN_LOOK[climate].tone
   disposeFloraGeometries(geos)
   const L = shadeLightsOf(p)
-  const h = Math.hypot(L.sun.x, L.sun.z)
+  const h = hypot2(L.sun.x, L.sun.z)
   // 太陽在正頂上時沒有水平方向，表與 c 無關，隨便取一個
   const sx = h > 1e-6 ? L.sun.x / h : 1
   const sz = h > 1e-6 ? L.sun.z / h : 0
@@ -332,7 +333,7 @@ export function buildViewShadeTable(p: DayPalette, season: Season, blocking = ST
 export function viewShadeAt(
   table: Float32Array, row: ViewShadeRow, toCam: Vector3, sunX: number, sunZ: number,
 ): [number, number, number] {
-  const hl = Math.hypot(toCam.x, toCam.z)
+  const hl = hypot2(toCam.x, toCam.z)
   const c = hl > 1e-5 ? (-toCam.x / hl) * sunX + (-toCam.z / hl) * sunZ : 0
   const s = Math.min(1, Math.max(0, toCam.y))
   const fx = (c * 0.5 + 0.5) * (VIEW_SHADE_COLS - 1)
@@ -414,7 +415,7 @@ export function createViewShade(season: Season, climate: Climate = SEASON_CLIMAT
     const t = buildViewShadeTable(p, season, STAND_BLOCKING, climate)
     for (let i = 0; i < t.length; i++) data[i] = DataUtils.toHalfFloat(t[i]!)
     tex.needsUpdate = true
-    const h = Math.hypot(p.sunDir[0], p.sunDir[2])
+    const h = hypot2(p.sunDir[0], p.sunDir[2])
     if (h > 1e-6) sunH.set(p.sunDir[0] / h, p.sunDir[2] / h)
     else sunH.set(1, 0)
     pointBaseOf('broadPoint', season, p, broad)

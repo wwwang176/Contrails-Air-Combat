@@ -50,7 +50,7 @@ export function createGroundRunPlan(): GroundRunPlan {
 export function holdForHeight(
   plan: GroundRunPlan, self: Aircraft, dx: number, dy: number, dz: number, aim: Vector3,
 ): boolean {
-  const range = Math.hypot(dx, dz)
+  const range = Math.sqrt(dx * dx + dz * dz)
   if (range < GROUND_RUN.commitRange) return false
   const angle = GROUND_RUN.pushAngle * plan.steepness
   const height = -dy

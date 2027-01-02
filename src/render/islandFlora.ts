@@ -1,4 +1,5 @@
 /** 候選植株位置只由全域索引決定；tile 邊界只負責過濾，分割區域不改變結果。 */
+import { hypot2 } from '../core/math'
 import { isGrass } from './island'
 import { BUSH_R, CONE_CROWN_R } from '../specs/flora'
 import type { HeightFieldData } from '../world/heightfield'
@@ -103,7 +104,7 @@ export function islandAccept(
   const dz = (field.sample(x, z + cell) - field.sample(x, z - cell)) / (2 * cell)
   return (ISLAND_SHORE_DENSITY + (1 - ISLAND_SHORE_DENSITY)
     * Math.min(1, Math.max(0, h / peak))) * islandClump(x, z)
-    / Math.hypot(1, Math.hypot(dx, dz))
+    / hypot2(1, Math.sqrt(dx * dx + dz * dz))
 }
 
 /**
@@ -141,7 +142,7 @@ export function islandCanopyCover(
     let peak = islands[0]!.peak
     let bd = Infinity
     for (const o of islands) {
-      const d = Math.hypot(o.cx - x, o.cz - z)
+      const d = hypot2(o.cx - x, o.cz - z)
       if (d < bd) { bd = d; peak = o.peak }
     }
     const lambda = (islandAccept(field, peak, x, z, h) * (CONE_AREA + BUSH_AREA))
@@ -171,11 +172,11 @@ export function createIslandFlora(
     // 【先整格早退】離任何一座島都遠的話，下面的網格一格都不必走
     const mx = (x0 + x1) / 2
     const mz = (z0 + z1) / 2
-    const reach = Math.hypot(x1 - x0, z1 - z0) / 2 + ISLAND_MARGIN
+    const reach = hypot2(x1 - x0, z1 - z0) / 2 + ISLAND_MARGIN
     let near: IslandDesc | null = null
     let nearD = Infinity
     for (const isl of islands) {
-      const d = Math.hypot(isl.cx - mx, isl.cz - mz)
+      const d = hypot2(isl.cx - mx, isl.cz - mz)
       if (d - isl.outerRadius > reach) continue
       if (d < nearD) { nearD = d; near = isl }
     }
@@ -194,7 +195,7 @@ export function createIslandFlora(
         let isl = near
         let bd = Infinity
         for (const o of islands) {
-          const d = Math.hypot(o.cx - cx, o.cz - cz)
+          const d = hypot2(o.cx - cx, o.cz - cz)
           if (d < bd) { bd = d; isl = o }
         }
 

@@ -1,3 +1,4 @@
+import { hypot3 } from '../core/math'
 import { AudioListener, Vector3, type Camera } from 'three'
 import { PannedAudio } from './spatial'
 import { azimuthDeg, equalPowerMatrix, inverseDistanceGain, type ListenerPose } from './pan'
@@ -436,7 +437,7 @@ export function createAudioEngine(camera: Camera, ear: Vector3 = camera.position
   }
 
   function camDistance(x: number, y: number, z: number): number {
-    return Math.hypot(x - ear.x, y - ear.y, z - ear.z)
+    return hypot3(x - ear.x, y - ear.y, z - ear.z)
   }
 
   function playFile(file: string, cat: Category, x: number, y: number, z: number, positioned: boolean,

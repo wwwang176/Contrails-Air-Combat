@@ -1,3 +1,4 @@
+import { hypot2 } from '../core/math'
 import { Quaternion, Vector3 } from 'three'
 import type { Aircraft } from '../aircraft/Aircraft'
 import type { FlightState } from '../physics/types'
@@ -80,7 +81,7 @@ export class LastSeen {
     s.velocity.copy(v)
     if (age > straight) {
       // 往右繞一圈，圓與直飛的那一段相切
-      const flat = Math.max(60, Math.hypot(v.x, v.z)), a = (age - straight) * flat / LAST_SEEN.circle, x = v.x / flat, z = v.z / flat
+      const flat = Math.max(60, hypot2(v.x, v.z)), a = (age - straight) * flat / LAST_SEEN.circle, x = v.x / flat, z = v.z / flat
       s.position.x += LAST_SEEN.circle * (x * Math.sin(a) - z * (1 - Math.cos(a)))
       s.position.z += LAST_SEEN.circle * (z * Math.sin(a) + x * (1 - Math.cos(a)))
       s.velocity.set(flat * (x * Math.cos(a) - z * Math.sin(a)), 0, flat * (z * Math.cos(a) + x * Math.sin(a)))

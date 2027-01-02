@@ -38,7 +38,7 @@ export function bankAttitude(orientation: Quaternion, out: BankAttitude): BankAt
   const lateral = WORLD_UP.dot(bodyRight)
   const vertical = WORLD_UP.dot(bodyUp)
   out.angle = Math.atan2(lateral, vertical)
-  out.authority = Math.hypot(lateral, vertical)
+  out.authority = Math.sqrt(lateral * lateral + vertical * vertical)
   return out
 }
 
@@ -55,6 +55,6 @@ export function bankToward(orientation: Quaternion, ref: Vector3, out: BankAttit
   const lateral = ref.dot(bodyRight)
   const vertical = ref.dot(bodyUp)
   out.angle = Math.atan2(lateral, vertical)
-  out.authority = Math.hypot(lateral, vertical)
+  out.authority = Math.sqrt(lateral * lateral + vertical * vertical)
   return out
 }

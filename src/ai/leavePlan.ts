@@ -2,7 +2,7 @@ import type { Aircraft } from '../aircraft/Aircraft'
 import { bestSustainedTurnRadiusCached, bestSustainedTurnRateCached, bestSustainedTurnSpeedCached } from '../analysis/envelope'
 import { CONES, type DangerField } from './dangerField'
 import type { Command } from '../control/Controller'
-import { G0 } from '../core/math'
+import { G0, hypot2, hypot3 } from '../core/math'
 import { WEP_THROTTLE } from '../physics/propulsion'
 import { advance, AIM, body, LEAD, measure, rollTime, underFire } from './flightForecast'
 import { pilotRoll, type Pilot } from './pilot'
@@ -120,10 +120,10 @@ export class LeavePlan {
   private begin(self: Aircraft, target: Aircraft, floor: number, pilot: Pilot, cones: DangerField | null): boolean {
     this.stop()
     this.target = target; this.count++; this.rolls++
-    const v = self.state.velocity, h = Math.max(1, Math.hypot(v.x, v.z))
+    const v = self.state.velocity, h = Math.max(1, hypot2(v.x, v.z))
     this.hx = v.x / h; this.hz = v.z / h
     const lx = target.state.position.x - self.state.position.x, lz = target.state.position.z - self.state.position.z
-    const l = Math.max(1, Math.hypot(lx, lz))
+    const l = Math.max(1, Math.sqrt(lx * lx + lz * lz))
     // 【他就在正前方時偏開一點】照直飛會撞上去，也拉不開
     this.side = this.hx * lz - this.hz * lx >= 0 ? -1 : 1
     if ((this.hx * lx + this.hz * lz) / l > Math.cos(25 * RAD)) {
@@ -210,10 +210,10 @@ export class LeavePlan {
 
   /** 瞄準方向寫進 `AIM`；一次最多往旁邊帶 60°，免得最短路徑翻過去 */
   private heading(o: Option, vx: number, vz: number, ax: number, az: number, pitch: number): void {
-    const h = Math.max(1e-3, Math.hypot(vx, vz))
+    const h = Math.max(1e-3, Math.sqrt(vx * vx + vz * vz))
     const x = vx / h, z = vz / h
     let wx = this.hx, wz = this.hz
-    if (o.away) { const a = Math.max(1e-3, Math.hypot(ax, az)); wx = ax / a; wz = az / a }
+    if (o.away) { const a = Math.max(1e-3, Math.sqrt(ax * ax + az * az)); wx = ax / a; wz = az / a }
     let turn = Math.atan2(x * wz - z * wx, x * wx + z * wz)
     if (o.side !== undefined) turn = o.side * LEAVE_PLAN.turn * RAD
     else if (Math.abs(turn) > 170 * RAD) turn = this.side * Math.abs(turn)
@@ -248,7 +248,7 @@ export class LeavePlan {
     const chase = Math.sqrt(1 + (HIM.rate * HIM.best / G0) ** 2) * 1.15
     for (let t = 0; t < w.horizon; t += dt) {
       const y = HIM.y - ME.y
-      range = Math.max(1, Math.hypot(x, y, z))
+      range = Math.max(1, Math.sqrt(x * x + y * y + z * z))
       exposed += dt * underFire(ME, HIM, x, y, z, range, bullet, dt, t === 0)
       if (cones !== null && t >= look) { others += cones.at(p.x + mx, ME.y, p.z + mz, t, target) * CONES.step; look += CONES.step }
       this.heading(o, ME.dx, ME.dz, -x, -z, pitchNow(o, ME.v, ME.best, ME.most))
@@ -256,7 +256,7 @@ export class LeavePlan {
       if (t >= w.react) {
         AIM.x = LEAD.x; AIM.y = LEAD.y; AIM.z = LEAD.z
         // 【他也不會爬到失速】慢下來就只能平飛追
-        if (AIM.y > 0.05 && HIM.v < HIM.best * 0.85) { const f = Math.max(1e-3, Math.hypot(AIM.x, AIM.z)); AIM.x /= f; AIM.z /= f; AIM.y = 0 }
+        if (AIM.y > 0.05 && HIM.v < HIM.best * 0.85) { const f = Math.max(1e-3, hypot2(AIM.x, AIM.z)); AIM.x /= f; AIM.z /= f; AIM.y = 0 }
         advance(HIM, chase, dt)
       }
       ME.y += ME.dy * ME.v * dt; HIM.y += HIM.dy * HIM.v * dt
@@ -264,7 +264,7 @@ export class LeavePlan {
       x += (HIM.dx * HIM.v - ME.dx * ME.v) * dt; z += (HIM.dz * HIM.v - ME.dz * ME.v) * dt
       if (ME.y < low) low = ME.y
     }
-    range = Math.hypot(x, HIM.y - ME.y, z)
+    range = hypot3(x, HIM.y - ME.y, z)
     const goal = leaveRange(self, target, this.slash), energy = ME.y - HIM.y + (ME.v * ME.v - HIM.v * HIM.v) / (2 * G0)
     const reach = HIM.y + Math.max(0, HIM.v * HIM.v - (HIM.best * 0.8) ** 2) / (2 * G0)
     let cost = exposed * w.exposed + others * w.others + (o.side === undefined ? 0 : w.stay) - energy / ME.climb * w.energy

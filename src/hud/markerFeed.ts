@@ -1,3 +1,4 @@
+import { hypot3 } from '../core/math'
 import { HUD_MAX_MARKERS, type HudFrame } from './types'
 import { rangeAlpha } from './style'
 import { teamSlot } from '../world/team'
@@ -115,7 +116,7 @@ function put(
   m.hostile = team !== own
   m.objective = objective
   const ref = objectives.ref
-  const range = Math.hypot(x - ref.x, y - ref.y, z - ref.z)
+  const range = hypot3(x - ref.x, y - ref.y, z - ref.z)
   m.range = objective ? range : 0
   // 【主要目標不因為遠而淡】在好幾公里外正要找它
   m.alpha = objective ? 1 : rangeAlpha(range)

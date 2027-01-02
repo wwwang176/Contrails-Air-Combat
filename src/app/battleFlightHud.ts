@@ -1,5 +1,5 @@
 import { Quaternion, Vector3, type PerspectiveCamera } from 'three'
-import { DEG, smoothstep } from '../core/math'
+import { DEG, smoothstep, hypot2 } from '../core/math'
 import type { SceneContext } from '../render/scene'
 import type { HudFrame } from '../hud/types'
 import type { InputState } from '../input/InputState'
@@ -86,13 +86,13 @@ export function fillSeatedLink(
   AIM.copy(aimWorld).applyQuaternion(TO_CAMERA)
   NOSE.applyQuaternion(TO_CAMERA)
   const dx = AIM.x * NOSE.z - NOSE.x * AIM.z, dy = AIM.y * NOSE.z - NOSE.y * AIM.z
-  const len = Math.hypot(dx, dy)
+  const len = Math.sqrt(dx * dx + dy * dy)
   // 正對機尾時每個方向都一樣近，沒有線可畫
   if (alpha <= 0 || AIM.z >= 0 || len < 1e-4) return
   const half = Math.tan(camera.fov * DEG / 2)
   const x = AIM.x / (-AIM.z * half), y = AIM.y / (-AIM.z * half)
-  let reach = LINK_REACH + Math.hypot(x, y)
-  if (NOSE.z < 0) reach = Math.min(reach, Math.hypot(NOSE.x / (-NOSE.z * half) - x, NOSE.y / (-NOSE.z * half) - y))
+  let reach = LINK_REACH + Math.sqrt(x * x + y * y)
+  if (NOSE.z < 0) reach = Math.min(reach, hypot2(NOSE.x / (-NOSE.z * half) - x, NOSE.y / (-NOSE.z * half) - y))
   hudFrame.linkX = x + dx / len * reach
   hudFrame.linkY = y + dy / len * reach
   hudFrame.linkAlpha = alpha

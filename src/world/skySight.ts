@@ -81,7 +81,7 @@ export class SkySight {
 
   /** 兩點之間隔著濃雲。兩個方向答案相同。不配置 */
   hides(a: Vector3, b: Vector3): boolean {
-    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, length = Math.hypot(dx, dy, dz)
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, length = Math.sqrt(dx * dx + dy * dy + dz * dz)
     if (length < LEAST) return false
     const cover = this.layout.cover
     const low = cover ? COVER_Y + COVER_FROM * COVER_SIZE : this.low, high = cover ? COVER_Y + COVER_TO * COVER_SIZE : this.high

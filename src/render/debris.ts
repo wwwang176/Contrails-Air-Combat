@@ -321,7 +321,7 @@ export function createDebris(capacity: number = DEBRIS_CAPACITY): Debris {
         const pvz = d[o + 5]!
         TINT.set(colorOf(d[o + 6]!))
         // 飛行方向：速度的單位向量。速度為零時退回 +Z，散射仍然成立
-        const speed = Math.hypot(pvx, pvy, pvz)
+        const speed = Math.sqrt(pvx * pvx + pvy * pvy + pvz * pvz)
         const fx = speed > 1e-6 ? pvx / speed : 0
         const fy = speed > 1e-6 ? pvy / speed : 0
         const fz = speed > 1e-6 ? pvz / speed : 1

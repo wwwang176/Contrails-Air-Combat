@@ -1,3 +1,4 @@
+import { hypot2 } from '../core/math'
 import type { ShipGunMount } from '../specs/shipGunMounts'
 import { aimAngles, GUN_PITCH_MAX, GUN_PITCH_MIN, slewYaw } from '../weapons/gunAim'
 import { gunMountIndex } from '../weapons/gunMount'
@@ -33,7 +34,7 @@ export function stepShipMounts(gun: ShipGun, tracking: boolean, dt: number): boo
   const mounts = gun.projectileMounts, poses = gun.mountPoses
   if (!mounts || !poses) return true
   aimAngles(gun.aim.x, gun.aim.y, gun.aim.z, gun.muzzleYaw ?? 0, 0, GUN_PITCH_MIN, GUN_PITCH_MAX, angles)
-  const targetPitch = Math.atan2(gun.aim.y, Math.hypot(gun.aim.x, gun.aim.z))
+  const targetPitch = Math.atan2(gun.aim.y, hypot2(gun.aim.x, gun.aim.z))
   let ready = false
   const step = gun.spec.rotationRate * 2 * dt
   for (let i = 0; i < mounts.length; i++) {

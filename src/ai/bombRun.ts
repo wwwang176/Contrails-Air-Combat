@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import { makeScratch } from '../core/pool'
 import { hash1 } from '../core/hash'
-import { DEG, G0 } from '../core/math'
+import { DEG, G0, hypot2, hypot3 } from '../core/math'
 import { solveImpact, type BombState, type Impact } from '../world/bomb'
 import {
   bestSustainedTurnRadiusCached, bestSustainedTurnRateCached, bestSustainedTurnSpeedCached,
@@ -214,7 +214,7 @@ function windowDepth(target: StrikeTarget, ex: number, ez: number, nearEnough: n
       Math.abs(across) / (hull.half.x * RELEASE_ACROSS_HULLS),
     )
   }
-  if (nearEnough > 0) depth = Math.min(depth, Math.hypot(ex, ez) / nearEnough)
+  if (nearEnough > 0) depth = Math.min(depth, Math.sqrt(ex * ex + ez * ez) / nearEnough)
   return depth
 }
 
@@ -231,7 +231,7 @@ function windowDepth(target: StrikeTarget, ex: number, ez: number, nearEnough: n
 export function safetyTakesOver(self: Aircraft, height: number): boolean {
   const v = self.state.velocity
   if (!(v.y < 0)) return false
-  const tas = Math.hypot(v.x, v.y, v.z)
+  const tas = hypot3(v.x, v.y, v.z)
   const gamma = Math.asin(Math.max(-1, v.y / tas))
   const predicted = Math.max(-Math.PI / 2, gamma + flightPathRate(self) * DEFAULT_SAFETY.lookahead)
   const nMax = Math.min(
@@ -359,7 +359,7 @@ export function shouldRelease(
   START.x = p.x; START.y = p.y; START.z = p.z
   START.vx = v.x; START.vy = v.y; START.vz = v.z
   deckY = target.impactY
-  if (!solveImpact(START, k, DECK, dt, HIT)) return false
+  if (!solveImpact(START, k, DECK, dt, HIT, deckY)) return false
 
   const at = shipAt(target, HIT.seconds, S.v[0]!)
   return sweptInsideWindow(target, HIT.x, HIT.z, at.x, at.z, v.x, v.z)
@@ -401,7 +401,7 @@ export function bestTurnRadius(self: Aircraft): number {
  */
 function rollOutRange(self: Aircraft): number {
   const v = self.state.velocity
-  const tas = Math.hypot(v.x, v.y, v.z)
+  const tas = hypot3(v.x, v.y, v.z)
   if (tas < MIN_ERROR) return 0
   const h = self.state.position.y
   const omega = bestSustainedTurnRateCached(self.spec, h)
@@ -500,7 +500,7 @@ export function makeBombProfile(runSettle = RUN_SETTLE, egressTurns = EGRESS_TUR
     deckY = ship.impactY
     const settle = runSettle + rollOutRange(self)
     const turns = egressTurns * 2 * bestTurnRadius(self)
-    if (drag > 0 && solveImpact(START, drag, DECK, solveDt, HIT)) {
+    if (drag > 0 && solveImpact(START, drag, DECK, solveDt, HIT, deckY)) {
       shipAt(ship, HIT.seconds, out.aim)
       // 【放手點 ＝ 前拋距離 ＋ 船沿視線靠近的量】炸彈落在自己前方 `throw`
       // 處，而它要落在**船的未來位置**上 —— 船迎面開來時那一點比現在的船更
@@ -510,16 +510,16 @@ export function makeBombProfile(runSettle = RUN_SETTLE, egressTurns = EGRESS_TUR
       // 【不能直接用「到瞄點的距離」】那個量會隨著飛機接近一起縮，鎖定條件
       // 於是永遠差一點點（同 `ai/torpedoRun.ts` 記過的那個陷阱）。前拋與
       // `lead` 都不隨距離變，這個閘門才是一個固定的接戰距離。
-      const throwRange = Math.hypot(HIT.x - p.x, HIT.z - p.z)
-      const range = Math.hypot(ship.position.x - p.x, ship.position.z - p.z)
-      const lead = range - Math.hypot(out.aim.x - p.x, out.aim.z - p.z)
+      const throwRange = hypot2(HIT.x - p.x, HIT.z - p.z)
+      const range = hypot2(ship.position.x - p.x, ship.position.z - p.z)
+      const lead = range - hypot2(out.aim.x - p.x, out.aim.z - p.z)
       out.releaseRange = throwRange + lead
       out.lockRange = out.releaseRange + settle
       out.egressRange = out.lockRange + turns
       return
     }
-    const speed = Math.hypot(v.x, v.z)
-    const range = Math.hypot(ship.position.x - p.x, ship.position.z - p.z)
+    const speed = hypot2(v.x, v.z)
+    const range = hypot2(ship.position.x - p.x, ship.position.z - p.z)
     shipAt(ship, speed > MIN_ERROR ? range / speed : 0, out.aim)
     out.releaseRange = 0
     out.lockRange = settle
@@ -739,9 +739,9 @@ export function stepBombAim(
   const dx = ship.position.x + off.x - p.x
   const dy = ship.position.y + off.y - p.y
   const dz = ship.position.z + off.z - p.z
-  const slant = Math.hypot(dx, dy, dz)
+  const slant = Math.sqrt(dx * dx + dy * dy + dz * dz)
   const v = self.state.velocity
-  const lead = Math.hypot(v.x, v.y, v.z) * BOMB_UPRIGHT_LEAD
+  const lead = hypot3(v.x, v.y, v.z) * BOMB_UPRIGHT_LEAD
   // 【上限與下限】進到拉起距離就交還 —— 脫離要背離船並爬升，這一層若還在寫
   // 瞄準點，飛機會被拉回船上撞上去。上限多解 `lead` 那一段：放彈只在 `range`
   // 之內，而機翼要在放彈前 `BOMB_UPRIGHT_LEAD` 秒就放平
@@ -750,22 +750,22 @@ export function stepBombAim(
   START.x = p.x; START.y = p.y; START.z = p.z
   START.vx = v.x; START.vy = v.y; START.vz = v.z
   deckY = aimPoint === null ? ship.impactY : ship.position.y + off.y
-  if (drag <= 0 || !solveImpact(START, drag, DECK, solveDt, HIT)) return
+  if (drag <= 0 || !solveImpact(START, drag, DECK, solveDt, HIT, deckY)) return
 
   const at = shipAt(ship, HIT.seconds, S.v[0]!)
   at.x += off.x
   at.z += off.z
   const ex = at.x - HIT.x
   const ez = at.z - HIT.z
-  state.upright = Math.hypot(ex, ez) <= lead
+  state.upright = Math.sqrt(ex * ex + ez * ez) <= lead
   // 【沿航向的「目標 − 落點」】正 = 落點還沒到目標。前一拍用此刻的航向量，只看正負號
-  const hv = Math.hypot(v.x, v.z)
+  const hv = hypot2(v.x, v.z)
   const hx = hv > MIN_ERROR ? v.x / hv : 0
   const hz = hv > MIN_ERROR ? v.z / hv : 0
   const along = ex * hx + ez * hz
   // 【錯過＝落點越過目標一段】門檻是前拋距離的 `MISS_OVERSHOOT` 倍：一越過就算的話，
   // 擦邊而過的一趟馬上離場；飛到目標頭上（越過一整段前拋）又拖太久
-  const throwRange = Math.hypot(HIT.x - p.x, HIT.z - p.z)
+  const throwRange = hypot2(HIT.x - p.x, HIT.z - p.z)
   const overshoot = -throwRange * MISS_OVERSHOOT
   const crossed = hadPrev && state.prevEx * hx + state.prevEz * hz > overshoot && along <= overshoot
   // 【落點的移動速度用前後兩拍量】俯衝時前拋一路縮短，落點每秒只前進三、四十公尺，
@@ -800,7 +800,7 @@ export function stepBombAim(
   // 判「還來得及」、下一拍已經低於下限，整趟白飛。多看一拍，最多早一拍放
   const drop = v.y * 2 * DECIDE_SECONDS
   const mustGo = height + drop < minHeight || lastHeight + drop < salvoFloor
-    || Math.hypot(dx - v.x * DECIDE_SECONDS, dy - v.y * DECIDE_SECONDS, dz - v.z * DECIDE_SECONDS)
+    || hypot3(dx - v.x * DECIDE_SECONDS, dy - v.y * DECIDE_SECONDS, dz - v.z * DECIDE_SECONDS)
       < SHIP_BREAK_RANGE
     // 【防墜快接管只在落點已經越過目標時算最後機會】落點還沒到目標的話，拉起會把落點
     // 往前推、掃過目標 —— 那一刻由放手判斷接住（拉起中照樣判斷），不必在窗緣先放
@@ -828,7 +828,7 @@ export function stepBombAim(
       if (height + sink * t < minHeight || lastHeight + sink * t < salvoFloor) break
       const cx = ex - off.x + wx * t
       const cz = ez - off.z + wz * t
-      if (strictRadius > 0 ? Math.hypot(cx, cz) <= strictRadius : insideWindow(ship, cx, cz, 1, 1)) wait = t
+      if (strictRadius > 0 ? Math.sqrt(cx * cx + cz * cz) <= strictRadius : insideWindow(ship, cx, cz, 1, 1)) wait = t
     }
   }
   state.release = wait === 0
@@ -843,7 +843,7 @@ export function stepBombAim(
   if (throwRange > MIN_ERROR) {
     // 【夾住修正量】前拋很短時（貼著船、機首朝下）除法會炸開，而一個
     // 90° 的修正只會讓飛機翻過去。夾在 30° 之內，收斂交給下一拍
-    const scale = Math.min(1, (AIM_CLAMP * throwRange) / Math.max(Math.hypot(ex, ez), MIN_ERROR))
+    const scale = Math.min(1, (AIM_CLAMP * throwRange) / Math.max(Math.sqrt(ex * ex + ez * ez), MIN_ERROR))
     aim.x += (ex / throwRange) * scale
     aim.z += (ez / throwRange) * scale
     aim.normalize()
@@ -853,7 +853,7 @@ export function stepBombAim(
   if (height < holdHeight && along > 0) {
     const minPitch = HOLD_CLIMB * Math.min(1, (holdHeight - height) / holdHeight)
     const sinMin = Math.sin(minPitch)
-    const level = Math.hypot(aim.x, aim.z)
+    const level = hypot2(aim.x, aim.z)
     if (aim.y < sinMin && level > MIN_ERROR) {
       const k = Math.cos(minPitch) / level
       aim.set(aim.x * k, sinMin, aim.z * k)

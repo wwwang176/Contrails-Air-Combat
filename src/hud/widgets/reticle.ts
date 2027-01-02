@@ -79,7 +79,7 @@ function drawStickGauge(ctx: CanvasRenderingContext2D, L: HudLayout, f: HudFrame
 function drawLink(
   ctx: CanvasRenderingContext2D, L: HudLayout, x: number, y: number, tx: number, ty: number, gap: number,
 ): void {
-  const dx = tx - x, dy = ty - y, len = Math.hypot(dx, dy)
+  const dx = tx - x, dy = ty - y, len = Math.sqrt(dx * dx + dy * dy)
   if (len <= gap) return
   ctx.strokeStyle = HUD_COLORS.dim
   // 【虛線的格也要乘 scale】線寬乘了而格沒乘的話，高解析度下虛線會

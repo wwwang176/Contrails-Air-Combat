@@ -23,12 +23,12 @@ export function headingErrorTo(self: Aircraft, toTarget: Vector3): number {
   const v = self.state.velocity
   let ax = v.x
   let az = v.z
-  let ah = Math.hypot(ax, az)
+  let ah = Math.sqrt(ax * ax + az * az)
   if (ah < 1e-6) {
     const nose = E.v[0]!.copy(FWD).applyQuaternion(self.state.orientation)
     ax = nose.x
     az = nose.z
-    ah = Math.hypot(ax, az)
+    ah = Math.sqrt(ax * ax + az * az)
     if (ah < 1e-6) return 0
   }
   ax /= ah
@@ -36,7 +36,7 @@ export function headingErrorTo(self: Aircraft, toTarget: Vector3): number {
 
   let bx = toTarget.x
   let bz = toTarget.z
-  const bh = Math.hypot(bx, bz)
+  const bh = Math.sqrt(bx * bx + bz * bz)
   // 【正上／正下方】水平方位沒有定義。回 0 = 不轉，那是安全的方向 ——
   // 目標就在頭頂時「往哪邊繞」本來就沒有答案，交給俯仰去處理。
   if (bh < 1e-6) return 0

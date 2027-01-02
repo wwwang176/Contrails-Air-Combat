@@ -1,3 +1,4 @@
+import { hypot3 } from '../core/math'
 import { Quaternion, Vector3 } from 'three'
 import { blastRadiusOf, bombBlastDamage } from '../weapons/bomb'
 import { pointBoxDistance, type HitPart } from './hit'
@@ -45,7 +46,7 @@ export function applyBombBlast(
   for (const c of world.combatants) {
     if (!c.alive || c.index === owner) continue
     const p = c.aircraft.state.position
-    const dmg = bombBlastDamage(Math.hypot(p.x - x, p.y - y, p.z - z), damage)
+    const dmg = bombBlastDamage(hypot3(p.x - x, p.y - y, p.z - z), damage)
     // 【飛機用質心】一架 12 m 的飛機在 30 m 的半徑下，質心與機翼尖的
     // 差別小於衰減曲線本身的精度
     if (dmg <= 0) continue

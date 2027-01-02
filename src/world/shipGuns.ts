@@ -4,7 +4,7 @@ import type { SkySight } from './skySight'
 import { selectShipMount, shipMountCanAim, stepShipMounts } from './shipGunMounts'
 import { aimAngles, GUN_PITCH_MAX, GUN_PITCH_MIN, GUN_YAW_HOLD } from '../weapons/gunAim'
 import { SHIP_GUN_LAYOUTS } from '../specs/shipGunLayouts'
-import { DEG } from '../core/math'
+import { DEG, hypot2 } from '../core/math'
 import { hash01 } from '../core/hash'
 import { resetBurst, stepGunnerBurst, BURST_ON } from '../weapons/burst'
 import { stepCadence } from '../weapons/cadence'
@@ -611,7 +611,7 @@ export function stepGunPlatform(
     const mounts = g.projectileMounts
     const candidateMount = mounts?.[0] ?? (i === 0 ? ship.projectileMount : undefined)
     const defaultMount = candidateMount?.tier === g.zone.tier ? candidateMount : undefined
-    if (defaultMount?.elevationPivot && Math.hypot(g.aim.x, g.aim.z) >= GUN_YAW_HOLD * g.aim.length()) {
+    if (defaultMount?.elevationPivot && hypot2(g.aim.x, g.aim.z) >= GUN_YAW_HOLD * g.aim.length()) {
       g.muzzleYaw = Math.atan2(-g.aim.x, -g.aim.z)
     }
     const mountReady = stepShipMounts(g, tracking, dt)
@@ -708,7 +708,7 @@ function leadInBody(
   if (g.zone.tier === 'flak' && g.projectileMounts) {
     // 與砲塔追瞄共用近天頂保留水平朝向的規則，避免候選與實際砲座判定不同。
     aimAngles(out.x, out.y, out.z, g.muzzleYaw ?? 0, 0, GUN_PITCH_MIN, GUN_PITCH_MAX, MOUNT_AIM)
-    const pitch = Math.atan2(out.y, Math.hypot(out.x, out.z))
+    const pitch = Math.atan2(out.y, hypot2(out.x, out.z))
     for (const mount of g.projectileMounts) if (shipMountCanAim(mount, MOUNT_AIM.yaw, pitch)) return true
     return false
   }

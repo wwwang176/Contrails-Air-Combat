@@ -1,3 +1,4 @@
+import { hypot2 } from '../core/math'
 import { coastZ, FIELD_HALF, smoothstep } from './leyteCoast'
 
 /**
@@ -60,14 +61,14 @@ function buildRoad(
     const p1 = P[i]!
     const p2 = P[i + 1]!
     const p3 = P[Math.min(P.length - 1, i + 2)]!
-    const n = Math.max(2, Math.ceil(Math.hypot(p2.x - p1.x, p2.z - p1.z) / ROAD_STEP))
+    const n = Math.max(2, Math.ceil(hypot2(p2.x - p1.x, p2.z - p1.z) / ROAD_STEP))
     for (let k = 0; k < n; k++) pts.push(catmullRom(p0, p1, p2, p3, k / n))
   }
   pts.push({ x: P[P.length - 1]!.x, z: P[P.length - 1]!.z })
 
   const s: number[] = [0]
   for (let i = 1; i < pts.length; i++) {
-    s.push(s[i - 1]! + Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.z - pts[i - 1]!.z))
+    s.push(s[i - 1]! + hypot2(pts[i]!.x - pts[i - 1]!.x, pts[i]!.z - pts[i - 1]!.z))
   }
   const total = s[s.length - 1]!
   return pts.map((p, i) => {
@@ -75,7 +76,7 @@ function buildRoad(
     const b = pts[Math.min(pts.length - 1, i + 1)]!
     const tx = b.x - a.x
     const tz = b.z - a.z
-    const l = Math.hypot(tx, tz)
+    const l = Math.sqrt(tx * tx + tz * tz)
     const taper = smoothstep(0, ROAD_MEANDER_TAPER, s[i]!) * smoothstep(0, ROAD_MEANDER_TAPER, total - s[i]!)
     let off = 0
     for (const m of meander) off += m.amp * Math.sin((2 * Math.PI * s[i]!) / m.len + m.phase)
@@ -150,7 +151,7 @@ function segmentDistance(
   const abx = b.x - a.x
   const abz = b.z - a.z
   const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz)))
-  return Math.hypot(x - (a.x + abx * t), z - (a.z + abz * t))
+  return hypot2(x - (a.x + abx * t), z - (a.z + abz * t))
 }
 
 function nearPolyline(
@@ -289,7 +290,7 @@ function nearestPoint(
   let best = road[0]!
   let bd = Infinity
   for (const p of road) {
-    const d = Math.hypot(p.x - x, p.z - z)
+    const d = hypot2(p.x - x, p.z - z)
     if (d < bd) { bd = d; best = p }
   }
   return { x: best.x, z: best.z }

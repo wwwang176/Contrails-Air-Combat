@@ -51,7 +51,7 @@ describe('停火旗標接進 World.step', () => {
 
   /** 【傳 null 就要先數過】少數一組的話，那一組的砲照著上一組留下的鎖定數分攤目標，而且不報錯 */
   it('船與地面砲位逐座推進之前，各自數過整組的鎖定', () => {
-    expect(WORLD).toMatch(/countGunLocks\(this\.ships, this\.combatants\)\s*for \(const s of this\.ships\)/)
-    expect(WORLD).toMatch(/countGunLocks\(this\.groundTargets, this\.combatants\)\s*for \(const t of this\.groundTargets\)/)
+    expect(WORLD).toMatch(/countGunLocks\(this\.ships, this\.combatants\)\s*for \(let si = 0; si < this\.ships\.length/)
+    expect(WORLD).toMatch(/countGunLocks\(this\.groundTargets, this\.combatants\)\s*for \(let ti = 0; ti < this\.groundTargets\.length/)
   })
 })

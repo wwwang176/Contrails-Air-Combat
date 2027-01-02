@@ -347,7 +347,8 @@ export function createWakes(
     transparent: true,
     // 【不寫深度】帶子是貼在水面上的一層，會被自己的後半段擋住
     depthWrite: false,
-    side: DoubleSide,
+    // 【forceSinglePass】預設分兩趟畫、每趟都重查著色器程式；貼在水面的一層，只看得到一面
+    side: DoubleSide, forceSinglePass: true,
   })
   /** 泡沫翻動的時鐘，秒。`step` 每幀寫 */
   const foamTime = { value: 0 }

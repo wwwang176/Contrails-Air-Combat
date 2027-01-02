@@ -1,3 +1,4 @@
+import { hypot2, hypot3 } from '../core/math'
 import {
   Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, NormalBlending,
   PlaneGeometry, Quaternion, SRGBColorSpace, type Texture, Vector3,
@@ -235,7 +236,7 @@ export function scatterClouds(s: CloudScatter): CloudSpec[] {
     for (let t = 0; t < GROUP_SPOTS; t++) {
       const a = rnd() * Math.PI * 2, r = Math.sqrt(s.inner * s.inner + rnd() * (s.outer * s.outer - s.inner * s.inner)), x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r
       let near = Infinity
-      for (const c of centers) near = Math.min(near, Math.hypot(c.x - x, c.z - z))
+      for (const c of centers) near = Math.min(near, hypot2(c.x - x, c.z - z))
       if (near > best) { best = near; x0 = x; z0 = z }
     }
     centers.push({ x: x0, z: z0 })
@@ -245,12 +246,12 @@ export function scatterClouds(s: CloudScatter): CloudSpec[] {
     out.push({ x: x0, y: base, z: z0, radius: top })
     for (let k = 1; k < size && out.length < s.count; k++) for (let t = 0; t < GROUP_TRIES; t++) {
       const out01 = Math.sqrt(rnd()) * (0.4 + 0.6 * k / size), turn = rnd() * Math.PI * 2, u = Math.cos(turn) * out01 * wide, v = Math.sin(turn) * out01 * wide * GROUP_FLAT
-      const x = x0 + u * c - v * d, z = z0 + u * d + v * c, ring = Math.hypot(x - s.x, z - s.z)
+      const x = x0 + u * c - v * d, z = z0 + u * d + v * c, ring = hypot2(x - s.x, z - s.z)
       if (ring < s.inner || ring > s.outer) continue
       const radius = s.rMin + (top - s.rMin) * Math.pow(1 - out01, 0.8) * (0.55 + 0.45 * rnd())
       const y = Math.min(s.yMax, base + rnd() * (1 - out01) * GROUP_LIFT * radius)
       let clear = true
-      for (let i = from; i < out.length && clear; i++) { const q = out[i]!; clear = Math.hypot(q.x - x, q.y - y, q.z - z) >= GROUP_NEAR * (q.radius + radius) }
+      for (let i = from; i < out.length && clear; i++) { const q = out[i]!; clear = hypot3(q.x - x, q.y - y, q.z - z) >= GROUP_NEAR * (q.radius + radius) }
       if (clear) { out.push({ x, y, z, radius, lifted: y - base > 0.12 * radius }); break }
     }
   }

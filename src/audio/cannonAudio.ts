@@ -1,3 +1,4 @@
+import { hypot3 } from '../core/math'
 import { Vector3 } from 'three'
 import type { World } from '../world/World'
 import type { GroundUnitId } from '../specs/ground'
@@ -106,7 +107,7 @@ export function createCannonAudio(audio: Pick<AudioEngine, 'playPool'>, cam: Vec
   function noteGroundShot(unit: GroundUnitId, x: number, y: number, z: number, index: number): void {
     const kind = groundGunTier(unit)
     if (kind === null) return
-    const d = Math.hypot(x - cam.x, y - cam.y, z - cam.z)
+    const d = hypot3(x - cam.x, y - cam.y, z - cam.z)
     if (d >= CANNON_AUDIO_RANGE) return
     let k = queued
     if (k < GROUND_SHOT_QUEUE) {

@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { DEG } from '../core/math'
+import { DEG, hypot2 } from '../core/math'
 import { bankAttitude, createBankAttitude } from '../control/bankAttitude'
 import { THROTTLE_FLOOR } from '../input/throttle'
 import { RHO0 } from '../physics/atmosphere'
@@ -270,7 +270,7 @@ const LEVEL_SLOPE = 0.3
 /** 機首的水平投影方向（單位向量）寫進 `out`；機首垂直時退回 −Z */
 function noseHorizontal(self: Aircraft, out: Vector3): void {
   out.set(0, 0, -1).applyQuaternion(self.state.orientation)
-  const len = Math.hypot(out.x, out.z)
+  const len = hypot2(out.x, out.z)
   if (len > MIN_ERROR) out.set(out.x / len, 0, out.z / len)
   else out.set(0, 0, -1)
 }
@@ -278,7 +278,7 @@ function noseHorizontal(self: Aircraft, out: Vector3): void {
 /** 現在的水平航向（速度的水平投影，單位向量）寫進 `out`；幾乎不動時用機首 */
 function headingHorizontal(self: Aircraft, out: Vector3): void {
   const v = self.state.velocity
-  const len = Math.hypot(v.x, v.z)
+  const len = hypot2(v.x, v.z)
   if (len > MIN_ERROR) out.set(v.x / len, 0, v.z / len)
   else noseHorizontal(self, out)
 }
@@ -343,7 +343,7 @@ function stepLevel(state: DiveBombState, self: Aircraft, loaded: boolean, out: C
   const v = self.state.velocity
   const dx = state.aim.x - p.x
   const dz = state.aim.z - p.z
-  const range = Math.hypot(dx, dz)
+  const range = Math.sqrt(dx * dx + dz * dz)
   const h = p.y - state.aim.y
 
   if (state.holdAlt === 0) state.holdAlt = p.y
@@ -376,7 +376,7 @@ function stepFlip(state: DiveBombState, self: Aircraft, loaded: boolean, out: Co
   const lx = state.aim.x - p.x
   const ly = state.aim.y - p.y
   const lz = state.aim.z - p.z
-  const len = Math.hypot(lx, ly, lz)
+  const len = Math.sqrt(lx * lx + ly * ly + lz * lz)
   if (len > MIN_ERROR) out.aimWorld.set(lx / len, ly / len, lz / len)
   else out.aimWorld.set(0, -1, 0)
   out.pull = true
@@ -402,7 +402,7 @@ function stepDive(state: DiveBombState, self: Aircraft, loaded: boolean, out: Co
   const lx = state.aim.x - p.x
   const ly = state.aim.y - p.y
   const lz = state.aim.z - p.z
-  const hl = Math.hypot(lx, lz)
+  const hl = Math.sqrt(lx * lx + lz * lz)
   if (hl > MIN_ERROR) out.aimWorld.set(lx / hl, 0, lz / hl)
   else noseHorizontal(self, out.aimWorld)
   // 俯仰夾在 −DIVE_ANGLE_MAX 以內，方位不變
@@ -470,7 +470,7 @@ function stepEgress(state: DiveBombState, self: Aircraft, loaded: boolean, out: 
   const p = self.state.position
   const dx = state.aim.x - p.x
   const dz = state.aim.z - p.z
-  const range = Math.hypot(dx, dz)
+  const range = Math.sqrt(dx * dx + dz * dz)
   // 【離得近而且正在飛離就直線爬】轉彎（含側滑）會耗掉持續爬升約 1.5 m/s，直線最快；到了盤旋半徑附近
   // 才開始轉。正朝目標飛來的要轉開，不然會飛過目標上空
   const v = self.state.velocity
