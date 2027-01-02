@@ -56,17 +56,18 @@ import { M2_BROWNING } from './sharedGuns'
  * 【為什麼寫死而不是 import 造型檔】`weapons/` 不該相依 `render/`，與
  * `weapons/p51d.ts`、`weapons/f6f5.ts` 同一條理由。`test/unit/hitbox.test.ts`
  * 有一條跨模組測試守住「每個槍口都在自己的機翼命中盒內」。
+ * 第四格是 `flashBack`（槍管伸出前緣多少），見 `weapons/types.ts`。
  */
-const STATIONS: readonly (readonly [number, number, number])[] = [
-  [1.98, 0.138, -0.83],
-  [2.36, 0.163, -0.68],
-  [2.74, 0.188, -0.54],
+const STATIONS: readonly (readonly [number, number, number, number])[] = [
+  [1.98, 0.138, -0.83, 0.26],
+  [2.36, 0.163, -0.68, 0.13],
+  [2.74, 0.188, -0.54, 0.00],
 ]
 
 const MOUNTS: Mount[] = []
-for (const [x, y, z] of STATIONS) {
-  MOUNTS.push({ weapon: M2_BROWNING, position: new Vector3(x, y, z) })
-  MOUNTS.push({ weapon: M2_BROWNING, position: new Vector3(-x, y, z) })
+for (const [x, y, z, flashBack] of STATIONS) {
+  MOUNTS.push({ weapon: M2_BROWNING, position: new Vector3(x, y, z), flashBack })
+  MOUNTS.push({ weapon: M2_BROWNING, position: new Vector3(-x, y, z), flashBack })
 }
 
 export const F4F4_BATTERY: Battery = {

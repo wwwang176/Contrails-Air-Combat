@@ -25,15 +25,16 @@ export const MG17: WeaponSpec = {
 /**
  * 兩挺翼內 MG 17 的槍口，**機體座標**：槍管最前端在 (±2.015, −0.333, −0.796)，
  * 就在倒鷗翼折點外側、前緣前 0.1 m。
+ * 第四格是 `flashBack`（槍管伸出前緣多少），見 `weapons/types.ts`。
  */
-const STATIONS: readonly (readonly [number, number, number])[] = [
-  [2.015, -0.333, -0.796],
+const STATIONS: readonly (readonly [number, number, number, number])[] = [
+  [2.015, -0.333, -0.796, 0.14],
 ]
 
 const MOUNTS: Mount[] = []
-for (const [x, y, z] of STATIONS) {
-  MOUNTS.push({ weapon: MG17, position: new Vector3(x, y, z) })
-  MOUNTS.push({ weapon: MG17, position: new Vector3(-x, y, z) })
+for (const [x, y, z, flashBack] of STATIONS) {
+  MOUNTS.push({ weapon: MG17, position: new Vector3(x, y, z), flashBack })
+  MOUNTS.push({ weapon: MG17, position: new Vector3(-x, y, z), flashBack })
 }
 
 /**

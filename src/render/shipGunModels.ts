@@ -2,7 +2,7 @@ import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, Quaternion, Vector3, t
 import type { Ship } from '../world/ships'
 import { gunBarrelIndex } from '../weapons/gunMount'
 import { FLASH_SECONDS } from '../weapons/muzzleFlash'
-import { crossFlare, createMuzzleMaterial } from './muzzle'
+import { createFlareSeeds, createMuzzleMaterial, flareGeometry } from './muzzleFlare'
 import type { MuzzleKind } from './muzzleBlast'
 import { SHIP_GUN_PREFIX } from './geometry/shipGuns'
 import { batchShipGunMeshes } from './shipGunBatch'
@@ -29,10 +29,11 @@ export function createShipGunModels(ships: readonly Ship[], hulls: readonly Obje
     }
     if (parts.length > 0) batches.push(batchShipGunMeshes(hulls[k]!, parts))
   }
-  const geometry = crossFlare(), material = createMuzzleMaterial()
+  const geometry = flareGeometry(), material = createMuzzleMaterial()
   const object = new InstancedMesh(geometry, material, Math.max(1, sources.length))
   object.name = 'shipModels.muzzles'
   object.count = 0
+  const seedOf = createFlareSeeds(Math.max(1, sources.length))
   object.frustumCulled = false
   object.instanceMatrix.setUsage(DynamicDrawUsage)
   const position = new Vector3(), direction = new Vector3(), scale = new Vector3()
@@ -42,7 +43,8 @@ export function createShipGunModels(ships: readonly Ship[], hulls: readonly Obje
     object,
     update(list: readonly Ship[], seconds: number, onShot?: ShipGunShot): void {
       let slot = 0
-      for (const source of sources) {
+      for (let k = 0; k < sources.length; k++) {
+        const source = sources[k]!
         const ship = list[source.ship], gun = ship?.guns[source.gun]
         if (!ship || !gun?.projectileMounts) continue
         const mounts = gun.projectileMounts
@@ -84,7 +86,7 @@ export function createShipGunModels(ships: readonly Ship[], hulls: readonly Obje
         scale.setScalar(f * (gun.zone.tier === 'flak' ? 3.6 : gun.zone.tier === 'autocannon' ? 1.5 : 1))
         matrix.compose(position, rotation, scale)
         object.setMatrixAt(slot, matrix)
-        object.setColorAt(slot, color.setRGB(f, f * 0.8, f * 0.45))
+        object.setColorAt(slot, color.setRGB(f, seedOf(k, f), 0))
         slot++
       }
       object.count = slot

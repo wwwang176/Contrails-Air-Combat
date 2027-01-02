@@ -129,8 +129,8 @@ export const HO5: WeaponSpec = {
 const MOUNTS: Mount[] = [
   { weapon: HO103, position: new Vector3(0.18, 0.58, -1.90) },
   { weapon: HO103, position: new Vector3(-0.18, 0.58, -1.90) },
-  { weapon: HO5, position: new Vector3(2.30, -0.32, -0.82) },
-  { weapon: HO5, position: new Vector3(-2.30, -0.32, -0.82) },
+  { weapon: HO5, position: new Vector3(2.30, -0.32, -0.82), flashBack: 0.2 },
+  { weapon: HO5, position: new Vector3(-2.30, -0.32, -0.82), flashBack: 0.2 },
 ]
 
 export const KI84_BATTERY: Battery = {

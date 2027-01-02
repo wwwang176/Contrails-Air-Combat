@@ -22,6 +22,13 @@ export interface Mount {
   weapon: WeaponSpec
   /** 槍口位置，**機體座標**，m */
   position: Vector3
+  /**
+   * 火光從槍口往後退多少，m，不給就是 0。
+   *
+   * `position` 是真機槍管的尖端，子彈從那裡出去；模型沒有做槍管的翼槍，火光畫在那裡會浮在
+   * 機翼前方的空中，所以退到機翼表面。只影響畫面。
+   */
+  flashBack?: number
 }
 
 export interface Battery {

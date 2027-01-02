@@ -20,17 +20,18 @@ export { M2_BROWNING } from './sharedGuns'
  * 數字寫在這裡，推導過程寫在註解裡——這與專案裡其他量測值的做法一致。
  * 另有一條跨模組測試守住「每個槍口都在自己的機翼命中盒內」，見
  * `test/unit/hitbox.test.ts`。
+ * 第四格是 `flashBack`（槍管伸出前緣多少），見 `weapons/types.ts`。
  */
-const STATIONS: readonly (readonly [number, number, number])[] = [
-  [1.30, -0.52, -0.92],
-  [1.68, -0.49, -0.89],
-  [2.06, -0.46, -0.87],
+const STATIONS: readonly (readonly [number, number, number, number])[] = [
+  [1.30, -0.52, -0.92, 0.28],
+  [1.68, -0.49, -0.89, 0.35],
+  [2.06, -0.46, -0.87, 0.35],
 ]
 
 const MOUNTS: Mount[] = []
-for (const [x, y, z] of STATIONS) {
-  MOUNTS.push({ weapon: M2_BROWNING, position: new Vector3(x, y, z) })
-  MOUNTS.push({ weapon: M2_BROWNING, position: new Vector3(-x, y, z) })
+for (const [x, y, z, flashBack] of STATIONS) {
+  MOUNTS.push({ weapon: M2_BROWNING, position: new Vector3(x, y, z), flashBack })
+  MOUNTS.push({ weapon: M2_BROWNING, position: new Vector3(-x, y, z), flashBack })
 }
 
 export const P51D_BATTERY: Battery = {

@@ -107,8 +107,8 @@ export const TYPE99_2: WeaponSpec = {
 const MOUNTS: Mount[] = [
   { weapon: TYPE97, position: new Vector3(0.12, 0.50, -1.75) },
   { weapon: TYPE97, position: new Vector3(-0.12, 0.50, -1.75) },
-  { weapon: TYPE99_2, position: new Vector3(2.05, -0.27, -0.82) },
-  { weapon: TYPE99_2, position: new Vector3(-2.05, -0.27, -0.82) },
+  { weapon: TYPE99_2, position: new Vector3(2.05, -0.27, -0.82), flashBack: 0.25 },
+  { weapon: TYPE99_2, position: new Vector3(-2.05, -0.27, -0.82), flashBack: 0.25 },
 ]
 
 export const A6M5_BATTERY: Battery = {

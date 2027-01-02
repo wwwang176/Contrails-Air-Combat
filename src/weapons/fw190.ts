@@ -30,7 +30,7 @@ export const MG151: WeaponSpec = {
  * 該處的背線（y 約 0.61）。子彈從槍管射出，所以槍口不在槍槽前端。
  *
  * 翼根兩門：槍管水平、從翼根前緣（z 約 −0.48）伸出約 0.30 m，槍口在 x ±0.954、
- * y −0.442、z −0.78。模型沒有槍管，槍口火光出現在前緣前方的空中，與真機槍管伸出的位置一致。
+ * y −0.442、z −0.78。模型沒有槍管，火光退回前緣（`flashBack`）。
  *
  * 【為什麼寫死而不是 import 造型檔】`weapons/` 不相依 `render/`；`hitbox.test.ts` 守住
  * 「每個槍口都落在至少一個命中盒內」。
@@ -38,8 +38,8 @@ export const MG151: WeaponSpec = {
 const MOUNTS: Mount[] = [
   { weapon: MG131, position: new Vector3(0.128, 0.607, -0.63) },
   { weapon: MG131, position: new Vector3(-0.128, 0.607, -0.63) },
-  { weapon: MG151, position: new Vector3(0.954, -0.442, -0.78) },
-  { weapon: MG151, position: new Vector3(-0.954, -0.442, -0.78) },
+  { weapon: MG151, position: new Vector3(0.954, -0.442, -0.78), flashBack: 0.3 },
+  { weapon: MG151, position: new Vector3(-0.954, -0.442, -0.78), flashBack: 0.3 },
 ]
 
 export const FW190_BATTERY: Battery = {

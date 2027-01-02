@@ -1,42 +1,9 @@
-import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, DynamicDrawUsage,
-  InstancedMesh, Matrix4, MaxEquation, MeshBasicMaterial, OneFactor, Quaternion, Vector3,
-} from 'three'
+import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three'
 import { MAX_MOUNTS, mountDirection, type Battery } from '../weapons/types'
 import { MAX_TURRETS, turretMuzzle, wobbleBasis, type Turret } from '../weapons/turret'
 import { BARREL_SPACING, TURRET_FLASH_SECONDS } from '../world/turrets'
 import { FLASH_SECONDS } from '../weapons/muzzleFlash'
-import { GLOW_GAIN, injectGlowGain } from './glowGain'
-
-/**
- * 槍焰的長度，m。
- *
- * 【按真實比例，不加螢幕尺寸下限】（M7 spec §8.1）像素下限那個手法
- * （`contacts.ts` 的目標框有 `BOX_MIN = 9 px`）在這裡不需要：遠距離的
- * 「有人在開槍」已經由曳光彈扛著，一條曳光彈在 1 km 上仍有 24 px 長。
- * 兩個訊號回答同一個問題正是要避免的事。
- *
- * 所以槍焰是**近距離的裝飾**：1.2 m 長在 300 m 上是 6.8 px、1 km 上 2.0 px。
- */
-export const MUZZLE_LENGTH = 1.2
-
-/**
- * 十字的半寬（**外端**，離槍口最遠的那一端），m。整個跨度是它的兩倍。
- *
- * 【為什麼這麼寬】0.12 m 半徑的錐讀起來像一根細針：第三人稱距離（約 30 m）
- * 上 0.6 m 長是 38 px，而 0.12 m 半徑只有 8 px 寬 —— **「太小」的成因是
- * 寬度不是長度**。
- */
-export const MUZZLE_HALF_WIDTH = 0.45
-
-/**
- * 根部（貼著槍口那一端）相對外端的寬度比。
- *
- * 【根部窄、外端寬】反過來（根部寬、外端收尖）讀起來像一團火從空中
- * 往槍口收回去 —— 方向感是反的。火焰是從槍管噴出來的氣體，**愈遠愈開**
- * 才對。收尖本身仍然保留（讀得出方向，也像火舌不像木板），只是換一端。
- */
-const MUZZLE_ROOT_RATIO = 0.15
+import { createFlareSeeds, createMuzzleMaterial, flareGeometry } from './muzzleFlare'
 
 /**
  * 固定槍的槍焰畫出來只要這四格。**`Combatant` 天生滿足它。**
@@ -82,84 +49,6 @@ export interface Muzzles<T> {
   dispose(): void
 }
 
-/**
- * 十字火焰：兩片互相垂直、都包含槍管軸（+Z）的梯形，**窄的那一端貼在
- * 槍口、往外張開**。
- *
- * 【為什麼是十字而不是錐，也不是廣告板】
- * - **廣告板**恆面向相機，從正側面看槍焰會是一個圓片而不是一條火舌。
- * - **錐**在世界座標裡有方向，但它的橫截面是圓的，寬度受限於半徑，
- *   讀起來「太小」，而根源是**寬**不是長 —— 0.12 m 半徑在第三人稱距離
- *   只有 8 px。
- * - **十字**正面看是一個十字閃、側面看是一片火舌，**沒有任何角度會退化成
- *   一個圓片或一條線** —— 廣告板做不到這一條。而且寬度可以自由加大，
- *   不必把整個東西吹成一顆球。
- *
- * 兩片 × 兩個三角形 = 4 個三角形，滿編 40 架 × 8 管是 1,280 個 —— 與曳光彈
- * 同一個量級。材質是 `DoubleSide`，因為梯形是平的、兩面都要看得見。
- */
-export function crossFlare(): BufferGeometry {
-  /** 外端的半寬 */
-  const w = MUZZLE_HALF_WIDTH
-  /** 根部的半寬。窄的那一端貼著槍口 —— 見 `MUZZLE_ROOT_RATIO` */
-  const r = w * MUZZLE_ROOT_RATIO
-  const l = MUZZLE_LENGTH
-  // 每片兩個三角形；非索引，12 個頂點
-  const v = new Float32Array([
-    // 片一：XZ 平面
-    -r, 0, 0, r, 0, 0, w, 0, l,
-    -r, 0, 0, w, 0, l, -w, 0, l,
-    // 片二：YZ 平面
-    0, -r, 0, 0, r, 0, 0, w, l,
-    0, -r, 0, 0, w, l, 0, -w, l,
-  ])
-  const g = new BufferGeometry()
-  g.setAttribute('position', new BufferAttribute(v, 3))
-  return g
-}
-
-/** 光暈開著時要不要取最大值（量測出口 `__muzzle` 可關，同一格比較加法） */
-export const MUZZLE_MAX = { on: true }
-
-/**
- * 固定槍、機載砲塔與地面連射武器共用的槍焰材質。
- *
- * - 光暈關著：加法混合
- * - 光暈開著（槍焰的推亮倍率大於 1）：混合取各通道最大值，與曳光彈相同。加法的話十字的兩片、
- *   槍焰與剛出膛的曳光彈疊在一起亮度相加，槍口的光暈成一大團；取最大值後只看最亮的那一層。
- *   最大值混合不吃混合係數，透明度要先乘進顏色
- *
- * 模式在每次繪製前照推亮倍率切換；混合模式不進著色器，切換不重編程式
- */
-export function createMuzzleMaterial(): MeshBasicMaterial {
-  const material = new MeshBasicMaterial({
-    color: 0xffffff, transparent: true, opacity: 0.95, fog: false,
-    depthWrite: false, blending: AdditiveBlending, side: DoubleSide, forceSinglePass: true,
-  })
-  material.blendEquation = MaxEquation
-  material.blendEquationAlpha = MaxEquation
-  material.blendSrc = OneFactor
-  material.blendDst = OneFactor
-  const max = { value: 0 }
-  material.onBeforeRender = (): void => {
-    const on = MUZZLE_MAX.on && GLOW_GAIN.muzzle.value > 1
-    max.value = on ? 1 : 0
-    material.blending = on ? CustomBlending : AdditiveBlending
-  }
-  material.onBeforeCompile = (s): void => {
-    injectGlowGain(s, 'muzzle')
-    // 透明度乘進顏色排在推亮之後：推亮的漸進要讀沒乘過的亮度
-    s.uniforms['uMuzzleMax'] = max
-    const src = s.fragmentShader
-    const main = src.search(/void\s+main\s*\(/)
-    const end = src.lastIndexOf('}')
-    s.fragmentShader = `${src.slice(0, main)}uniform float uMuzzleMax;\n${src.slice(main, end)}`
-      + `  if ( uMuzzleMax > 0.5 ) gl_FragColor.rgb *= gl_FragColor.a;\n${src.slice(end)}`
-  }
-  material.customProgramCacheKey = () => 'muzzle-glow-max'
-  return material
-}
-
 const UNIT_Z = new Vector3(0, 0, 1)
 /** 熱路徑的暫存。模組私有、每幀重用（熱路徑零配置） */
 const M = new Matrix4()
@@ -180,16 +69,13 @@ const E2 = new Vector3()
  * 位置，而畫面上的飛機畫在**內插後**的位置 —— 200 m/s 下差 0.83 m，
  * 槍焰會相對機身前後抖動接近一個機身長度（M7 spec §2.1）。
  *
- * 【幾何是十字而不是廣告板或錐】見 `crossFlare` 的註解。
+ * 形狀與材質見 `muzzleFlare.ts`。
  *
  * @param aircraftCapacity 最多幾架飛機。實例數是它乘上 `MAX_MOUNTS`
  */
 export function createMuzzles(aircraftCapacity: number): Muzzles<MuzzleSource> {
-  const geometry = crossFlare()
+  const geometry = flareGeometry()
 
-  // 【forceSinglePass】透明雙面預設分兩趟、每次繪製重算兩次 shader program。
-  // 加法與取最大值都與順序無關，一趟畫出來的像素相同。
-  // 【不吃霧】槍焰是自己發光的，見 `tracers.ts` 的材質
   const material = createMuzzleMaterial()
 
   const capacity = aircraftCapacity * MAX_MOUNTS
@@ -216,6 +102,7 @@ export function createMuzzles(aircraftCapacity: number): Muzzles<MuzzleSource> {
    * 正在被 GPU 讀的緩衝呼叫 `bufferSubData` 會強迫管線同步。
    */
   const wasLive = new Uint8Array(capacity)
+  const seedOf = createFlareSeeds(capacity)
 
   return {
     object,
@@ -260,12 +147,12 @@ export function createMuzzles(aircraftCapacity: number): Muzzles<MuzzleSource> {
           POS.copy(battery.mounts[i]!.position).applyQuaternion(q).add(p)
           // 朝向沿用匯聚幾何算好的射向，不另外定義一份
           mountDirection(battery, i, DIR).applyQuaternion(q)
+          POS.addScaledVector(DIR, -(battery.mounts[i]!.flashBack ?? 0))
           ROT.setFromUnitVectors(UNIT_Z, DIR)
           SCALE.set(t, t, t)
           M.compose(POS, ROT, SCALE)
           object.setMatrixAt(slot, M)
-          // 加法與取最大值都是顏色淡到黑就等於淡出，不必逐實例透明度
-          TINT.setRGB(t, t * 0.8, t * 0.45)
+          TINT.setRGB(t, seedOf(slot, t), 0)
           object.setColorAt(slot, TINT)
           wasLive[slot] = 1
           hiLive = slot
@@ -306,7 +193,7 @@ export function createMuzzles(aircraftCapacity: number): Muzzles<MuzzleSource> {
 }
 
 /**
- * 砲塔的槍焰 —— 與 `createMuzzles` 共用 `crossFlare()` 與同一份材質設定。
+ * 砲塔的槍焰 —— 與 `createMuzzles` 共用 `flareGeometry()` 與同一份材質設定。
  *
  * 【為什麼是另一個池而不是把容量加大】固定槍的池容量是
  * `架數 × MAX_MOUNTS`，砲塔是 `架數 × MAX_TURRETS`。硬塞進同一個池要嘛
@@ -320,11 +207,8 @@ export function createMuzzles(aircraftCapacity: number): Muzzles<MuzzleSource> {
  * @param aircraftCapacity 最多幾架飛機。實例數是它乘上 `MAX_TURRETS`
  */
 export function createTurretMuzzles(aircraftCapacity: number): Muzzles<TurretMuzzleSource> {
-  const geometry = crossFlare()
+  const geometry = flareGeometry()
 
-  // 【forceSinglePass】透明雙面預設分兩趟、每次繪製重算兩次 shader program。
-  // 加法與取最大值都與順序無關，一趟畫出來的像素相同。
-  // 【不吃霧】槍焰是自己發光的，見 `tracers.ts` 的材質
   const material = createMuzzleMaterial()
 
   const capacity = aircraftCapacity * MAX_TURRETS
@@ -350,6 +234,7 @@ export function createTurretMuzzles(aircraftCapacity: number): Muzzles<TurretMuz
    * 正在被 GPU 讀的緩衝呼叫 `bufferSubData` 會強迫管線同步。
    */
   const wasLive = new Uint8Array(capacity)
+  const seedOf = createFlareSeeds(capacity)
 
   return {
     object,
@@ -406,7 +291,7 @@ export function createTurretMuzzles(aircraftCapacity: number): Muzzles<TurretMuz
           SCALE.set(f, f, f)
           M.compose(POS, ROT, SCALE)
           object.setMatrixAt(slot, M)
-          TINT.setRGB(f, f * 0.8, f * 0.45)
+          TINT.setRGB(f, seedOf(slot, f), 0)
           object.setColorAt(slot, TINT)
           wasLive[slot] = 1
           hiLive = slot

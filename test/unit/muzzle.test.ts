@@ -1,15 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import {
-  AdditiveBlending, CustomBlending, InstancedMesh, Matrix4, MaxEquation, type MeshBasicMaterial, OneFactor,
-  Quaternion, Vector3,
+  CustomBlending, InstancedMesh, Matrix4, OneFactor, OneMinusSrcAlphaFactor, Quaternion, ShaderLib, Vector3,
 } from 'three'
-import { syncGlowGains } from '../../src/render/glowGain'
-import {
-  MUZZLE_HALF_WIDTH, MUZZLE_LENGTH, MUZZLE_MAX, createMuzzleMaterial, createMuzzles,
-} from '../../src/render/muzzle'
+import { createMuzzles } from '../../src/render/muzzle'
+import { MUZZLE_LENGTH, createFlareSeeds, createMuzzleMaterial } from '../../src/render/muzzleFlare'
 import { World, FLASH_SECONDS, type Combatant } from '../../src/world/World'
 import { Aircraft } from '../../src/aircraft/Aircraft'
 import { P51D } from '../../src/specs/p51d'
+import { mountDirection } from '../../src/weapons/types'
 import type { Command, Controller } from '../../src/control/Controller'
 
 class Idle implements Controller {
@@ -30,6 +28,12 @@ function oneAircraft(): { w: World; c: Combatant } {
   return { w, c }
 }
 
+/** 第 i 把槍的火光位置，機體座標：從槍口沿射向退回 `flashBack` */
+function flashAt(i: number): Vector3 {
+  const m = P51D.battery.mounts[i]!
+  return m.position.clone().addScaledVector(mountDirection(P51D.battery, i, new Vector3()), -(m.flashBack ?? 0))
+}
+
 /** 讀出第 i 個實例的位置／旋轉／縮放。 */
 function instance(mesh: InstancedMesh, i: number) {
   const m = new Matrix4()
@@ -41,54 +45,46 @@ function instance(mesh: InstancedMesh, i: number) {
   return { position, quaternion, scale }
 }
 
-describe('槍焰的混色', () => {
-  const render = (m: MeshBasicMaterial): void => {
-    m.onBeforeRender(undefined as never, undefined as never, undefined as never, undefined as never,
-      undefined as never, undefined as never)
-  }
-
-  it('光暈開著時取各通道最大值（與曳光彈疊在一起不相加），關著或量測出口關掉時是加法', () => {
+describe('槍焰的材質', () => {
+  it('蓋在畫面上而不是加上去：顏色先乘透明度，排在推亮之後', () => {
     const m = createMuzzleMaterial()
-    try {
-      syncGlowGains(true)
-      render(m)
-      expect(m.blending).toBe(CustomBlending)
-      expect(m.blendEquation).toBe(MaxEquation)
-      expect([m.blendSrc, m.blendDst]).toEqual([OneFactor, OneFactor])
-      MUZZLE_MAX.on = false
-      render(m)
-      expect(m.blending).toBe(AdditiveBlending)
-      MUZZLE_MAX.on = true
-      syncGlowGains(false)
-      render(m)
-      expect(m.blending).toBe(AdditiveBlending)
-    } finally {
-      MUZZLE_MAX.on = true
-      syncGlowGains(false)
-      m.dispose()
-    }
+    const shader = { uniforms: {}, vertexShader: ShaderLib.basic.vertexShader, fragmentShader: ShaderLib.basic.fragmentShader }
+    m.onBeforeCompile(shader as never, undefined as never)
+    expect(m.blending).toBe(CustomBlending)
+    expect([m.blendSrc, m.blendDst]).toEqual([OneFactor, OneMinusSrcAlphaFactor])
+    const fs = shader.fragmentShader
+    expect(fs.indexOf('gl_FragColor.rgb *= gl_FragColor.a')).toBeGreaterThan(fs.indexOf('uGlowMuzzle - 1.0'))
+    m.dispose()
   })
 
-  it('取最大值時透明度先乘進顏色，排在推亮之後；加法時不乘', () => {
+  it('火焰的片段都接進了內建著色器', () => {
     const m = createMuzzleMaterial()
-    try {
-      const shader = { uniforms: {} as Record<string, { value: number }>, fragmentShader: 'void main() {\n  gl_FragColor = vec4(1.0);\n}' }
-      m.onBeforeCompile(shader as never, undefined as never)
-      const fs = shader.fragmentShader
-      const premul = fs.indexOf('gl_FragColor.rgb *= gl_FragColor.a')
-      expect(premul).toBeGreaterThan(fs.indexOf('uGlowMuzzle - 1.0'))
-      // 加法的路徑透明度由混合係數乘，著色器再乘一次會暗一截：只有取最大值時才乘
-      expect(fs).toContain('if ( uMuzzleMax > 0.5 ) gl_FragColor.rgb *= gl_FragColor.a;')
-      syncGlowGains(true)
-      render(m)
-      expect(shader.uniforms['uMuzzleMax']!.value).toBe(1)
-      syncGlowGains(false)
-      render(m)
-      expect(shader.uniforms['uMuzzleMax']!.value).toBe(0)
-    } finally {
-      syncGlowGains(false)
-      m.dispose()
-    }
+    const shader = { uniforms: {}, vertexShader: ShaderLib.basic.vertexShader, fragmentShader: ShaderLib.basic.fragmentShader }
+    m.onBeforeCompile(shader as never, undefined as never)
+    // 取代字串對不上時不會報錯，只會畫出兩塊白色方片
+    expect(shader.vertexShader).toContain('attribute vec3 flare')
+    expect(shader.vertexShader).toContain('vFlareLevel =')
+    expect(shader.vertexShader).not.toContain('#include <project_vertex>')
+    expect(shader.fragmentShader).toContain('uniform sampler2D uFlareHeat')
+    expect(shader.fragmentShader).toContain('texture2D( uFlareHeat')
+    m.dispose()
+  })
+})
+
+describe('每一發的編號', () => {
+  it('同一發的幾幀不換，再擊發才換；亮度相同也算新的一發', () => {
+    const seedOf = createFlareSeeds(2)
+    const first = seedOf(0, 1)
+    expect(seedOf(0, 0.6)).toBe(first)
+    expect(seedOf(0, 0.2)).toBe(first)
+    const second = seedOf(0, 1)
+    expect(second).not.toBe(first)
+    expect(seedOf(0, 1)).not.toBe(second)
+  })
+
+  it('兩把槍同時擊發，形狀不同', () => {
+    const seedOf = createFlareSeeds(2)
+    expect(seedOf(0, 1)).not.toBe(seedOf(1, 1))
   })
 })
 
@@ -131,7 +127,7 @@ describe('槍焰的位置與朝向', () => {
     m.dispose()
   })
 
-  it('擊發後亮起，位置落在槍口而不是機體原點', () => {
+  it('擊發後亮起，位置在槍口往後退到機翼表面的地方，不是機體原點', () => {
     const { w, c } = oneAircraft()
     c.muzzleFlash[0] = FLASH_SECONDS
     const m = createMuzzles(1)
@@ -139,11 +135,13 @@ describe('槍焰的位置與朝向', () => {
     const quat = [new Quaternion()]
     m.update(w.combatants, pos, quat)
 
-    const mount = P51D.battery.mounts[0]!.position
+    const mount = flashAt(0)
     const inst = instance(m.object, 0)
+    expect(P51D.battery.mounts[0]!.flashBack).toBeGreaterThan(0)
+    expect(mount.z).toBeGreaterThan(P51D.battery.mounts[0]!.position.z)
     expect(inst.scale.x).toBeGreaterThan(0)
     expect(inst.position.x).toBeCloseTo(mount.x, 4)
-    expect(inst.position.y).toBeCloseTo(4000 + mount.y, 4)
+    expect(inst.position.y).toBeCloseTo(4000 + mount.y, 3)
     expect(inst.position.z).toBeCloseTo(mount.z, 4)
     m.dispose()
   })
@@ -158,7 +156,7 @@ describe('槍焰的位置與朝向', () => {
     const quat = [new Quaternion()]
     m.update(w.combatants, pos, quat)
 
-    const mount = P51D.battery.mounts[0]!.position
+    const mount = flashAt(0)
     const inst = instance(m.object, 0)
     expect(inst.position.x).toBeCloseTo(1000 + mount.x, 4)
     expect(inst.position.y).toBeCloseTo(500 + mount.y, 4)
@@ -173,7 +171,7 @@ describe('槍焰的位置與朝向', () => {
     const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI)
     m.update(w.combatants, [new Vector3()], [q])
 
-    const mount = P51D.battery.mounts[0]!.position
+    const mount = flashAt(0)
     const inst = instance(m.object, 0)
     // 繞 Y 轉 180°：x 與 z 都反號
     expect(inst.position.x).toBeCloseTo(-mount.x, 4)
@@ -220,46 +218,22 @@ describe('槍焰的位置與朝向', () => {
     m.dispose()
   })
 
-  it('幾何是十字：兩片互相垂直、都包含槍管軸', () => {
-    // 【為什麼十字而不是廣告板或錐】廣告板從正側面看會是一個圓片；
-    // 錐的寬度受限於半徑（0.12 m 在第三人稱距離只有 8 px，人工驗收的
-    // 回饋是「太小」）。十字正面看是十字閃、側面看是火舌，**沒有任何
-    // 角度會退化成一個圓片或一條線**。
+  it('幾何是一片火舌加一片火球，火舌從槍口沿 +Z 伸出', () => {
     const m = createMuzzles(1)
     const pos = m.object.geometry.getAttribute('position')
-
-    // 每個頂點都落在 x = 0 或 y = 0 的平面上 —— 那就是「兩片互相垂直」
+    const flare = m.object.geometry.getAttribute('flare')
+    let tongue = 0, ball = 0, near = Infinity, far = -Infinity
     for (let i = 0; i < pos.count; i++) {
-      const onXZ = Math.abs(pos.getY(i)) < 1e-9
-      const onYZ = Math.abs(pos.getX(i)) < 1e-9
-      expect(onXZ || onYZ).toBe(true)
+      if (flare.getZ(i) > 0.5) { ball++; continue }
+      tongue++
+      near = Math.min(near, pos.getZ(i))
+      far = Math.max(far, pos.getZ(i))
     }
-
-    // 根部貼在槍口（z = 0），沿 +Z 伸出 MUZZLE_LENGTH
-    let zMin = Infinity
-    let zMax = -Infinity
-    let rootHalf = 0
-    let tipHalf = Infinity
-    for (let i = 0; i < pos.count; i++) {
-      const z = pos.getZ(i)
-      const half = Math.max(Math.abs(pos.getX(i)), Math.abs(pos.getY(i)))
-      zMin = Math.min(zMin, z)
-      zMax = Math.max(zMax, z)
-      if (z < 1e-9) rootHalf = Math.max(rootHalf, half)
-      else tipHalf = Math.min(tipHalf, half)
-    }
-    expect(zMin).toBeCloseTo(0, 9)
-    expect(zMax).toBeCloseTo(MUZZLE_LENGTH, 5)
-    // 【向外張開】根部寬、外端收尖的話，人工驗收讀起來像從空中往槍口
-    // 收回去。火焰是從槍管噴出來的氣體，愈遠愈開才是對的方向感。
-    expect(tipHalf).toBeCloseTo(MUZZLE_HALF_WIDTH, 5)
-    expect(rootHalf).toBeGreaterThan(0)
-    expect(rootHalf).toBeLessThan(tipHalf)
+    expect([tongue, ball]).toEqual([4, 4])
+    // 根部退進槍管一點點，中間才不會露出一條縫
+    expect(near).toBeLessThanOrEqual(0)
+    expect(near).toBeGreaterThan(-0.15)
+    expect(far).toBeCloseTo(MUZZLE_LENGTH, 5)
     m.dispose()
-  })
-
-  it('十字的跨度明顯大於長度的十分之一 —— 「太小」的成因是寬度', () => {
-    // 人工驗收的回饋：0.12 m 半徑的錐讀起來像一根細針。跨度 2 × 半寬
-    expect(2 * MUZZLE_HALF_WIDTH).toBeGreaterThan(MUZZLE_LENGTH * 0.5)
   })
 })

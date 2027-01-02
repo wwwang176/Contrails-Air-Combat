@@ -2,15 +2,16 @@ import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, Quaternion, Vector3 } 
 import type { GroundTarget } from '../world/groundTargets'
 import { FLASH_SECONDS } from '../weapons/muzzleFlash'
 import { gunBarrelIndex } from '../weapons/gunMount'
-import { crossFlare, createMuzzleMaterial } from './muzzle'
+import { createFlareSeeds, createMuzzleMaterial, flareGeometry } from './muzzleFlare'
 import { groundGunMuzzleOf, readGroundGunMuzzle, type GroundGunSource } from './groundGunShots'
 
-/** 地面連射武器沿用戰鬥機的十字槍焰；每座一格，依累計發數輪替實際管口。 */
+/** 地面連射武器沿用戰鬥機的槍焰；每座一格，依累計發數輪替實際管口。 */
 export function createGroundMuzzles(sources: readonly GroundGunSource[], targets: readonly GroundTarget[]) {
-  const geometry = crossFlare()
+  const geometry = flareGeometry()
   const material = createMuzzleMaterial()
   const object = new InstancedMesh(geometry, material, sources.length)
   object.name = 'groundModels.muzzles'
+  const seedOf = createFlareSeeds(sources.length)
   object.frustumCulled = false
   object.instanceMatrix.setUsage(DynamicDrawUsage)
   object.count = 0
@@ -52,7 +53,7 @@ export function createGroundMuzzles(sources: readonly GroundGunSource[], targets
         scale.setScalar(f)
         matrix.compose(position, rotation, scale)
         object.setMatrixAt(k, matrix)
-        object.setColorAt(k, tint.setRGB(f, f * 0.8, f * 0.45))
+        object.setColorAt(k, tint.setRGB(f, seedOf(k, f), 0))
         hi = k
         touched = true
       }

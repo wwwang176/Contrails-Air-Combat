@@ -58,17 +58,18 @@ import { M2_BROWNING } from './sharedGuns'
  * `weapons/p51d.ts` 同一條理由。量測腳本是
  * `test/tools/f6f-hit.measure.ts`，`test/unit/hitbox.test.ts` 有一條
  * 跨模組測試守住「每個槍口都在自己的機翼命中盒內」。
+ * 第四格是 `flashBack`（槍管伸出前緣多少），見 `weapons/types.ts`。
  */
-const STATIONS: readonly (readonly [number, number, number])[] = [
-  [2.24, -0.31, -0.85],
-  [2.62, -0.26, -0.69],
-  [3.00, -0.21, -0.53],
+const STATIONS: readonly (readonly [number, number, number, number])[] = [
+  [2.24, -0.31, -0.85, 0.26],
+  [2.62, -0.26, -0.69, 0.13],
+  [3.00, -0.21, -0.53, 0.00],
 ]
 
 const MOUNTS: Mount[] = []
-for (const [x, y, z] of STATIONS) {
-  MOUNTS.push({ weapon: M2_BROWNING, position: new Vector3(x, y, z) })
-  MOUNTS.push({ weapon: M2_BROWNING, position: new Vector3(-x, y, z) })
+for (const [x, y, z, flashBack] of STATIONS) {
+  MOUNTS.push({ weapon: M2_BROWNING, position: new Vector3(x, y, z), flashBack })
+  MOUNTS.push({ weapon: M2_BROWNING, position: new Vector3(-x, y, z), flashBack })
 }
 
 export const F6F5_BATTERY: Battery = {

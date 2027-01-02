@@ -62,7 +62,7 @@ import { createCameraSmoke } from './render/cameraSmoke'
 import { boardRevealed, timeScale } from './battle/mission'
 import { advancePropBlur } from './render/propBlur'
 import { TRACER_GLOW, createTracers } from './render/tracers'
-import { MUZZLE_MAX, createMuzzles, createTurretMuzzles } from './render/muzzle'
+import { createMuzzles, createTurretMuzzles } from './render/muzzle'
 import { createTurretBarrels } from './render/turretBarrels'
 import { createSparks } from './render/sparks'
 import { createBulletHoles } from './render/bulletHoles'
@@ -2974,12 +2974,6 @@ if (initialRecoveryFailure !== null) {
   if (next !== undefined) Object.assign(ctx.hdr.exposure.params, next)
   const [adapted, factor, baseline] = ctx.hdr.exposure.read()
   return { ...ctx.hdr.exposure.params, adapted, factor, baseline, on: ctx.hdr.options.autoExposure }
-}
-
-/** 槍焰在光暈開著時取最大值（**量測出口**）：給 false 改回加法，同一格比較。回傳目前的值 */
-;(window as unknown as Record<string, unknown>)['__muzzle'] = (max?: boolean) => {
-  if (max !== undefined) MUZZLE_MAX.on = max
-  return MUZZLE_MAX.on
 }
 
 /**
