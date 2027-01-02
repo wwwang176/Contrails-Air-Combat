@@ -9,12 +9,15 @@ import { createVehicleDustEmission } from './groundVehicleDust'
 export { TRACK_DUST_EVERY } from './groundVehicleDust'
 import { createTracers } from './tracers'
 import { createGroundShellPool } from './groundShellPool'
-import { FIRE_SECONDS, type FirePuffFn } from './shipFires'
+import { FIRE_SECONDS } from './shipFires'
 import { solveArc, type ArcShot } from './arc'
 import { createArcTrails } from './arcTrails'
 import { hash01 } from '../core/hash'
 import { burstTimesBetween, shotTimesBetween } from './groundBattleSchedule'
 import { groundCannonScale, muzzleKindOf, type MuzzleKind } from './muzzleBlast'
+
+/** 久燒的煙在這裡再冒一次，每 `BURN_EVERY` 秒叫一次。`age` 是這一處已經燒了幾秒 */
+export type LongBurnFn = (x: number, y: number, z: number, age: number) => void
 
 export interface GroundCannonEffects {
   muzzle(index: number, position: Vector3, direction: Vector3): boolean
@@ -76,12 +79,21 @@ const MISS_FAR = 25
 
 /** 長燒的煙每隔幾秒補一朵火 */
 export const BURN_EVERY = 0.3
+/** 卡片上的煙柱開場時已經燒了多久，s：一開場就是長成的，不從地面長起來 */
+const SMOKE_AGE = 60
+/** 殘骸在地面火燒完之前幾秒就開始報：晚了的話柱子先熄掉，同一處會再開一根疊上去 */
+const HANDOVER = 1
 
 /**
  * 殘骸冒煙的單位：只有坦克。砲位、步兵、卡車也冒的話火點多到幾十處，
  * 而地面火的池子是照一次轟炸的量訂的
  */
 export const BURNS: ReadonlySet<GroundUnitId> = new Set<GroundUnitId>(['panzer4', 'tiger', 'tank', 'tankDug'])
+
+/** 開場就燒著的殘骸：煙整段由地面戰冒，不另外點地面火 */
+export function burnsFromStart(t: Pick<GroundTarget, 'killAt' | 'unit'>): boolean {
+  return t.killAt === 0 && BURNS.has(t.unit.id)
+}
 
 /**
  * 殘骸在地面火（`FIRE_SECONDS`）之後再冒煙多久，s。到了就不再補煙，已經噴出去的煙自己散盡：
@@ -244,7 +256,7 @@ function gunSmokeColor(_t: number, out: Color): void {
 }
 
 /**
- * @param burn 長燒的煙。與地面火同一份配方（`main.ts` 的 `emitFirePuff`）
+ * @param burn 長燒的煙。立體煙柱或平面的火由呼叫端選（`main.ts` 的 `burnLong`）
  * @param smokeTexture 塵土的不透明度貼圖，與爆炸的塵土同一張
  * @param impact 小爆炸，世界座標：迫擊砲彈落地、戰車與反坦克砲的砲彈擊中目標時放。**與炸彈同一份
  *   火球與粒子的配方，只是縮小**（`main.ts` 的 `emitMortarBlast`）；省略 = 沒有表現
@@ -255,14 +267,16 @@ function gunSmokeColor(_t: number, out: Color): void {
  *   那一套土柱（`render/dirtImpact.ts`）。省略 = 一小團塵土。**熱路徑：呼叫端不配置**
  * @param bulletLanded 步兵的槍彈打偏、落地時呼叫，落點在地面上；塵土照揚，遊戲接的是彈著聲。
  *   **熱路徑：呼叫端不配置**
+ * @param shelled 遠處砲兵的一發落在無人地帶。回 true = 呼叫端已經放了土柱；回 false 或省略 = 這裡揚一柱塵土
  */
 export function createGroundBattle(
-  theater: MissionTheater, burn: FirePuffFn, smokeTexture?: Texture,
+  theater: MissionTheater, burn: LongBurnFn, smokeTexture?: Texture,
   impact: (x: number, y: number, z: number) => void = () => {},
   fired: (unit: GroundUnitId, x: number, y: number, z: number, index: number) => void = () => {},
   landed?: (x: number, y: number, z: number) => void,
   cannon?: GroundCannonEffects,
   bulletLanded?: (x: number, y: number, z: number) => void,
+  shelled: (x: number, y: number, z: number) => boolean = () => false,
 ): GroundBattle {
   const shooters = new Set<GroundUnitId>(theater.shooters)
   const isTarget = (id: GroundUnitId): boolean => shooters.has(id)
@@ -563,10 +577,12 @@ export function createGroundBattle(
           const x = art.x + a * art.across.x + b * art.along.x
           const z = art.z + a * art.across.z + b * art.along.z
           const y = groundAt(x, z)
-          // 【比照實比例大】從 1.5～2 km 往下看要讀得出是一柱土
-          flash.emit(x, y + 1, z, 0, 0, 0, 3)
-          for (let k = 0; k < 6; k++) {
-            dust.emit(x, y + 1, z, (hash01(seed + k) - 0.5) * 8, 8 + k * 3, (hash01(seed + k + 9) - 0.5) * 8, 2.2)
+          if (!shelled(x, y, z)) {
+            // 【比照實比例大】從 1.5～2 km 往下看要讀得出是一柱土
+            flash.emit(x, y + 1, z, 0, 0, 0, 3)
+            for (let k = 0; k < 6; k++) {
+              dust.emit(x, y + 1, z, (hash01(seed + k) - 0.5) * 8, 8 + k * 3, (hash01(seed + k + 9) - 0.5) * 8, 2.2)
+            }
           }
         }
       }
@@ -576,14 +592,16 @@ export function createGroundBattle(
       burnClock -= frameDt
       if (burnClock <= 0) {
         burnClock += BURN_EVERY
-        for (const p of theater.smokes ?? []) burn(p.x, groundAt(p.x, p.z), p.z)
+        for (const p of theater.smokes ?? []) burn(p.x, groundAt(p.x, p.z), p.z, SMOKE_AGE)
         for (let s = 0; s < targets.length; s++) {
           const t = targets[s]!
           if (t.alive || t.dormant || t.arrived || !BURNS.has(t.unit.id)) continue
           if (diedAt[s]! < 0) diedAt[s] = t.scripted ? t.killAt : time
           const since = time - diedAt[s]!
-          if (since < FIRE_SECONDS || since >= FIRE_SECONDS + WRECK_SMOKE_SECONDS) continue
-          burn(t.position.x, t.position.y, t.position.z)
+          // 開場殘骸沒有地面火（`emitGroundKills` 略過它），從第一刻就由這裡冒，而且一開場就是長成的
+          const opened = burnsFromStart(t)
+          if ((!opened && since < FIRE_SECONDS - HANDOVER) || since >= FIRE_SECONDS + WRECK_SMOKE_SECONDS) continue
+          burn(t.position.x, t.position.y, t.position.z, opened ? since + SMOKE_AGE : since)
         }
       }
 

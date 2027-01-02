@@ -265,7 +265,7 @@ describe('音效的戰鬥事件接線', () => {
     expect(bullet).toContain('battleAudioCues.noteWaterHits(bulletLanding)')
     expect(bullet.indexOf('battleAudioCues.noteWaterHits(bulletLanding)')).toBeLessThan(bullet.indexOf('clearImpacts(bulletLanding)'))
     expect(ALL).toContain('landed: onShellLanded, bulletLanded: onBulletLanded,')
-    expect(SCENERY).toMatch(/createGroundBattle\(theater, assets\.burn, assets\.smokeTexture,\s*assets\.impact, assets\.fired, assets\.landed, cannon, assets\.bulletLanded\)/)
+    expect(SCENERY).toMatch(/createGroundBattle\(theater, assets\.burn, assets\.smokeTexture,\s*assets\.impact, assets\.fired, assets\.landed, cannon, assets\.bulletLanded, assets\.shelled\)/)
     expect(body('function playFrame(', CUES)).toContain('playGroundFireHits(elapsed)')
   })
 
@@ -334,9 +334,9 @@ describe('音效的戰鬥事件接線', () => {
    * 症狀是戰車與反坦克砲整場無聲，而且不報錯。
    */
   it('地面戰的砲口聲：回呼排進佇列，playCannons 播完才清', () => {
-    expect(ALL).toContain('burn: emitFirePuff, impact: onGroundImpact, fired: noteGroundShot')
+    expect(ALL).toContain('burn: burnLong, impact: onGroundImpact, fired: noteGroundShot')
     expect(ALL).toContain('battleScenery.rebuild(world, pendingMission?.battle.theater, battle.cfg.groundLivery, pendingMission?.battle.ambientFog)')
-    expect(SCENERY).toMatch(/createGroundBattle\(theater, assets\.burn, assets\.smokeTexture,\s*assets\.impact, assets\.fired, assets\.landed, cannon, assets\.bulletLanded\)/)
+    expect(SCENERY).toMatch(/createGroundBattle\(theater, assets\.burn, assets\.smokeTexture,\s*assets\.impact, assets\.fired, assets\.landed, cannon, assets\.bulletLanded, assets\.shelled\)/)
     expect(ALL).toContain('const cannonAudio = createCannonAudio(audio, audioEar)')
     expect(ALL).toContain('const noteGroundShot = cannonAudio.noteGroundShot')
     const note = body('function noteGroundShot(', CANNONS)

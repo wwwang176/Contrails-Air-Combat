@@ -4,12 +4,11 @@ import type { FogExp2, Scene, Texture } from 'three'
 import type { World } from '../world/World'
 import type { MissionAmbientFog, MissionTheater } from '../battle/missions/types'
 import type { GroundLivery, GroundUnitId } from '../specs/ground'
-import type { FirePuffFn } from './shipFires'
 import type { createShipModels, ShipModels } from './ships'
 import type { createShipWakes, ShipWakes } from './shipWakes'
 import type { createGroundModels, GroundModels } from './groundTargets'
 import type { createSearchlights, Searchlights } from './searchlights'
-import type { createGroundBattle, GroundBattle } from './groundBattle'
+import type { createGroundBattle, GroundBattle, LongBurnFn } from './groundBattle'
 import type { createBalloonModels, BalloonModels } from './balloons'
 import { battleFogTint, clearBattleFog, setBattleFog } from './heightFog'
 import { createGroundVehicleDust } from './groundVehicleDust'
@@ -21,12 +20,15 @@ export interface BattleSceneryAssets {
   /** 共用貼圖由應用程式持有，不由場次釋放。 */
   glareTexture: Texture
   smokeTexture: Texture
-  burn: FirePuffFn
+  /** 戰場上久燒的煙（`createGroundBattle` 的 `burn`） */
+  burn: LongBurnFn
   impact(x: number, y: number, z: number): void
   /** 地面戰開一發（`createGroundBattle` 的 `fired`）；`index` 是開砲那一台的序號 */
   fired(unit: GroundUnitId, x: number, y: number, z: number, index: number): void
   /** 戰車與反坦克砲打偏、砲彈落地（`createGroundBattle` 的 `landed`） */
   landed(x: number, y: number, z: number): void
+  /** 遠處砲兵的落彈（`createGroundBattle` 的 `shelled`） */
+  shelled?(x: number, y: number, z: number): boolean
   /** 步兵的槍彈打偏落地（`createGroundBattle` 的 `bulletLanded`） */
   bulletLanded(x: number, y: number, z: number): void
   /** 防空砲與直射砲的模型管口、方向及視覺尺度。 */
@@ -107,7 +109,7 @@ export function createBattleScenery(
       const cannon = state.groundModels !== null && assets.gunFired !== undefined
         ? { muzzle: state.groundModels.muzzle, fire: assets.gunFired } : undefined
       state.groundBattle = builders.createGroundBattle(theater, assets.burn, assets.smokeTexture,
-        assets.impact, assets.fired, assets.landed, cannon, assets.bulletLanded)
+        assets.impact, assets.fired, assets.landed, cannon, assets.bulletLanded, assets.shelled)
       for (const o of state.groundBattle.objects) scene.add(o)
       if (theater.haze !== undefined) {
         setBattleFog({ ...theater.haze, tint: battleFogTint((scene.fog as FogExp2).color, theater.fogColor) })

@@ -1028,11 +1028,15 @@ const onBulletLanded = (x: number, y: number, z: number): void => {
  * **在模組層建一次** —— 幀迴圈裡宣告閉包是每幀一次配置。
  */
 const emitFirePuff = createFirePuff(BLAST_POOLS, shipFireSmoke)
+/** 戰場上久燒的煙：立體的開著就接到煙柱，否則放平面的一朵。**在模組層建一次**，理由同上 */
+const burnLong = (x: number, y: number, z: number, age: number): void => {
+  if (!solid.smolder(x, y, z, age)) emitFirePuff(x, y, z)
+}
 const reelFireColumns = createReelFireColumns(BLAST_POOLS, reelFireSmoke)
 const battleScenery = createBattleScenery(ctx.scene, {
-  glareTexture, smokeTexture, burn: emitFirePuff, impact: onGroundImpact, fired: noteGroundShot,
+  glareTexture, smokeTexture, burn: burnLong, impact: onGroundImpact, fired: noteGroundShot,
   landed: onShellLanded, bulletLanded: onBulletLanded,
-  gunFired: blastPresentation.emitMuzzleBlast,
+  gunFired: blastPresentation.emitMuzzleBlast, shelled: blastPresentation.emitShelling,
 }, {
   createShipModels, createShipWakes, shipFoamTexture, createGroundModels,
   createSearchlights, createGroundBattle, createBalloonModels,
@@ -1065,8 +1069,9 @@ const stepEffects = createEffectStepper({
  * 燒著往下掉的氣球放一朵火。與殘骸的引擎火同一份小號配方，但不吸附錨點 ——
  * 氣球的位置每幀由 `render/balloons.ts` 給。**在模組層建一次**，理由同上。
  */
-const burnBalloon = (x: number, y: number, z: number): void => {
-  emitWreckFirePuff(x, y, z)
+const burnBalloon = (x: number, y: number, z: number, index: number): void => {
+  if (solid.balloon(index, x, y, z)) emitWreckFlame(x, y, z)
+  else emitWreckSmoke(x, y, z)
 }
 
 /**

@@ -47,6 +47,10 @@ const TRAIL_HOLD = 0.4, TRAIL_SLOW = 12
 export const TRAIL_LIFE = 10, TRAIL_THIN = 0.7
 /** 還在飛的受損飛機：同時幾架、拖的煙是殘骸的幾倍粗、多濃 */
 const PLUMES = 64, PLUME_WIDTH = 0.35, PLUME_STRENGTH = 0.6
+/** 砲彈命中、砲位被毀這種小爆炸：多遠以內用立體的，m */
+const SMALL_REACH = 2500
+/** 燒著往下掉的氣球：同時幾顆、多久沒再報就收掉，s */
+const BALLOONS = 32, BALLOON_HOLD = 0.5
 /** 煙囪與冷卻塔的白煙柱大小 */
 const CHIMNEY = 0.6, TOWER = 0.9
 
@@ -163,12 +167,23 @@ export function createSolidEffects(d: SolidEffectsDeps) {
     }
   }
 
+  // 燒著往下掉的氣球：每一顆用哪一條、還能撐幾秒
+  const balloonOf = new Int16Array(BALLOONS).fill(-1), balloonHeld = new Float64Array(BALLOONS)
+
+  function stepBalloons(p: Parts, dt: number): void {
+    for (let i = 0; i < BALLOONS; i++) {
+      if (balloonOf[i]! < 0 || (balloonHeld[i]! -= dt) > 0) continue
+      p.trails.stop(balloonOf[i]!)
+      balloonOf[i] = -1
+    }
+  }
+
   // 白煙柱：廠區的煙囪開場就在冒，不必從頭長起來。`steamOf` 是每個地面目標的那一根
   let stacks = false
   const steamOf: number[] = []
 
   function reset(): void {
-    trailOf.fill(-1); held.fill(0); slow.fill(0); plumeOf.fill(-1); fed.fill(0)
+    trailOf.fill(-1); held.fill(0); slow.fill(0); plumeOf.fill(-1); fed.fill(0); balloonOf.fill(-1)
     stacks = false
     steamOf.length = 0
     if (parts === null) return
@@ -217,7 +232,7 @@ export function createSolidEffects(d: SolidEffectsDeps) {
     step(dt: number): void {
       const p = on()
       if (p === null) return
-      stepTrails(p, dt); stepPlumes(p, dt)
+      stepTrails(p, dt); stepPlumes(p, dt); stepBalloons(p, dt)
       p.volume.step(dt); p.bullets.step(dt); p.trails.step(dt)
     },
     reset,
@@ -236,6 +251,30 @@ export function createSolidEffects(d: SolidEffectsDeps) {
     fire: { burst(...a: Parameters<FireClouds['burst']>): void { const p = on(); if (p !== null) p.volume.fire(...a); else d.fireClouds.burst(...a) } } satisfies Pick<FireClouds, 'burst'>,
     /** 炸彈落地掀起的土 */
     soil: { burst(...a: Parameters<FireClouds['burst']>): void { const p = on(); if (p !== null) p.volume.burst(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]); else d.dirtBursts.burst(...a) } } satisfies Pick<FireClouds, 'burst'>,
+
+    /** 小爆炸（砲彈命中、砲位被毀）。太遠或立體的沒開回 false，呼叫端放平面的 */
+    small(x: number, y: number, z: number, radius: number): boolean {
+      const p = on()
+      if (p === null || (x - d.eye.x) ** 2 + (y - d.eye.y) ** 2 + (z - d.eye.z) ** 2 > SMALL_REACH * SMALL_REACH) return false
+      p.volume.pop(x, y, z, radius, ++seed)
+      return true
+    },
+
+    /** 久燒的煙柱，每隔一小段時間報一次（見 `VolumeFires` 的 `keep`）。回 false 時呼叫端放平面的 */
+    smolder(x: number, y: number, z: number, age: number): boolean {
+      const p = on()
+      return p !== null && p.fires.keep(x, y, z, age)
+    },
+
+    /** 第 `i` 顆氣球燒著往下掉，(x, y, z) 是現在的位置。回 false 時呼叫端放平面的煙 */
+    balloon(i: number, x: number, y: number, z: number): boolean {
+      const p = on()
+      if (p === null || i < 0 || i >= BALLOONS) return false
+      if (balloonOf[i]! < 0) balloonOf[i] = p.trails.start()
+      balloonHeld[i] = BALLOON_HOLD
+      p.trails.advance(balloonOf[i]!, x, y, z, 1)
+      return true
+    },
 
     /** 炸彈或魚雷在水裡炸開的水柱。`scale` 是相對基準彈的尺度。回 false 時呼叫端放平面的 */
     splash(x: number, y: number, z: number, scale: number, torpedo: boolean, n: number): boolean {

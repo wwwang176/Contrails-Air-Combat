@@ -13,9 +13,9 @@ describe('迫擊砲彈落地的爆炸', () => {
   it('用 mortarBlast 的配方，接到地面戰的落地回呼', () => {
     expect(PRESENTATION).toContain("import { MORTAR_BLAST } from './mortarBlast'")
     expect(MAIN).toContain("import { MORTAR_BLAST_SCALE } from './render/mortarBlast'")
-    expect(MAIN).toContain('burn: emitFirePuff, impact: onGroundImpact, fired: noteGroundShot')
+    expect(MAIN).toContain('burn: burnLong, impact: onGroundImpact, fired: noteGroundShot')
     expect(MAIN).toContain('battleScenery.rebuild(world, pendingMission?.battle.theater, battle.cfg.groundLivery, pendingMission?.battle.ambientFog)')
-    expect(SCENERY).toMatch(/createGroundBattle\(theater, assets\.burn, assets\.smokeTexture,\s*assets\.impact, assets\.fired, assets\.landed, cannon, assets\.bulletLanded\)/)
+    expect(SCENERY).toMatch(/createGroundBattle\(theater, assets\.burn, assets\.smokeTexture,\s*assets\.impact, assets\.fired, assets\.landed, cannon, assets\.bulletLanded, assets\.shelled\)/)
     const at = PRESENTATION.indexOf('const emitMortarBlast')
     expect(at).toBeGreaterThan(0)
     const body = PRESENTATION.slice(at, PRESENTATION.indexOf('\n}\n', at))

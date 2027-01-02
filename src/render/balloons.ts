@@ -72,12 +72,12 @@ export interface BalloonModels {
    *
    * @param dt      畫面時間，s —— 掉落與火都是純裝飾
    * @param groundAt 那一點的地面或海面高度（掉到那裡就不畫）
-   * @param onBurn  燒著的氣球在 (x, y, z) 放一朵火
+   * @param onBurn  第 `index` 顆燒著的氣球在 (x, y, z) 放一朵火
    */
   update(
     balloons: readonly BalloonVisualState[], dt: number,
     groundAt: (x: number, z: number) => number,
-    onBurn: (x: number, y: number, z: number) => void,
+    onBurn: (x: number, y: number, z: number, index: number) => void,
   ): void
   dispose(): void
 }
@@ -152,7 +152,7 @@ export function createBalloonModels(balloons: readonly BalloonVisualState[]): Ba
         burn[i] = burn[i]! - dt
         if (burn[i]! <= 0) {
           burn[i] = BURN_PERIOD
-          onBurn(C.x, C.y, C.z)
+          onBurn(C.x, C.y, C.z, i)
         }
       }
       attr.needsUpdate = true

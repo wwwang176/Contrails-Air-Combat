@@ -67,6 +67,8 @@ const BOW = 0.6
 const MOST_LEAN = 1.1
 /** 前一半是高砲炸開、後一半是砲口噴火：從第幾格開始、資料播幾秒、幾秒開始散、幾秒散完、開頭放多慢（愈小，火球留得愈久） */
 const PUFFS = [{ from: 0, play: 5, thin: 1.8, life: 6.5, curve: 1.45 }, { from: 20, play: 3.5, thin: 0.4, life: 3.4, curve: 1.45 }] as const
+/** 小爆炸（砲彈命中、砲位被毀）：幾秒開始散、幾秒散完。一場地面戰每幾秒就有一發，散得跟炸彈一樣慢的話會一直疊著 */
+const SMALL = { thin: 1.3, life: 4.5 } as const
 /** 持續燃燒的火：火源一顆接一顆冒出空中爆炸那種火球，燒黑之後併進煙柱。每隔幾秒一顆、幾秒開始散、幾秒散完、從第幾秒的樣子開始（更早是一片白光）、火球大小的倍率。隨時有好幾顆疊著，火才會一直翻滾 */
 const FLAME = { wide: 0.7, every: 0.5, thin: 1.5, life: 2.7, from: 0.32 } as const
 /** 黑煙柱：火源一朵接一朵吐出剛燒黑的爆炸雲，往上飄、越飄越大。每隔幾秒一朵、剛冒出來多寬（大小 1，要跟火球燒完時一樣，不然火與煙接不起來）、
@@ -596,7 +598,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
   const screen = new Mesh(new PlaneGeometry(2, 2), material)
   screen.frustumCulled = false
   const slots = Array.from({ length: CAPACITY }, () => ({
-    at: new Vector3(), going: new Vector3(), kind: DIRT, size: 0, tall: 1, yaw: 0, seed: 0, pace: 1, age: Infinity, far: 0, puff: -1, flame: false, cloud: 0, root: 0, crowded: 0, dive: 0, shade: 0, was: new Float64Array(5), drawn: -1,
+    at: new Vector3(), going: new Vector3(), kind: DIRT, size: 0, tall: 1, yaw: 0, seed: 0, pace: 1, age: Infinity, far: 0, puff: -1, flame: false, small: false, cloud: 0, root: 0, crowded: 0, dive: 0, shade: 0, was: new Float64Array(5), drawn: -1,
   }))
   /** 燒著的火點與煙囪。`burn` 秒後熄掉，煙從底部往上收。`flow` 是煙沿著柱子已經走了幾秒，走得比 `age` 忽快忽慢，斜的走得快 */
   const columns = Array.from({ length: COLUMNS }, () => ({ at: new Vector3(), kind: COLUMN, size: 0, yaw: 0, seed: 0, age: Infinity, flow: 0, pace: 1, burn: 0, wait: 0, puffs: 0, due: 0, hurry: 1, far: 0, leanX: 0, leanZ: 0 }))
@@ -715,7 +717,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
 
   function writeSlot(camera: Camera, s: typeof slots[number], n: number): boolean {
     const look = kinds[s.kind]!, wide = metas[s.kind]!.radius, high = metas[s.kind]!.centre
-    const puff = PUFFS[s.puff], fade = s.flame ? FLAME : puff, begin = s.cloud > 0 ? s.cloud * CLOUD.thin : fade?.thin ?? THIN_FROM[s.kind]!, end = s.cloud > 0 ? s.cloud : fade?.life ?? LIFE[s.kind]!, late = Math.max(s.crowded / CROWD.fade, (s.age - begin) / (end - begin))
+    const puff = PUFFS[s.puff], fade = s.flame ? FLAME : s.small ? SMALL : puff, begin = s.cloud > 0 ? s.cloud * CLOUD.thin : fade?.thin ?? THIN_FROM[s.kind]!, end = s.cloud > 0 ? s.cloud : fade?.life ?? LIFE[s.kind]!, late = Math.max(s.crowded / CROWD.fade, (s.age - begin) / (end - begin))
     const frame = s.cloud > 0 ? (F - 1) * (CLOUD.from + (CLOUD.to - CLOUD.from) * (s.age / s.cloud) ** 0.7) : puff ? puff.from + (PUFF_FRAMES - 1.01) * Math.min(1, s.age / puff.play) ** (1 / puff.curve) : (F - 1) * Math.min(1, s.age * s.pace / PLAY) ** (1 / CURVE)
     const i = Math.floor(frame), j = Math.min(F - 1, i + 1), reach = wide[i]! + (wide[j]! - wide[i]!) * (frame - i)
     // 火源的火球從頭到尾照一條曲線邊升邊脹；照資料的大小走會先停一下、再脹第二次
@@ -811,7 +813,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
     kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, delay: number, seed: number,
   ): void {
     const s = slots[next]!
-    s.drawn = -1; s.dive = 0; s.puff = -1; s.flame = false; s.cloud = 0; s.crowded = 0; s.shade = 0; s.kind = kind; s.at.set(x, y, z); s.going.set(vx, vy, vz)
+    s.drawn = -1; s.dive = 0; s.puff = -1; s.flame = false; s.small = false; s.cloud = 0; s.crowded = 0; s.shade = 0; s.kind = kind; s.at.set(x, y, z); s.going.set(vx, vy, vz)
     s.size = size; s.tall = kind === FIRE || kind === PUFF ? 1 : 0.85 + hash01(seed * 5 + 6) * 0.35; s.yaw = hash01(seed * 5 + 1) * Math.PI * 2
     s.seed = hash01(seed * 5 + 2) * 7; 
     // 各團燒的快慢不同，不會整片一起熄
@@ -1099,7 +1101,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
       if (onto) y += radius * 0.3
       emit(FIRE, x, y, z, vx, vy, vz, radius * 2, 0, seed * 17)
       let airborne = 0
-      for (const s of slots) if (s.kind === FIRE && !s.flame && s.cloud === 0 && s.age !== Infinity) airborne++
+      for (const s of slots) if (s.kind === FIRE && !s.flame && !s.small && s.cloud === 0 && s.age !== Infinity) airborne++
       const lobes = airborne <= FEWER ? LOBES : airborne <= FEWEST ? 2 : 1
       for (let k = 0; k < lobes; k++) {
         const s = seed * 17 + k + 1
@@ -1108,6 +1110,12 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         emit(FIRE, x + DIR.x * radius * 0.15, y + DIR.y * radius * 0.15, z + DIR.z * radius * 0.15,
           vx + DIR.x * v, vy + DIR.y * v, vz + DIR.z * v, radius * 2 * (0.42 + 0.3 * hash01(s * 7 + 5)), hash01(s * 7 + 7) * 0.12, s)
       }
+    },
+    /** 小爆炸：只有一團、散得快，也不讓真正的爆炸因為它少甩幾團。炸在表面上 */
+    pop(x: number, y: number, z: number, radius: number, seed: number): void {
+      const s = slots[next]!
+      emit(FIRE, x, y + radius * 0.3, z, 0, 0, 0, radius * 2, 0, seed * 17)
+      s.small = true
     },
     /** 高砲的一朵黑煙：往四面刺出去，之後掛在原地。`radius` 是散開後的半徑，m */
     flak(x: number, y: number, z: number, radius: number, seed: number, late = 0): void {
@@ -1156,7 +1164,7 @@ uniform highp sampler3D uDensity; uniform highp sampler3D uLight; uniform highp 
         if (s.age === Infinity) continue
         s.age += dt
         if (s.puff === 0) flakAlive++
-        if (s.age >= (s.cloud > 0 ? s.cloud : s.flame ? FLAME.life : PUFFS[s.puff]?.life ?? LIFE[s.kind]!)) { s.age = Infinity; continue }
+        if (s.age >= (s.cloud > 0 ? s.cloud : s.flame ? FLAME.life : s.small ? SMALL.life : PUFFS[s.puff]?.life ?? LIFE[s.kind]!)) { s.age = Infinity; continue }
         if (s.flame) {
           // 火貼著火源、跟著船走；燒成黑煙之後才沿著煙柱的方向離開
           const c = columns[s.root]!, up = s.going.y * Math.max(0, s.age) ** 1.8

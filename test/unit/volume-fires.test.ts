@@ -72,6 +72,23 @@ describe('火點接到立體煙柱', () => {
     expect(s.at[0]![3]!).toBeCloseTo(10, 1)
   })
 
+  it('久燒的煙一直報就一直燒，附近有火點的柱子就接著用；沒再報才熄', () => {
+    const s = setup()
+    lightGroundFire(s.ground, 0, 0, 0)
+    s.fires.sync([], 0.1)
+    s.ground.live[0] = 0
+    for (let i = 0; i < 100; i++) { if (i % 3 === 0) expect(s.fires.keep(3, 0, 0, 60)).toBe(true); s.fires.sync([], 0.1); expect(s.fed[0]).toBeGreaterThan(0) }
+    expect(s.at.length).toBe(1)
+    for (let i = 0; i < 30; i++) s.fires.sync([], 0.1)
+    expect(s.fed[0]).toBe(0)
+  })
+
+  it('柱子用完就回報要放平面的', () => {
+    const s = setup(1)
+    expect(s.fires.keep(0, 0, 0, 0)).toBe(true)
+    expect(s.fires.keep(500, 0, 0, 0)).toBe(false)
+  })
+
   it('換一場之後不記得上一場的柱子', () => {
     const s = setup()
     lightGroundFire(s.ground, 0, 0, 0)

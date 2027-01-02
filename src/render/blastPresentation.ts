@@ -13,6 +13,7 @@ import {
   AIR_BLAST, BOMB_BLAST_SIZE, GUN_LOST_BLAST, LAND_BLAST, TORPEDO_BLAST, WATER_BLAST,
   blastFireRadius, emitBlast, scaleBlast, type BlastParams, type BlastPools,
 } from './blast'
+import { burnsFromStart } from './groundBattle'
 import { MORTAR_BLAST } from './mortarBlast'
 import type { MuzzleKind, createMuzzleBlast } from './muzzleBlast'
 import type { SolidEffects } from './solidEffects'
@@ -37,7 +38,7 @@ export interface BlastPresentationPools {
   readonly fireClouds: Pick<FireClouds, 'burst'>
   readonly dirtBursts: Pick<FireClouds, 'burst'>
   /** 立體的爆炸。省略 = 一律平面的 */
-  readonly solid?: Pick<SolidEffects, 'active' | 'splash' | 'muzzle'>
+  readonly solid?: Pick<SolidEffects, 'active' | 'splash' | 'muzzle' | 'small'>
 }
 
 /**
@@ -72,6 +73,12 @@ const BOMB_CLOUD_RADIUS = 12
 /** 飛機墜地、地面目標炸毀的立體火球半徑，m */
 const CRASH_CLOUD_RADIUS = 14, KILL_CLOUD_RADIUS = 12
 
+/** 立體的小爆炸半徑，m：砲彈命中與迫擊砲彈、船上砲位被毀；氣球的氫氣火球 */
+const SHELL_CLOUD_RADIUS = 5, GUN_LOST_CLOUD_RADIUS = 5, BALLOON_CLOUD_RADIUS = 12
+
+/** 遠處砲兵一發掀起的土，半徑 m：約三十五公尺高，從 2 km 外看得出是一柱 */
+const SHELLING_DIRT_RADIUS = 10
+
 /** 魚雷炸開噴出的碎片：兩把，第二把快一點；立體水柱的火花半徑，m */
 const TORPEDO_DEBRIS = [0.8, 1.05] as const, TORPEDO_SPARKS = 16
 
@@ -105,7 +112,7 @@ export function createBlastPresentation({
 
   /** 傳給艦船模型的固定回呼；每次砲位陣亡只觸發一次，不在幀迴圈建立。 */
   function emitGunLostBlast(x: number, y: number, z: number): void {
-    emitBlast(BLAST_POOLS, GUN_LOST_BLAST, x, y, z, (gunLostSeed = (gunLostSeed + 131) | 0))
+    if (solid?.small(x, y, z, GUN_LOST_CLOUD_RADIUS) !== true) emitBlast(BLAST_POOLS, GUN_LOST_BLAST, x, y, z, (gunLostSeed = (gunLostSeed + 131) | 0))
     addShake(cameraShake, x, y, z, GUN_LOST_SHAKE, cameraPosition)
     blastLights.flash(x, y, z, GUN_LOST_SHAKE, cameraPosition)
   }
@@ -134,8 +141,15 @@ export function createBlastPresentation({
   let reelBlastSeed = 0
 
   const emitMortarBlast = (x: number, y: number, z: number): void => {
-    emitBlast(BLAST_POOLS, MORTAR_BLAST, x, y, z, (mortarSeed = (mortarSeed + 1) | 0))
+    if (solid?.small(x, y, z, SHELL_CLOUD_RADIUS) !== true) emitBlast(BLAST_POOLS, MORTAR_BLAST, x, y, z, (mortarSeed = (mortarSeed + 1) | 0))
     addCannonShake(cameraShake, 'impact', x, y, z, cameraPosition)
+  }
+
+  /** 遠處砲兵的落彈：只掀土，不震鏡頭、不打燈。回 false 時由地面戰自己揚塵 */
+  const emitShelling = (x: number, y: number, z: number): boolean => {
+    if (solid?.active !== true) return false
+    dirtBursts.burst(x, y, z, 0, 0, 0, SHELLING_DIRT_RADIUS, (mortarSeed = (mortarSeed + 1) | 0))
+    return true
   }
 
   /**
@@ -219,6 +233,8 @@ export function createBlastPresentation({
         addShake(cameraShake, d[o]!, d[o + 1]!, d[o + 2]!, GROUND_KILL_SHAKE, cameraPosition)
         blastLights.flash(d[o]!, d[o + 1]!, d[o + 2]!, GROUND_KILL_SHAKE, cameraPosition)
       }
+      // 【開場殘骸不點】它的煙由地面戰冒（`groundBattle.ts`）；這裡也點的話煙柱會從地面重新長起來
+      if (t !== undefined && burnsFromStart(t)) continue
       // 【原地掛煙柱】燒 60 秒，與船火同一套參數
       const top =t === undefined ? 0 : t.impactY - t.position.y
       // 【油桶堆整片燒】一個火點在 13 × 10 m 的堆上只是一角冒煙；其餘一個
@@ -275,8 +291,9 @@ export function createBlastPresentation({
     const d = events.data
     for (let e = 0; e < events.count; e++) {
       const o = e * IMPACT_STRIDE
-      emitBlast(BLAST_POOLS, AIR_BLAST, d[o]!, d[o + 1]!, d[o + 2]!,
-        (e * 131 + Math.round(time * 60)) | 0, 0, 0, 0)
+      const seed = (e * 131 + Math.round(time * 60)) | 0
+      if (solid?.active === true) fireClouds.burst(d[o]!, d[o + 1]!, d[o + 2]!, 0, 0, 0, BALLOON_CLOUD_RADIUS, seed)
+      else emitBlast(BLAST_POOLS, AIR_BLAST, d[o]!, d[o + 1]!, d[o + 2]!, seed, 0, 0, 0)
       addShake(cameraShake, d[o]!, d[o + 1]!, d[o + 2]!, GROUND_KILL_SHAKE, cameraPosition)
       blastLights.flash(d[o]!, d[o + 1]!, d[o + 2]!, GROUND_KILL_SHAKE, cameraPosition)
     }
@@ -445,6 +462,7 @@ export function createBlastPresentation({
     emitGunLostBlast,
     reelGroundKill,
     emitMortarBlast,
+    emitShelling,
     emitKillBlasts,
     emitGroundKills,
     emitBombBlasts,

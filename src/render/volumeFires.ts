@@ -18,6 +18,8 @@ const GROUND_SIZE = 0.45, SHIP_SIZE = 0.8
 const MOST = 1.6
 /** 大小與船速跟上目標的時間常數，s */
 const EASE = 1.5
+/** 久燒的煙多久沒再報就熄，s。報的間隔是 `groundBattle.ts` 的 `BURN_EVERY`，要比它長得多 */
+const HOLD = 2
 const NONE = -1, FLAT = -2
 
 const P = /* @__PURE__ */ new Vector3()
@@ -33,7 +35,7 @@ export function createVolumeFires(volume: Columns, ground: GroundFires, ship: Sh
   const used = new Uint8Array(n), owner = new Int16Array(n), size = new Float64Array(n)
   const px = new Float64Array(n), py = new Float64Array(n), pz = new Float64Array(n)
   const wx = new Float64Array(n), wz = new Float64Array(n), vx = new Float64Array(n), vz = new Float64Array(n)
-  const count = new Uint16Array(n), left = new Float64Array(n)
+  const count = new Uint16Array(n), left = new Float64Array(n), hold = new Float64Array(n)
   let born = 0
 
   function nearest(who: number, x: number, z: number, reach: number): number {
@@ -55,7 +57,7 @@ export function createVolumeFires(volume: Columns, ground: GroundFires, ship: Sh
       const far = nearest(who, x, z, JOIN_FAR)
       return far === NONE ? FLAT : far
     }
-    used[i] = 1; owner[i] = who; size[i] = base
+    used[i] = 1; hold[i] = 0; owner[i] = who; size[i] = base
     px[i] = x; py[i] = y; pz[i] = z
     wx[i] = at.x; wz[i] = at.z; vx[i] = vz[i] = 0
     return i
@@ -71,6 +73,17 @@ export function createVolumeFires(volume: Columns, ground: GroundFires, ship: Sh
     /** 1 = 這一處的煙由立體柱子負責，平面的不必再冒 */
     covered,
     reset,
+    /**
+     * 久燒的煙（戰場上的煙柱、悶燒的殘骸）：每隔一小段時間報一次，沒再報就熄。附近已經有柱子就接著用，
+     * 地面火燒完交棒給它時煙不會斷。`age` 是新開的柱子已經燒了幾秒。回 false = 柱子用完，呼叫端放平面的
+     */
+    keep(x: number, y: number, z: number, age: number): boolean {
+      P.set(x, y, z)
+      const i = assign(-1, x, y, z, P, age)
+      if (i < 0) return false
+      hold[i] = HOLD
+      return true
+    },
     /** 每幀一次，排在兩支火點的 step 之前 */
     sync(ships: readonly Ship[], dt: number): void {
       count.fill(0); left.fill(0)
@@ -102,6 +115,7 @@ export function createVolumeFires(volume: Columns, ground: GroundFires, ship: Sh
       const k = Math.min(1, dt / EASE)
       for (let i = 0; i < n; i++) {
         if (used[i] === 0) continue
+        if (hold[i]! > 0) { count[i]!++; left[i] = Math.max(left[i]!, hold[i]!); hold[i]! -= dt }
         // 沒有火點了就熄；煙還在往上收，柱子要等它散完才會空出來
         volume.feed(i, count[i] === 0 ? 0 : left[i]!)
         const s = owner[i]! < 0 ? undefined : ships[owner[i]!]

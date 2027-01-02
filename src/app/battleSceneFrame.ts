@@ -55,7 +55,7 @@ export interface BattleSceneFrameDependencies {
   /** 立體的火與白煙；沒開時各支自己退回平面版 */
   readonly solid: Pick<SolidEffects, 'fires' | 'steam'>
   readonly emitFirePuff: (x: number, y: number, z: number) => void
-  readonly burnBalloon: (x: number, y: number, z: number) => void
+  readonly burnBalloon: (x: number, y: number, z: number, index: number) => void
   readonly rainGroundAt: (x: number, z: number) => number
   /** 鏡頭的移動不算風（上帝視角、開場導覽）：雨絲照停著的方向畫 */
   readonly isStillCamera: () => boolean
